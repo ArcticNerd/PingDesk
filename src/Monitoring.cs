@@ -76,7 +76,8 @@ class Monitoring(Db db,ILogger<Monitoring> log):BackgroundService {
    token.CancelAfter(3000);
    var ip=IPAddress.TryParse(d.Ip,out var parsed)?parsed:(await Dns.GetHostAddressesAsync(d.Ip,token.Token)).OrderBy(x=>x.AddressFamily==AddressFamily.InterNetwork?0:1).First();
    if(ip.IsIPv6Multicast||ip.Equals(IPAddress.Any)||ip.Equals(IPAddress.IPv6Any)||ip.Equals(IPAddress.Broadcast))throw new InvalidOperationException();
-   var payload=new byte[32];
+   // Linux can use the system ping utility without raw sockets only with an empty payload.
+   var payload=OperatingSystem.IsLinux()?Array.Empty<byte>():new byte[32];
    var timeout=TimeSpan.FromMilliseconds(2000);
    // PingReply.RoundtripTime is whole milliseconds. Time the call after DNS,
    // retaining the counter's resolution including local completion overhead.

@@ -2,9 +2,9 @@
 setlocal EnableExtensions DisableDelayedExpansion
 title PingDesk - Backup
 echo Saves a verified database copy under ProgramData\PingDesk\Backups.
-if not exist "%~dp0App\Runtime\dotnet.exe" goto missing
+if not exist "%~dp0App\PingDesk.exe" goto missing
 if not exist "%~dp0App\PingDesk.dll" goto missing
-"%~dp0App\Runtime\dotnet.exe" "%~dp0App\PingDesk.dll" --backup-now
+"%~dp0App\PingDesk.exe" --backup-now
 set "PD_RESULT=%ERRORLEVEL%"
 echo.
 if not "%PD_RESULT%"=="0" echo See the message above and START HERE.txt for help.

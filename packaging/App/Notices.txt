@@ -1,8 +1,8 @@
 PingDesk includes these unmodified third-party components.
 
-Microsoft .NET and ASP.NET Core for Windows x64
+Microsoft .NET and ASP.NET Core for Windows or Linux x64
 Microsoft.Data.Sqlite, Microsoft.Extensions.Hosting.WindowsServices and System.ServiceProcess.ServiceController
-See Runtime\LICENSE.txt and Runtime\ThirdPartyNotices.txt.
+See LICENSE.TXT, THIRD-PARTY-NOTICES.TXT, ASP.NET-LICENSE.txt and ASP.NET-THIRD-PARTY-NOTICES.txt.
 The Microsoft .NET Foundation packages are provided under their respective licenses.
 https://github.com/dotnet/runtime
 https://github.com/dotnet/aspnetcore

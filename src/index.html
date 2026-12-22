@@ -283,7 +283,7 @@ async function enter(){
  if(data.logged){await loadSnapshot(true);return}
  const first=data.setup;
  if(first&&!data.local){modal('Set up PingDesk on the server','<div class="form">Open the dashboard on the server using localhost to create the first administrator account.</div>');el('dialog').querySelector('button').remove();return}
- form(first?'Create the first administrator':'Sign in to PingDesk',`<div class="brand flex">${icon('pulse')} PingDesk</div>`+field('name','Username',first?'admin':'','text','autocomplete="username" required maxlength="48"')+field('password',first?'Password · at least 12 characters':'Password','','password',`required autocomplete="${first?'new-password':'current-password'}"`)+(first?field('again','Confirm password','','password','required autocomplete="new-password"'):''),first?'Create account':'Sign in',f=>{
+ form(first?'Create the first administrator':'Sign in to PingDesk',`<div class="brand flex">${icon('pulse')} PingDesk</div>${location.protocol==='http:'?'<small>HTTP is unencrypted. Sign in only on a trusted network.</small>':''}`+field('name','Username',first?'admin':'','text','autocomplete="username" required maxlength="48"')+field('password',first?'Password · at least 12 characters':'Password','','password',`required autocomplete="${first?'new-password':'current-password'}"`)+(first?field('again','Confirm password','','password','required autocomplete="new-password"'):''),first?'Create account':'Sign in',f=>{
   if(first&&f.again!==f.password)return 'Passwords do not match.';
   api(first?'setup':'login',{name:f.name.trim(),password:f.password,role:'Admin'}).then(()=>location.reload()).catch(e=>{el('error').hidden=false;el('error').textContent=e.message})
  });
@@ -300,7 +300,7 @@ function accountEdit(arg){
 }
 async function health(){
  const h=await api('health');
- modal('Server health',`<div class="form">${metric('Database size',(h.size/1048576).toFixed(1)+' MB')}${metric('Last write',h.last?dateTime(h.last):'Waiting for a ping')}${metric('Daily backup',esc(h.backup||'Pending'))}${h.backupError?'<p class="err">'+esc(h.backupError)+'</p>':''}${metric('TLS certificate expires',h.expires)}<p>Data directory</p><div style="overflow-wrap:anywhere" class="mono">${esc(h.folder)}</div>${b('settings','Back','','border')}</div>`)
+ modal('Server health',`<div class="form">${metric('Database size',(h.size/1048576).toFixed(1)+' MB')}${metric('Last write',h.last?dateTime(h.last):'Waiting for a ping')}${metric('Daily backup',esc(h.backup||'Pending'))}${h.backupError?'<p class="err">'+esc(h.backupError)+'</p>':''}${metric('Connection',h.scheme==='http'?'HTTP (unencrypted)':'HTTPS')}${h.expires?metric('TLS certificate expires',h.expires):''}<p>Data directory</p><div style="overflow-wrap:anywhere" class="mono">${esc(h.folder)}</div>${b('settings','Back','','border')}</div>`)
 }
 function settings(){
  const allowed=admin();

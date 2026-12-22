@@ -1,4 +1,4 @@
-PingDesk 1.0.1  |  Windows x64
+PingDesk 1.1.0  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -6,20 +6,23 @@ Use an x64 Windows Server 2022 or 2025 machine with a local disk, an available
 TCP port 8843 and permission to send ICMP to the devices you monitor.
 The ZIP includes the Microsoft .NET runtime and SQLite.
 
-UPDATING FROM 1.0
+UPDATING FROM 1.0.x
 -----------------
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
-Install.cmd as administrator. Confirm the update and choose your network
-access setting again. The existing database, accounts and history are reused.
-Refresh any open dashboards. Check for PingDesk v1.0.1 at the bottom of Settings.
+Install.cmd as administrator. Confirm the update and choose your protocol
+and network access settings again. The existing database, accounts and history are reused.
+Refresh any open dashboards. Check for PingDesk v1.1.0 at the bottom of Settings.
 
 FIRST INSTALL
 -------------
 1. Extract the entire ZIP to a local folder on the server. Keep the App folder.
 2. Right-click Install.cmd and choose Run as administrator.
-3. Enter Y to install. For shared access, answer Y to the local subnet question.
-   Choose N for server-only access. Run Install.cmd again to change this later.
-4. On the server itself, open https://127.0.0.1:8843/
+3. Enter Y to install. Press Enter for HTTPS or Y to opt into plain HTTP.
+   HTTP sends passwords, session cookies and data without encryption.
+   Next, enter Y to allow local subnet access or N for server-only access.
+   Rerun Install.cmd to change either choice. Both protocols use TCP 8843.
+4. Open the URL printed by setup on the server itself. For HTTPS, verify the
+   certificate as described below. For HTTP, use http://127.0.0.1:8843/
 5. Create the first administrator. Choose a password of at least 12 characters.
 6. Open Settings > User accounts to create a Viewer or Operator for each user.
 7. Share the address printed by setup, for example https://SERVER01:8843/
@@ -31,6 +34,7 @@ below from an elevated console on the server before sharing access.
 
 BROWSER CERTIFICATE
 -------------------
+Skip this section when using plain HTTP.
 The server creates its own HTTPS certificate on the first start. A browser may
 show a certificate warning. On the server, check that the SHA-256 fingerprint
 shown by the browser matches the one printed by setup before continuing.
@@ -74,7 +78,7 @@ running. Results are queued for a separate database writer. Heavy server
 load or a full write queue during a database outage can still delay checks.
 
 New pings use a high-resolution timer from the ICMP call to reply completion.
-DNS lookup and database writes are outside that measurement. Windows and local
+DNS lookup and database writes are outside that measurement. The operating system and local
 processing time are included. A first ping can include extra setup time.
 Decimal resolution depends on the server timer. Historical v1.0 readings keep
 their original precision. The live value, ping history and ping CSV show the
@@ -128,7 +132,7 @@ subnet need access, have IT restrict access to the intended client subnets.
 
 The SQLite database and its backups are unencrypted. They include network
 addresses, account names, password hashes and history. Protect them with file
-permissions. The service uses a salted password hash and HTTPS for sign-in.
+permissions. Passwords are stored as salted hashes. HTTPS protects sign-in in transit.
 No database engine, cloud account or internet connection is needed to run it.
 
 Settings defaults to a five-second interval and 90 days of individual history.
@@ -159,7 +163,7 @@ server, install first to create the service and permissions. Restore as above.
 The restored administrator accounts and passwords apply.
 
 To update, make a manual backup. Extract the new ZIP in a separate folder.
-Run Install.cmd as administrator and choose the desired access option again.
+Run Install.cmd as administrator and choose the desired protocol and access options again.
 The service stops briefly, and a new versioned folder is installed. The
 previous program folder is retained. Updates to the bundled .NET runtime
 must be included with updated packages.
@@ -169,7 +173,7 @@ Prompt in the extracted PingDesk folder and run these commands. Substitute
 your administrator username for admin. The password is entered privately.
 
   sc.exe stop PingDesk
-  App\Runtime\dotnet.exe App\PingDesk.dll --reset-admin admin
+  App\PingDesk.exe --reset-admin admin
   sc.exe start PingDesk
 
 Wait for the service to stop before resetting. This command creates the

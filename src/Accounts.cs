@@ -6,19 +6,19 @@ using System.Net;
 class Accounts(Db db){
  readonly ConcurrentDictionary<string,Session> tickets=new();
  readonly Dictionary<string,(int Count,long Until)> tries=new();
- const string Cookie="__Host-pingdesk";
+ static string Cookie(HttpContext ctx)=>ctx.Request.IsHttps?"__Host-pingdesk":"pingdesk-http";
  public bool Empty(){
   using var c=db.Open();using var q=c.Cmd("select count(*) from users");
   return (long)q.ExecuteScalar()! == 0;
  }
  public static bool Local(HttpContext ctx)=>ctx.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip);
  public Session? Current(HttpContext ctx){
-  if(ctx.Request.Cookies.TryGetValue(Cookie,out var key)&&tickets.TryGetValue(key,out var sess)&&sess.Until>DateTime.UtcNow)return sess;
+  if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key)&&tickets.TryGetValue(key,out var sess)&&sess.Until>DateTime.UtcNow)return sess;
   return null;
  }
  public void Logout(HttpContext ctx){
-  if(ctx.Request.Cookies.TryGetValue(Cookie,out var key))tickets.TryRemove(key,out _);
-  ctx.Response.Cookies.Delete(Cookie,new(){Secure=true,Path="/"});
+  if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key))tickets.TryRemove(key,out _);
+  ctx.Response.Cookies.Delete(Cookie(ctx),new(){Secure=ctx.Request.IsHttps,Path="/"});
  }
  public object List(){
   using var c=db.Open();using var q=c.Cmd("select name,role from users order by name");using var r=q.ExecuteReader();
@@ -65,7 +65,7 @@ class Accounts(Db db){
    var token=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
    var session=new Session(r.GetString(3),r.GetString(2),DateTime.UtcNow.AddHours(12));
    tickets[token]=session;
-   ctx.Response.Cookies.Append(Cookie,token,new(){HttpOnly=true,Secure=true,SameSite=SameSiteMode.Strict,Path="/",Expires=session.Until});
+   ctx.Response.Cookies.Append(Cookie(ctx),token,new(){HttpOnly=true,Secure=ctx.Request.IsHttps,SameSite=SameSiteMode.Strict,Path="/",Expires=session.Until});
    return Results.Ok(new{ok=true});
   }
  }

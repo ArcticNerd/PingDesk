@@ -1,0 +1,27 @@
+[Unit]
+Description=PingDesk Network Monitor
+After=network.target
+
+[Service]
+Type=exec
+User=pingdesk
+Group=pingdesk
+WorkingDirectory=/opt/pingdesk/current
+StateDirectory=pingdesk
+StateDirectoryMode=0700
+UMask=0077
+Environment=PINGDESK_ACCESS=--local
+Environment=PINGDESK_PROTOCOL=--https
+EnvironmentFile=-/etc/default/pingdesk
+ExecStart=/opt/pingdesk/current/PingDesk --data /var/lib/pingdesk $PINGDESK_ACCESS $PINGDESK_PROTOCOL
+Restart=on-failure
+RestartSec=10
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -11,7 +11,7 @@ using Microsoft.Win32;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 static class Installer {
  const string Service="PingDesk";
- const string Rule="PingDesk HTTPS (8843)";
+ const string Rule="PingDesk Web (8843)";
  static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PingDesk");
  static readonly string Data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PingDesk");
  static readonly string Source=AppContext.BaseDirectory;
@@ -64,9 +64,11 @@ static class Installer {
   const string marker="PingDesk.Firewall";
   string markerPath=Path.Combine(Root,marker);
   if(File.Exists(markerPath)){
-   var psi=new ProcessStartInfo(Path.Combine(SystemFolder,"netsh.exe")){UseShellExecute=false};
-   foreach(var v in new[]{"advfirewall","firewall","delete","rule","name="+Rule,"dir=in","protocol=TCP","localport=8843"})psi.ArgumentList.Add(v);
-   using var proc=Process.Start(psi);proc?.WaitForExit();
+   foreach(var oldRule in new[]{Rule,"PingDesk HTTPS (8843)"}){
+    var psi=new ProcessStartInfo(Path.Combine(SystemFolder,"netsh.exe")){UseShellExecute=false};
+    foreach(var v in new[]{"advfirewall","firewall","delete","rule","name="+oldRule,"dir=in","protocol=TCP","localport=8843"})psi.ArgumentList.Add(v);
+    using var proc=Process.Start(psi);proc?.WaitForExit();
+   }
    File.Delete(markerPath);
   }
   if(enable){
@@ -91,15 +93,17 @@ static class Installer {
    }
    Console.WriteLine("\nPingDesk | Windows x64 server setup\n");
    Console.WriteLine("Program: "+Root+"\nDatabase: "+Data+@"\PingDesk.db");
-   Console.WriteLine("Automatic Windows service under Local Service. HTTPS port 8843.");
+   Console.WriteLine("Automatic Windows service under Local Service. Browser port 8843.");
    if(installed!=null)Console.WriteLine("The existing service will stop briefly. The database and users will be kept.");
    if(!Yes(installed==null?"Install PingDesk?":"Update or reconfigure PingDesk?"))return 0;
+   bool plainHttp=Yes("Use unencrypted HTTP instead of HTTPS? Passwords and session cookies will be sent in clear text.");
+   string scheme=plainHttp?"http":"https";
    bool lan=Yes("Allow browsers on the local subnet via Windows Firewall (Domain and Private profiles)?");
    if(installed==null && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(a=>a.Port==8843))throw new Exception("Port 8843 is already occupied.");
    var path=Path.Combine(Root,"Server-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"));
    Console.WriteLine("Copying application and offline runtime...");
    CopyApp(path);
-   var command=$"\"{Path.Combine(path,"Runtime","dotnet.exe")}\" \"{Path.Combine(path,"PingDesk.dll")}\" --data \"{Data}\""+(lan?"":" --local");
+   var command=$"\"{Path.Combine(path,"PingDesk.exe")}\" --data \"{Data}\""+(lan?" --lan":" --local")+(plainHttp?" --http":"");
    if(installed!=null)Stop();
    Sc(installed==null?"create":"config",Service,"binPath=",command,"start=","auto","obj=",@"NT AUTHORITY\LocalService","DisplayName=","PingDesk Network Monitor");
    Sc("sidtype",Service,"unrestricted");
@@ -109,13 +113,16 @@ static class Installer {
    Sc("start",Service);
    using var svc=new ServiceController(Service);
    svc.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(45));
-   var pfx=Path.Combine(Data,"server.pfx");
-   using var cert=X509CertificateLoader.LoadPkcs12FromFile(pfx,"",X509KeyStorageFlags.EphemeralKeySet);
-   var thumbprint=cert.GetCertHashString(HashAlgorithmName.SHA256);
    using var handler=new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false};
-   handler.ServerCertificateCustomValidationCallback=(_,server,_,_)=>server?.GetCertHashString(HashAlgorithmName.SHA256)==thumbprint;
+   string? thumbprint=null;
+   if(!plainHttp){
+    var pfx=Path.Combine(Data,"server.pfx");
+    using var cert=X509CertificateLoader.LoadPkcs12FromFile(pfx,"",X509KeyStorageFlags.EphemeralKeySet);
+    thumbprint=cert.GetCertHashString(HashAlgorithmName.SHA256);
+    handler.ServerCertificateCustomValidationCallback=(_,server,_,_)=>server?.GetCertHashString(HashAlgorithmName.SHA256)==thumbprint;
+   }
    using var http=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(3)};
-   const string url="https://127.0.0.1:8843/";
+   var url=$"{scheme}://127.0.0.1:8843/";
    for(int i=0;;i++){
     try{using var r=http.GetAsync(url+"api/who").GetAwaiter().GetResult();r.EnsureSuccessStatusCode();break;}
     catch when(i<19){Thread.Sleep(1000);}
@@ -123,9 +130,9 @@ static class Installer {
    Firewall(lan);
    Console.WriteLine("\nPingDesk is running. On this server open "+url);
    Console.WriteLine("Create your first administrator there, or sign in after an update.");
-   Console.WriteLine("Certificate SHA-256: "+thumbprint);
-   if(lan)Console.WriteLine($"Other computers: https://{Environment.MachineName}:8843/");
-   Console.WriteLine("Use a trusted server certificate for shared access. See START HERE.txt.");
+   if(thumbprint!=null)Console.WriteLine("Certificate SHA-256: "+thumbprint);
+   if(lan)Console.WriteLine($"Other computers: {scheme}://{Environment.MachineName}:8843/");
+   Console.WriteLine(plainHttp?"HTTP is unencrypted. Use only on a trusted network.":"Use a trusted server certificate for shared access. See START HERE.txt.");
    return 0;
   }catch(Exception e){
    Console.Error.WriteLine("\nSetup could not finish. "+e.GetBaseException().Message);

@@ -1,0 +1,89 @@
+name: Build and test PingDesk
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            archive: Windows-x64.zip
+          - os: ubuntu-24.04
+            rid: linux-x64
+            archive: Linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build and test the packaged server
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = ([xml](Get-Content -Raw src/PingDesk.csproj)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+              throw 'Release tag must match the version in PingDesk.csproj.'
+          }
+          ./Build.ps1 -Target ${{ matrix.rid }}
+          dotnet run --project qa/Storage.csproj
+          python qa/smoke.py "dist/PingDesk-v$version-${{ matrix.archive }}"
+      - name: Check systemd installation on the hosted Linux runner
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tar xzf dist/PingDesk-v*-Linux-x64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/PingDesk"
+          sudo ./install.sh --local --https
+          sudo systemctl is-active --quiet pingdesk
+          sudo systemctl disable --now pingdesk
+      - name: Check Windows service installation on the hosted Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Expand-Archive -Path dist/PingDesk-v*-Windows-x64.zip -DestinationPath $env:RUNNER_TEMP
+          $exe = Join-Path $env:RUNNER_TEMP 'PingDesk/App/PingDesk.exe'
+          "Y","N","N" | & $exe --install
+          if ((Get-Service PingDesk).Status -ne 'Running') { throw 'Service failed to start.' }
+          "Y" | & $exe --remove-service
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pingdesk-${{ matrix.rid }}
+          path: dist/PingDesk-v*-${{ matrix.archive }}*
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pingdesk-*
+          merge-multiple: true
+          path: dist
+      - name: Verify archives and create draft
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c "PingDesk-$GITHUB_REF_NAME-Windows-x64.zip.sha256" "PingDesk-$GITHUB_REF_NAME-Linux-x64.tar.gz.sha256"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "PingDesk $GITHUB_REF_NAME" --generate-notes PingDesk-*

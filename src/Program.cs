@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Data.Sqlite;
 using System.Net;
 using System.Security.Cryptography;
@@ -10,14 +9,20 @@ using System.Text.RegularExpressions;
 
 string? Option(string name)=>Array.IndexOf(args,name) is int i && i>=0&&i+1<args.Length?args[i+1]:null;
 if(args.Contains("--install")||args.Contains("--remove-service")){
- if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+ if(!OperatingSystem.IsWindows()){
+  Console.Error.WriteLine("Use the Linux install.sh script or run PingDesk in the foreground.");
+  Environment.ExitCode=2;return;
+ }
  Environment.ExitCode=Installer.Run(args.Contains("--remove-service"));return;
 }
-string folder=Path.GetFullPath(Option("--data")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PingDesk"));
+bool linux=OperatingSystem.IsLinux();
+var dataRoot=linux?Environment.SpecialFolder.LocalApplicationData:Environment.SpecialFolder.CommonApplicationData;
+string folder=Path.GetFullPath(Option("--data")??Path.Combine(Environment.GetFolderPath(dataRoot),"PingDesk"));
 if((args.Contains("--backup")||args.Contains("--backup-now")||args.Contains("--reset-admin"))&&!File.Exists(Path.Combine(folder,"PingDesk.db"))){
  Console.Error.WriteLine("No PingDesk database found. Run the installer first, then run this tool as administrator.");
  Environment.ExitCode=2;return;
 }
+if(linux)Directory.CreateDirectory(folder,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
 var db=new Db(folder);
 var accounts=new Accounts(db);
 if(Option("--backup") is string dest){db.Backup(dest);Console.WriteLine("Backup verified: "+dest);return;}
@@ -30,30 +35,40 @@ if(Option("--reset-admin") is string admin){
  for(;;){var k=Console.ReadKey(true);if(k.Key==ConsoleKey.Enter)break;if(k.Key==ConsoleKey.Backspace){if(pw.Length>0)pw=pw[..^1];}else if(!char.IsControl(k.KeyChar))pw+=k.KeyChar;}
  accounts.Set(new(admin,"Admin",pw),null);Console.WriteLine("\nAdministrator saved. Restart the service.");return;
 }
-var port=int.Parse(Option("--port")??"8843",CultureInfo.InvariantCulture);
-bool local=args.Contains("--local");
-using var instanceLock=new FileStream(Path.Combine(folder,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-var certFile=Path.Combine(folder,"server.pfx");
-if(!File.Exists(certFile)){
- using var key=RSA.Create(3072);
- var req=new CertificateRequest("CN="+Environment.MachineName,key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
- var san=new SubjectAlternativeNameBuilder();san.AddDnsName("localhost");san.AddDnsName(Environment.MachineName);san.AddIpAddress(IPAddress.Loopback);
- try{san.AddDnsName(Dns.GetHostEntry(Dns.GetHostName()).HostName);}catch{}
- req.CertificateExtensions.Add(san.Build());req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
- req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},false));
- using var generated=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-10),DateTimeOffset.UtcNow.AddYears(2));
- File.WriteAllBytes(certFile,generated.Export(X509ContentType.Pfx,""));
- File.WriteAllBytes(Path.Combine(folder,"server.cer"),generated.Export(X509ContentType.Cert));
+bool plainHttp=args.Contains("--http");
+if((plainHttp&&args.Contains("--https"))||(args.Contains("--local")&&args.Contains("--lan"))){
+ Console.Error.WriteLine("Choose one protocol (--http or --https) and one access mode (--local or --lan).");
+ Environment.ExitCode=2;return;
 }
-var cert=X509CertificateLoader.LoadPkcs12FromFile(certFile,"",X509KeyStorageFlags.DefaultKeySet);
+string scheme=plainHttp?"http":"https";
+if(plainHttp)Console.WriteLine("Warning: HTTP sends passwords and session cookies without encryption.");
+var port=int.Parse(Option("--port")??"8843",CultureInfo.InvariantCulture);
+bool local=!args.Contains("--lan");
+using var instanceLock=new FileStream(Path.Combine(folder,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+static X509Certificate2 LoadCertificate(string folder){
+ var certFile=Path.Combine(folder,"server.pfx");
+ if(!File.Exists(certFile)){
+  using var key=RSA.Create(3072);
+  var req=new CertificateRequest("CN="+Environment.MachineName,key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+  var san=new SubjectAlternativeNameBuilder();san.AddDnsName("localhost");san.AddDnsName(Environment.MachineName);san.AddIpAddress(IPAddress.Loopback);
+  try{san.AddDnsName(Dns.GetHostEntry(Dns.GetHostName()).HostName);}catch{}
+  req.CertificateExtensions.Add(san.Build());req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
+  req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},false));
+  using var generated=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-10),DateTimeOffset.UtcNow.AddYears(2));
+  File.WriteAllBytes(certFile,generated.Export(X509ContentType.Pfx,""));
+  File.WriteAllBytes(Path.Combine(folder,"server.cer"),generated.Export(X509ContentType.Cert));
+ }
+ return X509CertificateLoader.LoadPkcs12FromFile(certFile,"",X509KeyStorageFlags.DefaultKeySet);
+}
+using var cert=plainHttp?null:LoadCertificate(folder);
 var builder=WebApplication.CreateBuilder(new WebApplicationOptions{ContentRootPath=AppContext.BaseDirectory,Args=[]});
-builder.Services.AddWindowsService(o=>o.ServiceName="PingDesk");
+if(OperatingSystem.IsWindows())builder.Services.AddWindowsService(o=>o.ServiceName="PingDesk");
 builder.Services.AddSingleton(db);builder.Services.AddHostedService<Monitoring>();
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(k=>{
  k.AddServerHeader=false;k.Limits.MaxRequestBodySize=512*1024;
- if(local)k.Listen(IPAddress.Loopback,port,l=>l.UseHttps(cert));
- else k.ListenAnyIP(port,l=>l.UseHttps(cert));
+ if(local)k.Listen(IPAddress.Loopback,port,l=>{if(cert!=null)l.UseHttps(cert);});
+ else k.ListenAnyIP(port,l=>{if(cert!=null)l.UseHttps(cert);});
 });
 var app=builder.Build();
 var assembly=Assembly.GetExecutingAssembly();
@@ -93,7 +108,7 @@ app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
 app.MapPost("/api/users",(User u,HttpContext c)=>{accounts.Set(u,Actor(c).Name);return Results.Ok(new{ok=true});});
-app.MapGet("/api/health",()=>new{size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,expires=cert.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),backupError=db.BackupError});
+app.MapGet("/api/health",()=>new{size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),backupError=db.BackupError});
 app.MapGet("/api/state",(HttpContext c)=>Readings.Snapshot(db,Actor(c),c.RequestAborted));
 app.MapPost("/api/config",(HttpContext c,Config cfg)=>db.Save(cfg,Actor(c)));
 static (long a,long z) Bounds(Config s,long from,long to){
@@ -137,5 +152,5 @@ app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,strin
  try{await Readings.Csv(db,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv");}
  finally{heavy.Release();}
 });
-Console.WriteLine($"PingDesk https://localhost:{port}/");
+Console.WriteLine($"PingDesk {scheme}://localhost:{port}/");
 app.Run();

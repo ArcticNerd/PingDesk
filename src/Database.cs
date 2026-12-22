@@ -56,7 +56,7 @@ class Db {
   if(DateTime.Now.Hour<2||!State.Devices.Any())return;
   var name="Daily-"+DateTime.Now.ToString("yyyyMMdd")+".db";
   if(name==LatestBackup())return;
-  var drive=new DriveInfo(Path.GetPathRoot(Folder)!);
+  var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
   if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
   Directory.CreateDirectory(BackupDir);
   var file=Path.Combine(BackupDir,name);
