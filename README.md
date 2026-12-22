@@ -6,6 +6,29 @@ Monitor network devices from one Windows server and review the results in a brow
 
 The Windows ZIP includes the installer, .NET runtime, and SQLite. Choose **PingDesk-v1.0.1-Windows-x64.zip** under Assets. GitHub’s automatic **Source code** archives are for developers.
 
+## Screenshots
+
+These screenshots show PingDesk v1.0.1 with fictional devices, example addresses, and simulated readings.
+
+### Dashboard
+
+Spot problems across 16 devices at a glance. Guest Wi-Fi shows a latency warning, while Patio Wi-Fi has stopped replying.
+
+![PingDesk dashboard with 13 healthy devices, two warnings, and one offline device](docs/screenshots/dashboard.png)
+
+### Compare two devices
+
+Guest Wi-Fi peaks above 90 ms while the edge router stays below 10 ms. Drag across a spike to zoom in.
+
+![Five-minute graph comparing Guest Wi-Fi in teal with the edge router in purple](docs/screenshots/comparison.png)
+
+### Ping history
+
+Check each response around the spike. Select **View graph** to jump back to that moment.
+
+![Individual Guest Wi-Fi readings with high latency highlighted and a View graph link on each row](docs/screenshots/history.png)
+
+
 ## What you can do
 
 - **Watch live status.** See latency, packet loss, and minimum, average, and maximum response times on device tiles. Filter by group or pin favourites.
