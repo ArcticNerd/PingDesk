@@ -44,6 +44,26 @@
 & .pill.active{border-color:var(--state)}
 & .dot{height:9px;width:9px;background:var(--state);border-radius:50%;display:inline-block;flex:none}
 & .on{--state:var(--green)}
+& .upstream{--state:#be9cff}
+& .critical{--state:#ff865c}
+& .tile.upstream,& .tile.critical{border-color:var(--state)}
+& .tile.upstream .reading,& .tile.critical .reading,& .tile.upstream .reading .auto,& .tile.critical .reading .auto{color:var(--state)}
+& .adv{background:var(--plot);border:1px solid var(--line);border-radius:8px;padding:11px}
+& summary{cursor:pointer;color:var(--teal);font-weight:600}
+& .thresholds,& .reportcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+& .thresholds{margin:12px 0}
+& .reportcols>*{min-width:0;display:grid;align-content:start;gap:12px}
+& .reportlist{display:grid;gap:4px;max-height:215px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:7px;background:var(--plot)}
+& .reportlist label{padding:5px;cursor:pointer}
+& .reportlist label:hover{background:var(--panel)}
+& .reportlist input{flex-shrink:0}
+& .modal.report{width:min(790px,100%)}
+& .modal progress{width:100%;accent-color:var(--teal)}
+& .modal a{color:var(--teal)}
+& .modal iframe{display:block;border:0;width:100%;height:68vh;background:var(--plot)}
+& .pill{padding-inline:7px}
+@container pd (max-width:1080px){#pd .top{flex-wrap:wrap}#pd .top .nav{margin-left:auto}}
+@container pd (max-width:640px){#pd .reportcols{grid-template-columns:1fr}#pd .summary{gap:2px}#pd .top .nav button{padding-inline:2px}#pd .top .nav button svg{display:none}}
 & .off{--state:var(--red)}
 & .warn{--state:var(--yellow)}
 & .hold{--state:#8997ad}
@@ -69,7 +89,15 @@
 & .srow.drag{outline:1px dashed var(--teal)}
 & .foot{margin-top:auto;padding:16px 8px 12px;line-height:1.7}
 & .main{display:flex;flex-direction:column;flex:1;min-width:0}
-& .toolbar{min-height:48px;border-bottom:1px solid var(--line);padding:7px 13px;gap:12px;color:var(--sub)}
+& #pd-batch{padding:7px 14px;border-bottom:1px solid var(--line);background:var(--panel);gap:7px}
+& .batchfield{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;align-items:center}
+& [data-pick]{cursor:pointer;user-select:none}
+& .pickbox{display:inline-grid;place-items:center;border:1px solid var(--sub);height:18px;width:18px;border-radius:4px;flex:none;font-weight:bold}
+& .tile .pickbox{position:absolute;right:14px;top:14px}
+& .picked .pickbox{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+& .tile.picked,& tr.picked td{background:var(--tint);border-color:var(--teal)}
+& .tile.picked{box-shadow:inset 0 0 0 1px var(--teal)}
+& .toolbar{flex-wrap:wrap;min-height:48px;border-bottom:1px solid var(--line);padding:7px 13px;gap:12px;color:var(--sub)}
 & .toolbar .where{font-weight:600;color:var(--fg);max-width:215px}
 & .toolbar label{gap:6px}
 & .search{position:relative;flex:0 1 224px;min-width:100px}
@@ -146,6 +174,9 @@
 & .modal{background:var(--panel);border:1px solid #3a414f;border-radius:12px;width:min(462px,100%);max-height:100%;overflow:auto;box-shadow:0 20px 90px #0007;min-width:0}
 & .modal.wide{width:min(1020px,100%)}
 & .modal .head{padding:14px 18px;border-bottom:1px solid var(--line)}
+& .infofields,& #pd-journal{display:grid;gap:10px;margin-top:12px}
+& .entry{padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
+& .entry small{color:var(--teal)}
 & .form{padding:17px 20px;display:grid;gap:14px}
 & .form label:not(.flex){display:grid;gap:5px;font-weight:500}
 & .form :is(input:not([type=checkbox]),select,textarea){width:100%;padding:8px 10px;font-weight:400}
@@ -176,6 +207,7 @@
 <aside id="pd-side" class="side" aria-label="Groups"></aside>
 <main class="main">
 <div class="toolbar flex" id="pd-tools"></div>
+<div id="pd-batch" class="flex wrap" hidden></div>
 <div class="scroll" id="pd-devices"></div>
 </main></div>
 <section class="drawer" id="pd-drawer" hidden aria-label="Device details"></section>
@@ -198,24 +230,24 @@ const now=()=>Math.floor(Date.now()/1000)+serverDelta, day=86400, pad=x=>String(
 const dt=t=>new Date(t*1000), ymd=t=>{const d=dt(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())},clock=t=>dt(t).toTimeString().slice(0,8),dateTime=t=>ymd(t)+' '+clock(t),inputTime=t=>ymd(t)+'T'+clock(t);
 function dur(s){s=Math.max(0,Math.round(s));return s>=day?Math.floor(s/day)+'d '+Math.floor(s%day/3600)+'h':s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':s>=60?Math.floor(s/60)+'m '+s%60+'s':s+'s'}
 const num=x=>x==null?'—':String(x), ms=x=>x==null?'—':num(x)+' ms',avgMs=x=>x==null?'—':ms(+x.toFixed(6)),pct=x=>x==null?'—':x>0&&x<.01?'<0.01%':+(x.toFixed(2))+'%',count=x=>x.toLocaleString('en-US'), stamp=0;
-const statuses={on:'Online',warn:'Warning',off:'Offline',hold:'Paused / pending'};
+const statuses={on:'Online',warn:'Warning',critical:'Critical',upstream:'Upstream failure',off:'Offline',hold:'Paused / pending'};
 const prefsKey=()=> 'PingDesk.UI.'+username;
 let username='',versioned='',busy=false,ready=false,loading=false,serial=0,serverDelta=0,outageSeq=0,statsCache=null,syncError='',retry=false;
 function initial(){
  return {revision:0,nextId:1,groups:[],devices:[],interval:5,keep:90,limit:100,role:'Viewer',layout:'Standard',cols:0,sort:'Custom order',closed:[],grouped:false}
 }
 function storePrefs(){
- try{localStorage.setItem(prefsKey(),JSON.stringify({sort:state.sort,layout:state.layout,grouped:state.grouped,cols:state.cols,closed:state.closed,favs:state.devices.filter(d=>d.fav).map(d=>d.id)}))}catch{}
+ try{localStorage.setItem(prefsKey(),JSON.stringify({typeIcons:!!state.typeIcons,sort:state.sort,layout:state.layout,grouped:state.grouped,cols:state.cols,closed:state.closed,favs:state.devices.filter(d=>d.fav).map(d=>d.id)}))}catch{}
 }
 function stored(){try{return JSON.parse(localStorage.getItem(prefsKey()))||{}}catch{return {}}}
 function config(){
  const {revision,nextId,devices,groups,interval,keep,limit}=state;
- return {revision,nextId,interval,keep,limit,devices:devices.map(({id,ip,name,groups,interval,paused})=>({id,ip,name,groups,interval,paused:!!paused})),groups}
+ return {revision,nextId,interval,keep,limit,limits:state.limits??null,devices:devices.map(({id,ip,name,groups,interval,paused,parent,limits,info})=>({id,ip,name,groups,info:info??null,interval,paused:!!paused,parent:parent||0,limits:limits??null})),groups}
 }
 async function api(path,data){
  const res=await fetch('/api/'+path,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-PingDesk':'1'},body:JSON.stringify(data)});
  if(res.status===401){ready=false;location.reload();throw Error('Session ended')}
- if(!res.ok){let msg;try{msg=(await res.json()).error}catch{}throw Error(msg||'Request failed ('+res.status+')')}
+ if(!res.ok){let msg;try{msg=(await res.json()).error}catch{}throw Object.assign(Error(msg||'Request failed ('+res.status+')'),{status:res.status})}
  return res.json()
 }
 async function loadSnapshot(force=false){
@@ -304,15 +336,15 @@ async function health(){
 }
 function settings(){
  const allowed=admin();
- form('Settings',`<div class="flex wrap"><b class="cut">${esc(username)}</b><span class="muted">${state.role}</span>${b('logout','Sign out','','border auto')}</div>`+select('layout','Dashboard layout',['Compact','Standard','Large','Table'],state.layout)+(allowed?field('interval','Default ping interval (seconds)',state.interval,'number','min="1" max="3600" required')+field('limit','High latency warning (ms)',state.limit,'number','min="1" max="10000" required')+field('keep','Keep ping history (days)',state.keep,'number','min="1" max="3650" required')+`<small>Older readings are removed automatically. Reducing retention permanently shortens history.</small><div class="flex wrap">${b('accounts','User accounts','','border')}${b('health','Server health','','border')}</div>`:''),'Save changes',f=>{
+ form('Settings',`<div class="flex wrap"><b class="cut">${esc(username)}</b><span class="muted">${state.role}</span>${b('logout','Sign out','','border auto')}</div>`+select('layout','Dashboard layout',['Compact','Standard','Large','Table'],state.layout)+'<label class="flex"><input name="typeIcons" type="checkbox" '+(state.typeIcons?'checked':'')+'>Show device type icons</label>'+(allowed?field('interval','Default ping interval (seconds)',state.interval,'number','min="1" max="3600" required')+field('limit','High latency warning (ms)',state.limit,'number','min="1" max="10000" required')+field('keep','Keep ping history (days)',state.keep,'number','min="1" max="3650" required')+advanced(state,'server')+`<small>Older readings are removed automatically. Reducing retention permanently shortens history.</small><div class="flex wrap">${b('accounts','User accounts','','border')}${b('health','Server health','','border')}</div>`:''),'Save changes',f=>{
  if(allowed&&+f.keep<state.keep&&!confirm('Permanently remove records older than '+f.keep+' days?'))return 'Retention unchanged.';
- if(allowed){state.interval=+f.interval;state.limit=+f.limit;state.keep=+f.keep}
- state.layout=f.layout;selected=0;full=false;dismiss();render()
+ if(allowed){state.interval=+f.interval;state.limit=+f.limit;state.keep=+f.keep;state.limits=limitsFrom(f)}
+ state.typeIcons=!!f.typeIcons;state.layout=f.layout;selected=0;full=false;dismiss();render()
  },'<small class="grow">PingDesk v__PINGDESK_VERSION__</small>')
 }
 
 let state=initial(), group=0, status='', query='', side=root.clientWidth>920, selected=0, tab='Graph', windowSec=300, fixedEnd=0, compare=0, full=false, rowFilter='All pings', rowPage=0, minLatency=100, chart=null, snapshots=new Map(), dragging=0, folded=[], height=0, lastFocus=null, refreshAt=0, frozen=0, pinRange=null;
-const dev=id=>state.devices.find(d=>d.id===+id), grp=id=>state.groups.find(g=>g.id===+id), byName=n=>state.groups.find(g=>g.name.toLowerCase()===n.toLowerCase()), interval=d=>d.interval||state.interval, writable=()=>state.role!=='Viewer', admin=()=>state.role==='Admin', isSmall=()=>root.clientWidth<=920;
+const dev=id=>state.devices.find(d=>d.id===+id), grp=id=>state.groups.find(g=>g.id===+id), byName=n=>state.groups.find(g=>g.name.toLowerCase()===n.toLowerCase()), interval=d=>d.interval||policy(d).interval, writable=()=>state.role!=='Viewer', admin=()=>state.role==='Admin', isSmall=()=>root.clientWidth<=920;
 let toastTime;
 function toast(s){el('toast').textContent=s;el('toast').hidden=false;clearTimeout(toastTime);toastTime=setTimeout(()=>el('toast').hidden=true,3000)}
 const groupTitle=g=>g===0?'All devices':g===-1?'Favourites':g===-2?'Ungrouped':grp(g)?.name||'All devices';
@@ -321,31 +353,32 @@ function matches(d,g){return g===0||g===-1&&d.fav||g===-2&&!d.groups.length||d.g
 function list(g=group){return state.devices.filter(d=>matches(d,g))}
 const paused=d=>!!d.paused;
 const snap=d=>snapshots.get(d.id);
-function spark(m){
+function spark(m,d){
+ const rule=policy(d);
  let box=240,w=box/m.bins.length,limit=Math.max(10,(m.max||10)*1.13);
- return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">${m.high?`<path d="M0 ${43-state.limit/limit*41}h240" stroke="#b28b3d" stroke-dasharray="3 3"/>`:''}${m.bins.map((p,i)=>{const h=p.l?43:p.n?Math.max(2,p.peak/limit*41):0;return h?`<rect x="${(i*w+w*.24).toFixed(1)}" y="${(43-h).toFixed(1)}" width="${Math.max(1,w*.52)}" height="${h.toFixed(1)}" rx=".4" fill="${p.l?'#ea5949':p.peak>state.limit?'#efb746':'#56b8ac'}"/>`:''}).join('')}</svg>`
+ return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">${m.high?`<path d="M0 ${43-rule.warn/limit*41}h240" stroke="#b28b3d" stroke-dasharray="3 3"/>`:''}${m.bins.map((p,i)=>{const h=p.l?43:p.n?Math.max(2,p.peak/limit*41):0;return h?`<rect x="${(i*w+w*.24).toFixed(1)}" y="${(43-h).toFixed(1)}" width="${Math.max(1,w*.52)}" height="${h.toFixed(1)}" rx=".4" fill="${p.l?'#ea5949':p.peak>rule.critical?'#ff865c':p.peak>rule.warn?'#efb746':'#56b8ac'}"/>`:''}).join('')}</svg>`
 }
 function tile(d){
- const m=snap(d),k=m.kind,off=k==='off',hold=k==='hold',last=hold?(d.paused?'Paused':'—'):off?'lost':m.value==null?'—':num(m.value);
- const note=hold?(d.paused?'Monitoring paused':'Waiting for reply'):off?(m.why==='Request timed out'?'Timeout':m.why==='DNS lookup failed'?'DNS error':m.why==='Local ping error'?'Ping error':'Unreachable')+' · '+dur(now()-m.since):k==='warn'?'Warning':'Up '+dur(now()-m.since);
- return `<article class="tile ${k} ${d.id===selected?'chosen':''}" data-id="${d.id}" draggable="${!!writable()}" title="${esc(d.name)} · ${statuses[k]} · ${esc(d.ip)}"><button class="device" data-do="device:${d.id}" aria-label="Open ${esc(d.name)}, ${statuses[k]}, ${esc(d.ip)}"><div class="flex heading"><i class="dot"></i><div class="grow"><div class="cut name">${esc(d.name)} ${d.fav?'<span class="star">★</span>':''}</div><div class="cut addr">${esc(d.ip)} · ICMP</div></div></div><div class="reading flex"><span class="value">${last}</span>${!hold&&!off&&m.value!=null?'<small>ms</small>':''}<span class="auto cut">${note}</span></div>${spark(m)}${m.previous?`<div class="previous"><span>Last reply · ${clock(m.previous)}</span><span class="mono">${ms(m.previousValue)}</span></div>`:`<div class="stats">${[['MIN',num(m.min)],['AVG',num(m.avg)],['MAX',num(m.max)],['JIT',num(m.jitter)],['LOSS',pct(m.loss)]].map(([a,v])=>`<span title="${a} ${v}${a==='LOSS'||v==='—'?'':' ms'}">${a}<b>${a==='LOSS'||v==='—'?v:String(+Number(v).toPrecision(3))}</b></span>`).join('')}</div>`}</button>${ib('edit:'+d.id,'more','Options for '+d.name,'more')}</article>`
+ const m=snap(d),k=m.kind,off=k==='off'||k==='upstream',hold=k==='hold',last=hold?(d.paused?'Paused':'—'):off?'lost':m.value==null?'—':num(m.value);
+ const note=hold?(d.paused?'Monitoring paused':'Waiting for reply'):m.upstream?'Via '+esc(m.upstream):off?(m.why==='Request timed out'?'Timeout':m.why==='DNS lookup failed'?'DNS error':m.why==='Local ping error'?'Ping error':'Unreachable')+' · '+dur(now()-m.since):k==='critical'?'Critical':k==='warn'?'Warning':'Up '+dur(now()-m.since);
+ return `<article class="tile ${k} ${d.id===selected?'chosen':''}" data-id="${d.id}" draggable="${!!writable()}" title="${esc(d.name)} · ${statuses[k]} · ${esc(d.ip)}"><button class="device" data-do="device:${d.id}" aria-label="Open ${esc(d.name)}, ${statuses[k]}, ${esc(d.ip)}"><div class="flex heading"><i class="dot"></i><div class="grow"><div class="cut name">${deviceLabel(d)} ${d.fav?'<span class="star">★</span>':''}</div><div class="cut addr">${esc(d.ip)} · ICMP</div></div></div><div class="reading flex"><span class="value">${last}</span>${!hold&&!off&&m.value!=null?'<small>ms</small>':''}<span class="auto cut">${note}</span></div>${spark(m,d)}${m.previous?`<div class="previous"><span>Last reply · ${clock(m.previous)}</span><span class="mono">${ms(m.previousValue)}</span></div>`:`<div class="stats">${[['MIN',num(m.min)],['AVG',num(m.avg)],['MAX',num(m.max)],['JIT',num(m.jitter)],['LOSS',pct(m.loss)]].map(([a,v])=>`<span title="${a} ${v}${a==='LOSS'||v==='—'?'':' ms'}">${a}<b>${a==='LOSS'||v==='—'?v:String(+Number(v).toPrecision(3))}</b></span>`).join('')}</div>`}</button>${ib('edit:'+d.id,'more','Options for '+d.name,'more')}</article>`
 }
 function table(head,rows){return `<div class="tablebox"><table><thead><tr>${head.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>`}
 function deviceTable(ds){
- return table(['Device','Address','Status','Last','Min','Average','Max','Jitter','Loss','Interval',''],ds.map(d=>{let m=snap(d);return `<tr data-do="device:${d.id}" class="${m.kind}"><td>${b('device:'+d.id,esc(d.name),'','teal')}</td><td class="mono">${esc(d.ip)}</td><td class="state">${statuses[m.kind]}</td>${[m.value,m.min,m.avg,m.max,m.jitter].map((x,i)=>'<td>'+(i===2||i===4?avgMs(x):ms(x))+'</td>').join('')}<td>${pct(m.loss)}</td><td>${interval(d)} s</td><td>${ib('edit:'+d.id,'more','Device options')}</td></tr>`}).join(''))
+ return table(['Device','Address','Status','Last','Min','Average','Max','Jitter','Loss','Interval',''],ds.map(d=>{let m=snap(d);return `<tr data-do="device:${d.id}" class="${m.kind}"><td>${b('device:'+d.id,deviceLabel(d),'','teal')}</td><td class="mono">${esc(d.ip)}</td><td class="state">${statuses[m.kind]}</td>${[m.value,m.min,m.avg,m.max,m.jitter].map((x,i)=>'<td>'+(i===2||i===4?avgMs(x):ms(x))+'</td>').join('')}<td>${pct(m.loss)}</td><td>${interval(d)} s</td><td>${ib('edit:'+d.id,'more','Device options')}</td></tr>`}).join(''))
 }
 function filtered(){
- let a=list().filter(d=>(!status||snap(d).kind===status)&&(!query||[d.ip,d.name,...d.groups.map(groupTitle)].join(' ').toLowerCase().includes(query.toLowerCase())));
+ let a=list().filter(d=>(!status||snap(d).kind===status)&&(!query||[d.ip,d.name,...Object.values(d.info||{}),...d.groups.map(groupTitle)].join(' ').toLowerCase().includes(query.toLowerCase())));
  if(state.sort==='Name')a.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
  if(state.sort==='IP address')a.sort((a,b)=>a.ip.localeCompare(b.ip,undefined,{numeric:true}));
  if(state.sort==='Highest loss')a.sort((a,b)=>snap(b).loss-snap(a).loss);
  if(state.sort==='Slowest first')a.sort((a,b)=>snap(b).value-snap(a).value);
- if(state.sort==='Offline first')a.sort((a,b)=>['off','warn','on','hold'].indexOf(snap(a).kind)-['off','warn','on','hold'].indexOf(snap(b).kind));
+ if(state.sort==='Offline first')a.sort((a,b)=>['off','upstream','critical','warn','on','hold'].indexOf(snap(a).kind)-['off','upstream','critical','warn','on','hold'].indexOf(snap(b).kind));
  return a
 }
 function top(){
  const a=el('top');
- a.innerHTML=`<button type="button" class="brand flex" data-do="home" title="Return to default dashboard">${icon('pulse')}PingDesk</button>${writable()?`<form id="pd-quick" class="flex addbar"><input class="grow" aria-label="New targets" placeholder="Add IP addresses or hostnames" autocomplete="off"><button class="primary" type="submit">${icon('add')}Add</button></form>`:'<div class="grow muted">Read only</div>'}<div id="pd-pills" class="summary"></div><div class="nav flex">${writable()&&state.devices.length?b('pauseall','<span class="hideSm">'+((state.devices.length&&state.devices.every(paused))?'Resume all':'Pause all')+'</span>',(state.devices.length&&state.devices.every(paused))?'play':'pause','',(state.devices.length&&state.devices.every(paused))?'Resume all':'Pause all'):''}${b('history','History','history')}${b('outages','Outages','alert')}${b('settings','Settings','settings')}</div>`;
+ a.innerHTML=`<button type="button" class="brand flex" data-do="home" title="Return to default dashboard">${icon('pulse')}PingDesk</button>${writable()?`<form id="pd-quick" class="flex addbar"><input class="grow" aria-label="New targets" placeholder="Add IP addresses or hostnames" autocomplete="off"><button class="primary" type="submit">${icon('add')}Add</button></form>`:'<div class="grow muted">Read only</div>'}<div id="pd-pills" class="summary"></div><div class="nav flex">${writable()&&state.devices.length?b('pauseall','<span class="hideSm">'+((state.devices.length&&state.devices.every(paused))?'Resume all':'Pause all')+'</span>',(state.devices.length&&state.devices.every(paused))?'play':'pause','',(state.devices.length&&state.devices.every(paused))?'Resume all':'Pause all'):''}${b('history','History','history')}${b('outages','Outages','alert')}${b('reports',activeExport?'View export':'Export','csv')}${b('settings','Settings','settings')}</div>`;
  if(el('quick'))el('quick').onpaste=e=>{const v=e.clipboardData.getData('text');if(/[\n\t]/.test(v)){e.preventDefault();addForm(v,true)}};
  if(el('quick'))el('quick').onsubmit=e=>{e.preventDefault();addForm(el('quick').querySelector('input').value)};
  pills();
@@ -362,7 +395,7 @@ function sidebar(){
  s.innerHTML=line(0)+line(-1)+`<div class="flex sep">GROUPS ${writable()?ib('gEdit:0','add','New group','auto'):''}</div>`+state.groups.filter(g=>!g.parent).map(g=>line(g.id)).join('')+line(-2)+`<div class="foot"><div class="flex muted">${icon('clock')}Default interval · ${state.interval} s</div><small>History · ${state.keep} days</small></div>`
 }
 function tools(){
- el('tools').innerHTML=`${ib('side','side',side?'Hide groups':'Show groups')}<span class="where cut">${esc(groupTitle(group))}</span><div class="flex search">${icon('search')}<input id="pd-q" type="search" placeholder="Filter devices…" aria-label="Filter devices" value="${esc(query)}"></div><label class="flex"><span class="optional">Sort</span><select aria-label="Sort devices" id="pd-sort">${choices(['Custom order','Name','IP address','Offline first','Highest loss','Slowest first'],state.sort)}</select></label><label class="flex hideSm"><span class="optional">Columns</span><select id="pd-cols" aria-label="Columns">${choices([[0,'Auto'],2,3,4,5,6,7],state.cols)}</select></label><div class="flex auto">${b('grouped','<span class="hideSm">Group by site</span>','group',state.grouped?'active':'','Group devices by site',`aria-pressed="${state.grouped}"`)}<div class="segment">${ib('tiles','grid','Tile view',state.layout!=='Table'?'active':'')}${ib('table','table','Table view',state.layout==='Table'?'active':'')}</div></div>`;
+ el('tools').innerHTML=`${ib('side','side',side?'Hide groups':'Show groups')}<span class="where cut">${esc(groupTitle(group))}</span><div class="flex search">${icon('search')}<input id="pd-q" type="search" placeholder="Filter devices…" aria-label="Filter devices" value="${esc(query)}"></div><label class="flex"><span class="optional">Sort</span><select aria-label="Sort devices" id="pd-sort">${choices(['Custom order','Name','IP address','Offline first','Highest loss','Slowest first'],state.sort)}</select></label><label class="flex hideSm"><span class="optional">Columns</span><select id="pd-cols" aria-label="Columns">${choices([[0,'Auto'],2,3,4,5,6,7],state.cols)}</select></label><div class="flex auto">${b('selectMode',selecting?'Done':'Select','',selecting?'primary':'border')}${b('grouped','<span class="hideSm">Group by site</span>','group',state.grouped?'active':'','Group devices by site',`aria-pressed="${state.grouped}"`)}<div class="segment">${ib('tiles','grid','Tile view',state.layout!=='Table'?'active':'')}${ib('table','table','Table view',state.layout==='Table'?'active':'')}</div></div>`;
  el('q').oninput=e=>{query=e.target.value;grid(true)};
  for(let f of ['sort','cols'])el(f).onchange=e=>{state[f]=f==='cols'?+e.target.value:e.target.value;save();grid(true)}
 }
@@ -384,6 +417,7 @@ function grid(reset=false){
  if(!buckets.has(g))buckets.set(g,[]);buckets.get(g).push(d)});
  pane.innerHTML=[...buckets].map(([g,a])=>`<section class="section">${b('section:'+g,esc(groupTitle(g))+' · '+a.length,folded.includes(g)?'right':'down')}${folded.includes(g)?'':block(a)}</section>`).join('')
  }else pane.innerHTML=block(ds);
+ markSelection(pane,ds);
  if(reset)pane.scrollTop=pane.scrollLeft=0;
  if(restore&&focused)pane.querySelector(`[data-do="${focused}"]`)?.focus({preventScroll:true});
  updateBar(ds.length)
@@ -415,7 +449,7 @@ function drawDetail(){serial++;
  pane.innerHTML=`${full?'':'<div class="handle" id="pd-grip" title="Drag to resize"></div>'}<div class="flex dtop">
  <div class="dname"><div class="cut"><b>${esc(d.name)}</b></div><div class="addr cut">${esc(d.ip)} · ${interval(d)} s</div></div>
  <div class="segment">${presets.filter(([n])=>n<=state.keep*day).map(([v,l])=>b('range:'+v,l,'',v===windowSec&&!fixedEnd?'active':'')).join('')}${b('custom','Custom','calendar',fixedEnd?'active':'')}</div>
- <div class="flex auto nav">${g?b('compare',compare?'Comparing':'Compare','compare',compare?'active':''):''}${ib('edit:'+d.id,'edit','Device settings')}${writable()?ib('pause:'+d.id,paused(d)?'play':'pause',paused(d)?'Resume monitoring':'Pause monitoring'):''}${b('csv','<span class="optional">Export CSV</span>','csv','','Export CSV')}${ib('expand',full?'shrink':'expand',full?'Restore panel':'Maximize panel')}${ib('close','close','Close details')}</div></div>
+ <div class="flex auto nav">${g?b('image','PNG','','','Export graph as PNG')+b('compare',compare?'Comparing':'Compare','compare',compare?'active':''):''}${ib('edit:'+d.id,'edit','Device settings')}${writable()?ib('pause:'+d.id,paused(d)?'play':'pause',paused(d)?'Resume monitoring':'Pause monitoring'):''}${b('csv','<span class="optional">Export</span>','csv','','Export report')}${ib('expand',full?'shrink':'expand',full?'Restore panel':'Maximize panel')}${ib('close','close','Close details')}</div></div>
  <div class="flex dnav">${['Graph','Ping history','Outages','Statistics'].map(x=>b('tab:'+x,x,'','tab'+(x===tab?' active':''))).join('')}
  <div class="range flex">${ib('back','left','Previous period')}${b('custom',rangeLabel(a,z),'','icon','Select date and time')}${ib('forward','right','Next period')}${b('live',fixedEnd||frozen?'Go live':'● Live','',fixedEnd||frozen?'border teal':'teal')}</div></div><div id="pd-content" class="content"></div>`;
  const h=el('grip');
@@ -436,6 +470,7 @@ async function updateGraph(){const seq=++serial;lastGraph=now();
  el('metrics').innerHTML=metric('Status now',`<span class="${k} state">${statuses[k]}</span>`)+metric('Last',ms(m.value))+metrics(m)+metric('Outages',m.outages.length)+metric('No reply',dur(m.downSecs));
  el('legend').innerHTML=`<span><i style="color:var(--teal)"></i>${second?esc(d.name):'Latency'}</span>${second?`<span><i style="color:#af9bff"></i>${esc(second.name)}</span>${ib('nocompare','close','Stop comparing')}`:''}<span><i style="color:var(--red)"></i>Lost</span>${''}<span class="hideSm">${windowSec/interval(d)>600?'Mean & peak · ':''}Drag to zoom</span>`;plotDraw()
 }
+root.addEventListener('contextmenu',e=>{if(e.target===el('canvas')){e.preventDefault();reportDialog({format:'png'})}});
 function plotDraw(){
  if(!chart||!el('plot'))return;
  const {a,z,m,slots,second}=chart,c=el('canvas'),W=c.clientWidth,H=c.clientHeight;if(W<100||H<60)return;
@@ -456,7 +491,7 @@ function plotDraw(){
  line(px,T,px,B,'#2a303a');ctx.textAlign=i===0?'left':i===nx?'right':'center';
  ctx.fillText(windowSec>=day*3?ymd(t).slice(5):windowSec>day?ymd(t).slice(5)+' '+clock(t).slice(0,5):clock(t),px,B+17)
  }
- if(top>=state.limit){ctx.setLineDash([5,4]);line(L,y(state.limit),R,y(state.limit),'#ae813b');ctx.setLineDash([])}
+ const warning=policy(dev(selected)).warn;if(top>=warning){ctx.setLineDash([5,4]);line(L,y(warning),R,y(warning),'#ae813b');ctx.setLineDash([])}
  function series(s,col,fill){
  let prev=null;
  s.bins.forEach((v,i)=>{
@@ -499,7 +534,7 @@ function pageButtons(total){
 }
 async function pingTable(){const seq=++serial;
  const [a,z]=bounds(),d=dev(selected),rows=await api('history?'+new URLSearchParams({id:d.id,from:a,to:z,page:rowPage,filter:rowFilter,threshold:minLatency}));if(seq!==serial)return;
- el('content').innerHTML=`<div class="pane"><div class="filters flex wrap"><select aria-label="Filter pings" id="pd-filter">${choices(['All pings','Failures only','Replies only','Above threshold'],rowFilter)}</select>${rowFilter==='Above threshold'?`<label>Over <input id="pd-thresh" style="width:76px" value="${minLatency}" min="0" step="any" type="number"> ms</label>`:''}<small>${rows.length?count(rowPage*50+1)+'–'+count(rowPage*50+Math.min(50,rows.length)):'0'} · newest first</small>${pageButtons(rows.length)}</div>${rows.length?table(['Local date','Time','Address','Response','Result',''],rows.slice(0,50).map(([t,v,r])=>`<tr data-do="point:${t}"><td>${ymd(t)}</td><td class="mono">${clock(t)}</td><td>${esc(d.ip)}</td><td class="mono">${ms(v)}</td><td class="state ${r?'off':v>state.limit?'warn':'on'}">${r|| (v>state.limit?'High latency':'Success')}</td><td>${b('point:'+t,'View graph','pulse','teal')}</td></tr>`).join('')):'<div class="empty">No matching pings in this period.</div>'}</div>`;
+ el('content').innerHTML=`<div class="pane"><div class="filters flex wrap"><select aria-label="Filter pings" id="pd-filter">${choices(['All pings','Failures only','Replies only','Above threshold'],rowFilter)}</select>${rowFilter==='Above threshold'?`<label>Over <input id="pd-thresh" style="width:76px" value="${minLatency}" min="0" step="any" type="number"> ms</label>`:''}<small>${rows.length?count(rowPage*50+1)+'–'+count(rowPage*50+Math.min(50,rows.length)):'0'} · newest first</small>${pageButtons(rows.length)}</div>${rows.length?table(['Local date','Time','Address','Response','Result',''],rows.slice(0,50).map(([t,v,r])=>`<tr data-do="point:${t}"><td>${ymd(t)}</td><td class="mono">${clock(t)}</td><td>${esc(d.ip)}</td><td class="mono">${ms(v)}</td><td class="state ${r?'off':v>policy(d).critical?'critical':v>policy(d).warn?'warn':'on'}">${r|| (v>policy(d).critical?'Critical latency':v>policy(d).warn?'High latency':'Success')}</td><td>${b('point:'+t,'View graph','pulse','teal')}</td></tr>`).join('')):'<div class="empty">No matching pings in this period.</div>'}</div>`;
  el('filter').onchange=e=>{rowFilter=e.target.value;rowPage=0;pingTable()};
  if(el('thresh'))el('thresh').onchange=e=>{minLatency=Math.max(0,+e.target.value);rowPage=0;pingTable()};
  el('content').scrollTop=0
@@ -507,7 +542,7 @@ async function pingTable(){const seq=++serial;
 function incidents(data){
  return data.length?table(['Device','First missed ping','Recovered','Duration','Missed','Reason',''],data.map(x=>{
  const cmd='event:'+x.id+','+x.a+','+(x.z===Infinity?0:x.z);
- return `<tr data-do="${cmd}"><td>${esc(dev(x.id).name)}</td><td class="mono">${dateTime(x.a)}</td><td class="mono">${x.ended?'Monitoring stopped':x.z>now()?'<span class="danger">Ongoing</span>':dateTime(x.z)}</td><td>${dur(Math.min(x.z,now())-x.a)}</td><td>${count(x.lost)}</td><td>${x.why}</td><td>${b(cmd,'Inspect','pulse','teal')}</td></tr>`
+ return `<tr data-do="${cmd}"><td>${esc(dev(x.id).name)}</td><td class="mono">${dateTime(x.a)}</td><td class="mono">${x.ended?'Monitoring stopped':x.z>now()?'<span class="danger">Ongoing</span>':dateTime(x.z)}</td><td>${dur(Math.min(x.z,now())-x.a)}</td><td>${count(x.lost)}</td><td>${esc(x.why)}${x.upstream?'<br><span class="upstream state">Possible upstream: '+esc(x.upstream)+'</span>':''}</td><td>${b(cmd,'Inspect','pulse','teal')}</td></tr>`
  }).join('')):'<div class="empty">No outages in this period.</div>'
 }
 async function outageTable(){const seq=++serial;
@@ -515,7 +550,7 @@ async function outageTable(){const seq=++serial;
  el('content').innerHTML=`<div class="pane"><div class="flex filters"><span>${count(rows.length)} interruptions · select an event to inspect it</span>${pageButtons(rows.length-rowPage*50)}</div>${incidents(rows.slice(rowPage*50,rowPage*50+50))}</div>`;el('content').scrollTop=0
 }
 function statRows(m){
- return [[['Pings sent',count(m.sent)],['Replies',count(m.success)],['Failed',count(m.lost)],['Loss',pct(m.loss)],['Reply rate',pct(m.sent?100-m.loss:null)],['Jitter',avgMs(m.jitter)]],[['Minimum',ms(m.min)],['Minimum at',m.minAt?dateTime(m.minAt):'—'],['Average',avgMs(m.avg)],['Median',avgMs(m.median)],['95th percentile',ms(m.p95)],['Maximum',ms(m.max)],['Maximum at',m.maxAt?dateTime(m.maxAt):'—'],['Over '+state.limit+' ms',count(m.high)]],[['Interruptions',m.outages.length],['Estimated time without replies',dur(m.downSecs)],['Longest interruption',dur(Math.max(0,...m.outages.map(o=>o.end-o.a)))],['High latency limit',state.limit+' ms']]]
+ return [[['Pings sent',count(m.sent)],['Replies',count(m.success)],['Failed',count(m.lost)],['Loss',pct(m.loss)],['Reply rate',pct(m.sent?100-m.loss:null)],['Jitter',avgMs(m.jitter)]],[['Minimum',ms(m.min)],['Minimum at',m.minAt?dateTime(m.minAt):'—'],['Average',avgMs(m.avg)],['Median',avgMs(m.median)],['95th percentile',ms(m.p95)],['Maximum',ms(m.max)],['Maximum at',m.maxAt?dateTime(m.maxAt):'—'],['Over '+policy(dev(selected)).warn+' ms',count(m.high)]],[['Interruptions',m.outages.length],['Estimated time without replies',dur(m.downSecs)],['Longest interruption',dur(Math.max(0,...m.outages.map(o=>o.end-o.a)))],['High latency limit',policy(dev(selected)).warn+' ms']]]
 }
 async function showStats(){const seq=++serial;
  const [a,z]=bounds(),m=await series(dev(selected),a,z,1,true);if(seq!==serial)return;statsCache=m;
@@ -532,6 +567,7 @@ function modal(title,html,wide=false){
 }
 function form(title,content,ok,action,extra=''){
  modal(title,`<form class="form" id="pd-form">${content}<p id="pd-error" class="err" role="alert" hidden></p><div class="actions flex">${extra}${b('dismiss','Cancel')}<button class="primary" type="submit">${ok}</button></div></form>`);
+ el('form').addEventListener('invalid',e=>{const section=e.target.closest('details');if(section)section.open=true},true);
  el('form').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target);const error=action(Object.fromEntries(fd),fd);
  if(typeof error==='string'&&el('error')){el('error').hidden=false;el('error').textContent=error}}
 }
@@ -539,12 +575,44 @@ const field=(name,title,value='',type='text',attrs='')=>`<label>${title}<input t
 const select=(name,title,list,c)=>`<label>${title}<select name="${name}">${choices(list,c)}</select></label>`;
 const groupOpts=()=>state.groups.map(g=>[g.id,(g.parent?groupTitle(g.parent)+' / ':'')+g.name]);
 const deviceOpts=(skip=0)=>state.devices.filter(d=>d.id!==skip).map(d=>[d.id,d.name+' · '+d.ip]);
-const periodInput=(val=0)=>field('interval','Ping interval in seconds',val||'','number',`min="1" max="3600" placeholder="Use default (${state.interval} seconds)"`);
+const limitFields=[
+ ['warn','Warning latency (ms)',0.001,10000],['critical','Critical latency (ms)',0.001,20000],
+ ['loss','Warning loss (%)',0.001,99.999],['lossCritical','Critical loss (%)',0.001,100],
+ ['misses','Misses before offline',1,100],['timeout','Ping timeout (ms)',100,30000],
+ ['interval','Interval (seconds)',1,3600]];
+function policy(d){
+ const levels=[d?.limits];
+ for(const id of d?.groups||[]){const g=grp(id);levels.push(g?.limits,grp(g?.parent)?.limits)}
+ levels.push(state.limits,{warn:state.limit,loss:5,lossCritical:25,misses:3,timeout:2000,interval:state.interval});
+ const p=Object.fromEntries(limitFields.map(([k])=>[k,levels.find(x=>x?.[k])?.[k]]));
+ p.critical||=p.warn*2;return p
+}
+function advanced(item={},kind='device'){
+ const server=kind==='server',device=kind==='device';
+ const p=policy(device?item:{groups:item?.parent?[item.parent]:[]});
+ const parents=device?deviceOpts(item.id).filter(([id])=>{
+  while(id){if(id===item.id)return false;id=dev(id)?.parent}return true
+ }):[];
+ return (device?select('parent','Parent device (optional)',[[0,'None'],...parents],item.parent||0):'')+
+ '<details class="adv"><summary>Advanced settings</summary><div class="thresholds">'+
+ limitFields.filter(([k])=>!(server&&k==='warn')&&(kind==='group'||k!=='interval')).map(([k,title,min,max])=>
+ field('rule_'+k,title,item?.limits?.[k]||'','number','min="'+min+'" max="'+max+'" step="'+(min===.001?'0.001':'1')+'" placeholder="'+(server?(k==='critical'?'2 × warning':p[k]):'Inherit')+'"')).join('')+
+ '</div><small>'+(server?'Leave blank to use the defaults above.':'Blank values inherit from the first assigned group with a value, then the server.')+
+ (device&&item.id?'<br>Effective now: '+p.warn+' / '+p.critical+' ms · '+p.loss+' / '+p.lossCritical+'% loss · '+p.misses+' misses · '+p.timeout+' ms timeout.'+
+ (item.groups.length?'<br>Group priority: '+item.groups.map(i=>esc(groupTitle(i))).join(' → '):''):'')+
+ '</small></details>'
+}
+function limitsFrom(f){
+ const vals=limitFields.filter(([k])=>+f['rule_'+k]>0).map(([k])=>[k,+f['rule_'+k]]);
+ return vals.length?Object.fromEntries(vals):null
+}
+const periodInput=(val=0)=>field('interval','Ping interval in seconds',val||'','number',`min="1" max="3600" placeholder="Inherit group or server default"`);
 function checks(gs){return `<div>Groups<div class="groupcheck">${groupOpts().map(([id,n])=>`<label class="flex"><input type="checkbox" name="groups" value="${id}" ${gs.includes(id)?'checked':''}>${esc(n)}</label>`).join('')}</div></div>`}
 function validHost(h){return h.length<=253&&(/^\d+(\.\d+){3}$/.test(h)?h.split('.').every(x=>+x<=255):/^[a-z\d][a-z\d._-]*$/i.test(h)||/^[a-f\d]*:[a-f:\d]+$/i.test(h))}
 function addForm(text='',bulk=/[,\n\t]/.test(text)){
  if(!writable())return;
- form(bulk?'Add multiple devices':'Add device',`<div class="segment">${b('addsingle','Single device','',bulk?'':'active')}${b('addbulk','Paste a list','',bulk?'active':'')}</div>`+(bulk?`<label>One device per line<textarea name="addr" required rows="5" placeholder="192.0.2.10    Switch 01    Group A&#10;192.0.2.11    Switch 02    Group A">${esc(text.replaceAll(',','\n'))}</textarea></label><small>Paste tab-separated columns from Excel (address, name, group) or use address # name. Commas separate addresses.</small>`:field('addr','IP address or hostname',text,'text','required maxlength="253" placeholder="192.0.2.12"')+field('name','Friendly name (optional)','','text','maxlength="70" placeholder="Defaults to the IP address or hostname"'))+select('group','Group (optional)',[[0,'No group'],...groupOpts()],group>0?group:0)+periodInput()+'<small>Monitoring starts on the server. Leave the group empty to list a device under Ungrouped.</small>',bulk?'Add devices':'Start monitoring',f=>{
+ form(bulk?'Add multiple devices':'Add device',`<div class="segment">${b('addsingle','Single device','',bulk?'':'active')}${b('addbulk','Paste a list','',bulk?'active':'')}</div>`+(bulk?`<label>One device per line<textarea name="addr" required rows="5" placeholder="192.0.2.10    Switch 01    Group A&#10;192.0.2.11    Switch 02    Group A">${esc(text.replaceAll(',','\n'))}</textarea></label><small>Paste tab-separated columns from Excel (address, name, group) or use address # name. Commas separate addresses.</small>`:field('addr','IP address or hostname',text,'text','required maxlength="253" placeholder="192.0.2.12"')+field('name','Friendly name (optional)','','text','maxlength="70" placeholder="Defaults to the IP address or hostname"'))+select('group','Group (optional)',[[0,'No group'],...groupOpts()],group>0?group:0)+periodInput()+infoForm()+advanced()+'<small>Monitoring starts on the server. Leave the group empty to list a device under Ungrouped.</small>',bulk?'Add devices':'Start monitoring',f=>{
+ if(f.url.trim()&&!safeLink(f.url.trim()))return "Enter an HTTP or HTTPS URL without credentials.";
  const rows=bulk?f.addr.split(/[\n,]+/).filter(r=>r.trim()).map(r=>r.trim().split(/\t|\s*#\s*|\s{2,}/).map(v=>v.trim())):[[f.addr.trim(),f.name.trim()]];
  const ids=[],seen=new Set(state.devices.map(d=>d.ip.toLowerCase()));
  if(!rows.length)return 'Enter an address.';
@@ -558,28 +626,106 @@ function addForm(text='',bulk=/[,\n\t]/.test(text)){
  let key=state.nextId-1;
  for(const v of ids.reverse()){
  const id=++key;
- state.devices.unshift({id,ip:v.ip,name:v.name,groups:v.g?[v.g]:[],fav:false,interval:+f.interval||0,paused:false})
+ state.devices.unshift({id,ip:v.ip,name:v.name,info:readInfo(f),groups:v.g?[v.g]:[],fav:false,parent:+f.parent,limits:limitsFrom(f),interval:+f.interval||0,paused:false})
  }
  group=ids.every(x=>x.g===ids[0].g)?ids[0].g||-2:0;query=status='';state.sort='Custom order';folded=[];selected=0;full=false;dismiss();render(true)
  })
 }
+const deviceTypes=['Router','Switch','Firewall','Access point','Server','Virtual machine','Workstation','Printer','Network storage','Camera','UPS','Internet connection'];
+const typePaths=[
+ 'M3 12h18v8H3zM6 12V4m12 8V4M7 16h1m3 0h1',
+ 'M2 6h20v12H2zM6 10v4m4-4v4m4-4v4m4-4v4',
+ 'M2 4h20v16H2zM2 9h20M2 15h20M12 4v5m0 6v5M7 9v6m10-6v6',
+ 'M2 8q10-9 20 0M6 12q6-6 12 0M9 16q3-3 6 0M12 20h.1',
+ 'M3 3h18v8H3zM3 13h18v8H3zM7 7h1m-1 10h1',
+ 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10',
+ 'M2 3h20v14H2zM12 17v4m-5 0h10',
+ 'M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v7H6z',
+ 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+ 'M2 6h13v12H2zM15 10l7-4v12l-7-4z',
+ 'M5 4h14v17H5zM10 2h4m-1 5-4 6h6l-4 5',
+ 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0h20M12 2q-9 10 0 20 9-10 0-20'
+];
+typePaths.forEach((path,i)=>icons['type'+i]=path);
+icons.notes='M4 3h16v13l-5 5H4zM8 8h8m-8 4h6m1 9v-5h5';
+function deviceLabel(d){
+ const i=deviceTypes.indexOf(d.info?.type);
+ return (state.typeIcons&&d.info?.type?'<span title="'+esc(d.info.type)+'">'+icon(i<0?'grid':'type'+i)+'</span> ':'')+
+  esc(d.name)+(d.info?.notes?' <span class="teal" title="Device notes available" aria-label="Device notes available">'+icon('notes')+'</span>':'')
+}
+const infoLabels={type:'Device type',location:'Location',asset:'Asset tag',description:'Description',url:'Management URL',notes:'Notes'};
+function infoLists(){
+ const options=values=>[...new Set(values.filter(Boolean))].map(v=>opt(v,v)).join('');
+ return '<datalist id="pd-types">'+options([...deviceTypes,...state.devices.map(d=>d.info?.type)])+'</datalist>'+
+  '<datalist id="pd-locations">'+options(state.devices.map(d=>d.info?.location))+'</datalist>'
+}
+function infoForm(i={}){
+ return '<details class="adv"><summary>Device information</summary><div class="infofields">'+infoLists()+
+  field('type','Device type',i.type,'text','list="pd-types" maxlength="60" placeholder="Choose or enter a type"')+
+  field('location','Location',i.location,'text','list="pd-locations" maxlength="120"')+
+  field('asset','Asset tag',i.asset,'text','maxlength="80"')+
+  field('description','Description',i.description,'text','maxlength="300"')+
+  field('url','Management URL',i.url,'url','maxlength="512" placeholder="https://router.example"')+
+  '<label>Notes<textarea name="notes" rows="4" maxlength="2000">'+esc(i.notes)+'</textarea></label>'+
+  '<small>Visible to everyone who can view the dashboard. Keep passwords and tokens out of these fields.</small></div></details>'
+}
+function readInfo(f){
+ const i=Object.fromEntries(Object.keys(infoLabels).map(k=>[k,f[k].trim()]));
+ return Object.values(i).some(Boolean)?i:null
+}
+function safeLink(s){
+ try{const url=new URL(s);return /^https?:\/\/[^/\s\\@?#]+(?:[/?#][^\s\\]*)?$/i.test(s)&&!url.username&&!url.password&&!!url.hostname}catch{return false}
+}
+function deviceLinks(d,journal=true){
+ return '<div class="flex wrap">'+b('copyip:'+d.id,'Copy IP','','border','Copy IP address or hostname')+(journal?b('activity:'+d.id,'Notes & activity','notes','border'):'')+
+ (safeLink(d.info?.url)?'<a class="teal" href="'+esc(d.info.url)+'" target="_blank" rel="noopener noreferrer">Open management interface ↗</a>':'')+'</div>'
+}
+function viewInfo(d){
+ return Object.entries(infoLabels).filter(([k])=>d.info?.[k]).map(([k,label])=>'<div class="entry"><small>'+label+'</small><div>'+esc(d.info[k])+'</div></div>').join('')
+}
+async function activity(d){
+ modal('Notes & activity · '+d.name,'<div class="form">'+deviceLinks(d,false)+viewInfo(d)+
+  (writable()?'<form id="pd-journal"><label>Add activity note<textarea required name="note" rows="3" maxlength="2000" placeholder="Maintenance, observations or follow-up…"></textarea></label><button class="primary">Add note</button></form>':'')+
+  '<p class="err" role="alert" id="pd-jerror"></p><div id="pd-feed"></div>'+b('edit:'+d.id,'Back to device','','border')+'</div>');
+ const feed=el('feed'),form=el('journal'),err=el('jerror');
+ async function more(before){
+  try{
+   const rows=await api('activity?id='+d.id+(before?'&before='+before:''));
+   if(!feed.isConnected)return;
+   if(!before)feed.replaceChildren();
+   feed.querySelector('button')?.remove();
+   feed.insertAdjacentHTML('beforeend',rows.map(r=>'<div class="entry"><small>'+dateTime(r.at)+' · '+esc(r.actor)+' · '+(r.manual?'Note':'Change')+'</small><div>'+esc(r.note)+'</div></div>').join('')||(!before?'<p>No activity yet</p>':''));
+   if(rows.length===100){
+    feed.insertAdjacentHTML('beforeend','<button type="button" class="border">Older entries</button>');
+    feed.querySelector('button').onclick=()=>more(rows.at(-1).seq)
+   }
+  }catch(e){err.textContent=e.message}
+ }
+ if(form)form.onsubmit=async e=>{
+  e.preventDefault();const btn=form.querySelector('button');btn.disabled=true;err.textContent='';
+  try{await api('activity',{id:d.id,note:form.elements.note.value});form.reset();await more()}
+  catch(e){err.textContent=e.message}finally{btn.disabled=false}
+ };
+ await more()
+}
 function editDevice(d){
  if(!d)return;
  const fav=b('fav:'+d.id,d.fav?'Remove favourite':'Favourite','star',d.fav?'star':'');
- if(!writable()){modal(d.name,`<div class="form"><p>${esc(d.ip)} · Every ${interval(d)} seconds</p>${fav}${b('device:'+d.id,'View details','pulse','border')}</div>`);return}
- form('Device settings',`<div class="flex wrap"><span class="mono">${esc(d.ip)}</span>${fav}${b('pause:'+d.id,paused(d)?'Resume':'Pause',paused(d)?'play':'pause','border auto')}</div>`+field('name','Friendly name (optional)',d.name===d.ip?'':d.name,'text','maxlength="70" placeholder="'+esc(d.ip)+'"')+periodInput(d.interval)+checks(d.groups), 'Save changes',(f,fd)=>{
- d.name=f.name.trim()||d.ip;d.interval=+f.interval||0;d.groups=fd.getAll('groups').map(Number);
+ if(!writable()){modal(d.name,`<div class="form"><p>${esc(d.ip)} · Every ${interval(d)} seconds</p>${deviceLinks(d)}${viewInfo(d)}${fav}${b('device:'+d.id,'View details','pulse','border')}</div>`);return}
+ form('Device settings',`<div class="flex wrap"><span class="mono">${esc(d.ip)}</span>${fav}${b('pause:'+d.id,paused(d)?'Resume':'Pause',paused(d)?'play':'pause','border auto')}</div>`+deviceLinks(d)+field('name','Friendly name (optional)',d.name===d.ip?'':d.name,'text','maxlength="70" placeholder="'+esc(d.ip)+'"')+periodInput(d.interval)+checks(d.groups)+infoForm(d.info||{})+advanced(d), 'Save changes',(f,fd)=>{
+ if(f.url.trim()&&!safeLink(f.url.trim()))return "Enter an HTTP or HTTPS URL without credentials.";
+ d.info=readInfo(f);d.name=f.name.trim()||d.ip;d.interval=+f.interval||0;const checked=fd.getAll('groups').map(Number);d.groups=[...d.groups.filter(id=>checked.includes(id)),...checked.filter(id=>!d.groups.includes(id))];d.parent=+f.parent;d.limits=limitsFrom(f);
  dismiss();render();toast('Device updated')
  },admin()?b('remove:'+d.id,'Remove','','danger'):'')
 }
 function groupForm(id){
  if(!writable())return;const g=grp(id);
- form(g?'Edit group':'New group',field('name','Group name',g?.name||'','text','required maxlength="45"')+select('parent','Parent group',[[0,'Top level'],...groupOpts().filter(([v])=>!contains(id,v)&&!grp(v).parent)],g?.parent||0),g?'Save group':'Create group',f=>{
+ form(g?'Edit group':'New group',field('name','Group name',g?.name||'','text','required maxlength="45"')+select('parent','Parent group',[[0,'Top level'],...groupOpts().filter(([v])=>!contains(id,v)&&!grp(v).parent)],g?.parent||0)+advanced(g||{},'group'),g?'Save group':'Create group',f=>{
  const name=f.name.trim(),parent=+f.parent;
  if(!name||byName(name)&&byName(name).id!==id)return 'Enter a unique group name.';
  if(parent&&state.groups.some(x=>x.parent===id)&&id)return 'Move the subgroups first.';
  const n=g||{id:Math.max(0,...state.groups.map(x=>x.id))+1};
- n.name=name;n.parent=parent;
+ n.name=name;n.parent=parent;n.limits=limitsFrom(f);
  if(!g){state.groups.push(n);group=n.id;query=status='';selected=0;full=false}
  if(parent)state.closed=state.closed.filter(x=>x!==parent);
  dismiss();render(true);toast('Group saved')
@@ -607,31 +753,216 @@ async function outagesMenu(first=false){const seq=++outageSeq;
  if(first){outGroup=group;outDuration=day;outPage=0;outageView='Outages'}
  let ds=list(outGroup),z=now(),a=z-outDuration+1,rows=await events(ds,a,z),time=outageView==='Timeline';
  if(outageSeq!==seq)return;const visible=time?ds:rows;
- modal('Group outages',`<div class="form"><div class="flex wrap"><select aria-label="Outage group" id="pd-og" style="width:auto;max-width:100%">${choices([[0,'All devices'],[-1,'Favourites'],...groupOpts(),[-2,'Ungrouped']],outGroup)}</select><select aria-label="Outage period" id="pd-od" style="width:auto">${choices([[3600,'Last hour'],[21600,'Last 6 hours'],[day,'Last 24 hours'],[day*7,'Last 7 days'],[day*30,'Last 30 days'],[day*state.keep,'Full history']].filter(([v])=>v<=state.keep*day),outDuration)}</select><div class="segment">${['Outages','Timeline'].map(v=>b('oview:'+v,v,'',outageView===v?'active':'')).join('')}</div>${b('ecsv','CSV','csv','border auto')}</div><div class="flex wrap"><span>${count(rows.length)} interruptions across ${ds.length} devices</span><div class="auto flex">${b('oprev','Previous','left','border','',outPage?'':'disabled')}${outPage+1}${b('onext','Next','right','border','',visible.length>(outPage+1)*12?'':'disabled')}</div></div>${time?`<div class="timeline"><small>Local time</small><small class="flex">${dateTime(a)}<span class="auto">Now</span></small>${ds.slice(outPage*12,outPage*12+12).map(d=>b('device:'+d.id,esc(d.name),'','tracknames',d.name)+`<div class="track">${rows.filter(x=>x.id===d.id).map(x=>b('event:'+d.id+','+x.a+','+(x.z===Infinity?0:x.z),'','','',d.name+' · '+dateTime(x.a)+' · '+x.why,`style="left:min(calc(100% - 4px),${100*(Math.max(a,x.a)-a)/outDuration}%);width:${100*(Math.min(z,x.z)-Math.max(a,x.a))/outDuration}%"`)).join('')}</div>`).join('')}</div><small>Red marks missed replies. Unmarked periods may include gaps. Select a red mark to open that time period. Short events are widened for visibility.</small>`:incidents(rows.slice(outPage*12,outPage*12+12))}</div>`,true);
+ modal('Group outages',`<div class="form"><div class="flex wrap"><select aria-label="Outage group" id="pd-og" style="width:auto;max-width:100%">${choices([[0,'All devices'],[-1,'Favourites'],...groupOpts(),[-2,'Ungrouped']],outGroup)}</select><select aria-label="Outage period" id="pd-od" style="width:auto">${choices([[3600,'Last hour'],[21600,'Last 6 hours'],[day,'Last 24 hours'],[day*7,'Last 7 days'],[day*30,'Last 30 days'],[day*state.keep,'Full history']].filter(([v])=>v<=state.keep*day),outDuration)}</select><div class="segment">${['Outages','Timeline'].map(v=>b('oview:'+v,v,'',outageView===v?'active':'')).join('')}</div>${b('ecsv','Export','csv','border auto')}</div><div class="flex wrap"><span>${count(rows.length)} interruptions across ${ds.length} devices</span><div class="auto flex">${b('oprev','Previous','left','border','',outPage?'':'disabled')}${outPage+1}${b('onext','Next','right','border','',visible.length>(outPage+1)*12?'':'disabled')}</div></div>${time?`<div class="timeline"><small>Local time</small><small class="flex">${dateTime(a)}<span class="auto">Now</span></small>${ds.slice(outPage*12,outPage*12+12).map(d=>b('device:'+d.id,esc(d.name),'','tracknames',d.name)+`<div class="track">${rows.filter(x=>x.id===d.id).map(x=>b('event:'+d.id+','+x.a+','+(x.z===Infinity?0:x.z),'','','',d.name+' · '+dateTime(x.a)+' · '+x.why,`style="left:min(calc(100% - 4px),${100*(Math.max(a,x.a)-a)/outDuration}%);width:${100*(Math.min(z,x.z)-Math.max(a,x.a))/outDuration}%"`)).join('')}</div>`).join('')}</div><small>Red marks missed replies. Unmarked periods may include gaps. Select a red mark to open that time period. Short events are widened for visibility.</small>`:incidents(rows.slice(outPage*12,outPage*12+12))}</div>`,true);
  el('og').onchange=e=>{outGroup=+e.target.value;outPage=0;outagesMenu()};
  el('od').onchange=e=>{outDuration=+e.target.value;outPage=0;outagesMenu()}
 }
-function fileName(s){return String(s).replace(/[^a-zA-Z0-9_.\p{L}-]+/gu,'_').slice(0,120)}
-function download(name,parts){
- const target=name==='group-outages'?groupTitle(outGroup):dev(selected).name+'_'+dev(selected).ip;
- const url=URL.createObjectURL(new Blob(['\uFEFF',...parts],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='PingDesk_'+fileName(target)+'_'+name+'_'+fileName(dateTime(now()))+'.csv';root.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('CSV export requested')
-}
-const csvLine=a=>a.map(x=>'"'+String(x??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"').join(',')+'\r\n';
-async function exportData(mode){
- const [a,z]=bounds(),d=dev(selected);
- if(mode==='ecsv'||tab==='Outages'){
- const rows=mode==='ecsv'?await events(list(outGroup),now()-outDuration+1,now()):await events([d],a,z);
- download(mode==='ecsv'?'group-outages':'outages',[csvLine(['Device','Address','First missed','Recovery','Missed pings','Result']),...rows.map(x=>csvLine([dev(x.id).name,dev(x.id).ip,dateTime(x.a),x.ended?'Monitoring stopped':x.z>now()?'Ongoing':dateTime(x.z),x.lost,x.why]))]);return
+let activeExport=null;
+function reportDialog(opts={}){
+ if(activeExport){watchReport(activeExport);return}
+ if(!state.devices.length){toast('Add a device first.');return}
+ const current=dev(selected),pair=current&&tab==='Graph'&&dev(compare);
+ const [a,z]=current?bounds():[now()-day+1,now()];
+ const picked=opts.ids|| (pair?[selected,compare]:current?[selected]:filtered().map(x=>x.id));
+ const scopes=[...(current?[['one','Current device · '+current.name]]:[]),['selected','Selected devices'],['group','Group'],['all','All devices']];
+ const sections=[['summary','Summary statistics'],['graphs','Individual latency graphs'],['comparison','Combined comparison graph'],['loss','Packet loss graphs'],['outages','Outage history'],['raw','Individual pings · latest 100 per device']];
+ const tick=(key,label,on)=>'<label class="flex"><input type="checkbox" name="sections" value="'+key+'" '+(on?'checked':'')+'>'+label+'</label>';
+ const scope=opts.scope||(pair?'selected':current?'one':group>0?'group':'selected');
+ const range=opts.range||(current?'shown':String(day));
+ const formats=[['pdf','PDF report'],['csv','CSV data'],['both','PDF + CSV (ZIP)'],['png','PNG graph']];
+ const modes=[['combined','Combined pings'],['individual','One file per device (ZIP)'],['summary','Summary statistics'],['comparison','Side by side · UTC timestamp'],['outages','Outage history']];
+ modal('Export monitoring data','<form class="form" id="pd-export"><div class="reportcols"><div>'+
+  select('scope','Devices',scopes,scope)+'<div id="pd-rgroup">'+select('group','Group',[[0,'All devices'],[-1,'Favourites'],[-2,'Ungrouped'],...groupOpts()],opts.group??group)+'</div>'+
+  '<div id="pd-rchoose"><div class="flex">'+b('pickall','Select visible','','teal')+b('picknone','Clear','','auto')+'</div><input id="pd-rsearch" type="search" placeholder="Find a device" aria-label="Find a device"><div class="reportlist">'+
+  state.devices.map(d=>'<label class="flex"><input name="ids" type="checkbox" value="'+d.id+'" '+(picked.includes(d.id)?'checked':'')+'><span class="cut">'+esc(d.name)+' <small>'+esc(d.ip)+'</small></span></label>').join('')+'</div></div>'+
+  '<strong id="pd-rcount" class="teal"></strong>'+
+  select('range','Time period',[...(current?[['shown','Selected graph period']]:[]),[3600,'Last hour'],[day,'Last 24 hours'],[7*day,'Last 7 days'],[30*day,'Last 30 days'],['custom','Custom'] ],range)+
+  '<div id="pd-rdates">'+field('start','From · local time',inputTime(opts.from??a),'datetime-local','step="1"')+field('end','To · local time',inputTime(opts.to??z),'datetime-local','step="1"')+'</div><small id="pd-rtime"></small></div><div>'+
+  select('format','Format',formats,opts.format||'pdf')+'<div id="pd-rcsv">'+select('csv','CSV layout',modes,opts.csv||(current&&tab==='Outages'?'outages':current&&tab==='Statistics'?'summary':'combined'))+'</div>'+
+  '<div id="pd-rpdf"><p>Include in PDF</p><div class="reportlist">'+sections.map(([k,v])=>tick(k,v,opts.sections?opts.sections.includes(k):k!=='raw')).join('')+'</div></div>'+
+  '<label class="flex"><input type="checkbox" name="information" '+(opts.information?'checked':'')+'>Include device information and notes</label><small id="pd-infohint">Includes management URLs and device notes. CSV adds a device file in a ZIP. Activity entries are excluded.</small>'+
+  '<small id="pd-rhint"></small>'+
+  (current&&tab==='Ping history'&&rowFilter!=='All pings'?'<label class="flex"><input name="useFilter" type="checkbox" checked>Filter individual readings · '+esc(rowFilter)+(rowFilter==='Above threshold'?' '+minLatency+' ms':'')+'</label>':'')+
+  '<small>Report times are UTC. Graphs preserve peaks. Comparison graphs split after eight devices.</small></div></div>'+
+  '<p class="err" role="alert" id="pd-rerror" hidden></p><div class="actions flex wrap">'+b('dismiss','Cancel')+'<button type="submit" name="preview" class="border">Preview PDF</button><button type="submit" class="primary">Export report</button></div></form>');
+ el('dialog').classList.add('report');
+ const form=el('export'),f=form.elements;
+ const checks=Array.from(form.querySelectorAll('[name=ids]'));
+ const ids=()=>f.scope.value==='one'?[selected]:f.scope.value==='selected'?checks.filter(x=>x.checked).map(x=>+x.value):list(f.scope.value==='all'?0:+f.group.value).map(d=>d.id);
+ function period(){
+  const v=f.range.value;
+  return v==='shown'?[a,z]:v==='custom'?[+new Date(f.start.value)/1000,+new Date(f.end.value)/1000]:[Math.max(now()-state.keep*day,now()-Number(v)+1),now()]
  }
- if(tab==='Statistics'){
- download('statistics',[csvLine(['Device','Address','From','To','Metric','Value']),...statRows(await series(d,a,z,1,true)).flat().map(([label,v])=>csvLine([d.name,d.ip,dateTime(a),dateTime(z),label,v]))]);return
+ function sync(){
+  const fmt=f.format.value;
+  el('rgroup').hidden=f.scope.value!=='group';el('rchoose').hidden=f.scope.value!=='selected';
+  el('rcsv').hidden=!['csv','both'].includes(fmt);el('rpdf').hidden=f.preview.hidden=!['pdf','both'].includes(fmt);
+  el('rdates').hidden=f.range.value!=='custom';
+  const [lo,hi]=period();el('rtime').textContent=Number.isFinite(lo+hi)?dateTime(lo)+' – '+dateTime(hi):'Choose both dates';
+  el('rcount').textContent=ids().length+' of '+state.devices.length+' selected';
+  f.information.parentElement.hidden=fmt==='png';el('infohint').hidden=fmt==='png'||!f.information.checked;
+  el('rhint').textContent=fmt==='png'?'One high-resolution comparison graph, or a ZIP of graphs for more than eight devices.':f.csv.value==='comparison'&&!el('rcsv').hidden?'Empty cells mean there was no reading in that second.': 'Large exports run in the background. Downloads expire after 15 minutes.'
  }
- const chosen=tab==='Graph'&&dev(compare)?[d,dev(compare)]:[d];
-
- const link=document.createElement('a');link.href='/api/export?'+new URLSearchParams({ids:chosen.map(h=>h.id).join(','),from:a,to:z,filter:tab==='Ping history'?rowFilter:'',threshold:minLatency});
- link.download='';root.append(link);link.click();link.remove();toast('Exporting ping readings · timestamps in UTC')
+ el('rsearch').oninput=e=>checks.forEach(x=>x.parentNode.hidden=!x.parentNode.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
+ for(const action of ['pickall','picknone'])form.querySelector('[data-do='+action+']').onclick=()=>{checks.forEach(x=>{if(action==='picknone'||!x.parentNode.hidden)x.checked=action==='pickall'});sync()};
+ form.onchange=sync;sync();
+ form.onsubmit=async e=>{
+  e.preventDefault();const [from,to]=period(),preview=e.submitter===f.preview;
+  const req={from,to,information:f.information.checked,ids:ids(),scope:f.scope.value,group:f.scope.value==='group'?+f.group.value:0,range:f.range.value,format:f.format.value,csv:f.csv.value,sections:new FormData(form).getAll('sections'),filter:f.useFilter?.checked?rowFilter:'',threshold:minLatency};
+  try{
+   if(!req.ids.length)throw Error('Select at least one device.');
+   if(!Number.isFinite(from+to)||from>to||to>now()||from<now()-state.keep*day-60)throw Error('Select a valid range within retained history.');
+   if(form.dataset.busy)return;form.dataset.busy='1';
+   const res=await api('reports',{...req,format:preview?'pdf':req.format});
+   activeExport={id:res.id,req,preview};top();watchReport(activeExport)
+  }catch(err){delete form.dataset.busy;el('rerror').textContent=err.message;el('rerror').hidden=false}
+ }
 }
-
+function watchReport(job){
+ const url='/api/reports/'+job.id;
+ modal('Preparing export','<div class="form"><progress max="100" value="0"></progress><span id="pd-progress" aria-live="polite">Queued</span><div class="actions flex">'+b('dismiss','Run in background')+b('canceljob','Cancel export','','danger')+'</div></div>');
+ const node=el('progress');
+ el('dialog').querySelector('[data-do=canceljob]').onclick=async()=>{await api('reports/'+job.id+'/cancel',{});activeExport=null;top();dismiss();toast('Export cancelled')};
+ async function poll(){
+  if(job!==activeExport||!node.isConnected)return;
+  try{
+   const info=await api('reports/'+job.id);
+   if(job!==activeExport||!node.isConnected)return;
+   if(info.state==='failed'||info.state==='cancelled')throw Error(info.error||'Cancelled');
+   if(info.state!=='ready'){
+    node.textContent=info.message+' · '+info.progress+'% · Reopen with Export';
+    node.previousElementSibling.value=info.progress;setTimeout(poll,600);return
+   }
+   activeExport=null;top();
+   const href=url+'/file';
+   modal(job.preview?'PDF preview':'Export ready',(job.preview?'<iframe title="PDF preview" src="'+href+'?preview=true#navpanes=0&view=FitH"></iframe>':'')+
+    '<div class="form"><small>'+esc(info.name)+' · Available for 15 minutes</small><div class="flex wrap">'+b('again','Edit options','','border')+
+    (job.preview?'<a target="_blank" rel="noopener" href="'+href+'?preview=true">Open / print</a>':'')+'<a class="auto" id="pd-download" href="'+href+'" download>Download '+(job.preview?'PDF':'file')+'</a></div></div>',job.preview);
+   el('dialog').querySelector('[data-do=again]').onclick=()=>reportDialog(job.req);
+   if(!job.preview)el('download').click()
+  }catch(err){activeExport=null;top();toast(err.message);reportDialog(job.req)}
+ }
+ poll()
+}
+let selecting=false,anchorId=0,undoBatch=null;
+const selection=new Set();
+function selectMode(on){
+ selecting=on;selection.clear();anchorId=0;
+ if(on&&selected)closeDevice();
+ tools();grid();
+ if(on)el('tools').querySelector('[data-do=selectMode]').focus()
+}
+function selectVisible(){
+ for(const d of filtered())selection.add(d.id);
+ grid()
+}
+function markSelection(pane,filteredDevices){
+ for(const id of selection)if(!dev(id))selection.delete(id);
+ if(undoBatch&&undoBatch.revision!==state.revision)undoBatch=null;
+ const bar=el('batch'),n=selection.size;
+ bar.hidden=!selecting&&!undoBatch;
+ if(!bar.hidden){
+  const hidden=n-filteredDevices.filter(d=>selection.has(d.id)).length;
+  const actions=selecting?'<strong class="teal">'+n+' selected'+(hidden?' · '+hidden+' outside filter':'')+'</strong>'+b('selectVisible','Select filtered','','border','Select devices matching the current filters (Ctrl+A)')+b('selectClear','Clear')+
+    (n?(writable()?b('bulkEdit','Edit selected','settings','primary')+b('bulkGroups','Groups','folder','border')+b('bulkPause','Pause','pause')+b('bulkResume','Resume','play'):'')+
+    b('bulkExport','Export selected','csv')+(admin()?b('bulkRemove','Remove','','danger'):''):'<small>Shift-click a range · Esc to exit</small>'):'';
+  const html=actions+(undoBatch?b('bulkUndo','Undo '+undoBatch.label,'history','border teal'):'');
+  if(bar.dataset.content!==html){bar.innerHTML=html;bar.dataset.content=html}
+ }
+ if(!selecting)return;
+ for(const row of pane.querySelectorAll('article[data-id],tr[data-do^="device:"]')){
+  const id=+(row.dataset.id||row.dataset.do.split(':')[1]),checked=selection.has(id);
+  row.dataset.pick=id;row.draggable=false;row.classList.toggle('picked',checked);
+  const button=row.querySelector('button');
+  button.setAttribute('aria-pressed',String(checked));button.setAttribute('aria-label','Select '+dev(id).name);
+  row.querySelector('[data-do^="edit:"]').hidden=true;
+  button.insertAdjacentHTML('afterbegin','<span class="pickbox" aria-hidden="true">'+(checked?'✓':'')+'</span>')
+ }
+}
+function pickRow(row,shift){
+ const id=+row.dataset.pick;
+ const order=Array.from(el('devices').querySelectorAll('[data-pick]'),x=>+x.dataset.pick);
+ const a=order.indexOf(anchorId),z=order.indexOf(id);
+ if(shift&&a>=0){for(const i of order.slice(Math.min(a,z),Math.max(a,z)+1))selection.add(i)}
+ else if(selection.has(id))selection.delete(id);else selection.add(id);
+ anchorId=id;grid()
+}
+async function applyBatch(label,mutate,remember=true){
+ if(!writable()||busy||!ready)return;
+ const old=config(),next=structuredClone(old);
+ mutate(next);
+ if(JSON.stringify(next)===JSON.stringify(old)){dismiss();toast('No changes needed');return}
+ busy=true;root.classList.add('pd-saving');
+ let saved;
+ try{
+  saved=await api('config',next);
+  undoBatch=remember?{revision:saved.revision,devices:old.devices,label}:null;
+  dismiss();await loadSnapshot(true);toast(label+' saved')
+ }catch(e){
+  if(saved||e.status===409||!e.status){
+   dismiss();
+   try{await loadSnapshot(true)}catch{ready=false;updateBar(0)}
+   toast(saved?'Saved. Reload to refresh the list.':e.message)
+  }else if(el('error')){el('error').hidden=false;el('error').textContent=e.message;el('error').scrollIntoView({block:'nearest'})}
+  else toast(e.message)
+ }finally{busy=false;root.classList.remove('pd-saving')}
+}
+function selectedChanges(label,fn){
+ return applyBatch(label,cfg=>cfg.devices.filter(d=>selection.has(d.id)).forEach(fn))
+}
+function bulkEdit(){
+ const numeric=limitFields.map(([key,title,min,max])=>[key,title,'<input aria-label="'+title+'" name="'+key+'" type="number" min="'+min+'" max="'+max+'" step="'+(min===.001 ? .001 : 1)+'" placeholder="Inherit">']);
+ const parents=deviceOpts().filter(([id])=>{
+  while(id){if(selection.has(id))return false;id=dev(id)?.parent}return true
+ });
+ const fields=[...numeric,
+  ['parent','Parent device','<select aria-label="Parent device" name="parent">'+choices([[0,'None'],...parents],0)+'</select>'],
+  ['type','Device type','<input aria-label="Device type" name="type" list="pd-types" maxlength="60" placeholder="Clear type">'],
+  ['location','Location','<input aria-label="Location" name="location" list="pd-locations" maxlength="120" placeholder="Clear location">']];
+ form('Edit '+selection.size+' selected devices','<p>Only checked fields change. Leave a checked number blank to inherit the group or server setting.</p>'+infoLists()+
+  fields.map(([key,title,control])=>'<div class="batchfield"><label class="flex"><input type="checkbox" name="change" value="'+key+'">'+title+'</label>'+control+'</div>').join(''),
+  'Apply changes',(f,fd)=>{
+   const keys=fd.getAll('change');
+   if(!keys.length)return 'Check a field to change it.';
+   selectedChanges('bulk edit',d=>{
+    for(const key of keys){
+     if(key==='type'||key==='location'){
+      const info={...d.info,[key]:f[key].trim()};
+      d.info=Object.values(info).some(Boolean)?info:null
+     }else if(key==='interval'||key==='parent')d[key]=+f[key];
+     else{
+      const limits={...d.limits,[key]:+f[key]};
+      d.limits=Object.values(limits).some(Boolean)?limits:null
+     }
+    }
+   })
+  });
+ for(const box of el('form').querySelectorAll('input[name=change]')){
+  const control=el('form').elements[box.value];
+  control.disabled=true;box.onchange=()=>{control.disabled=!box.checked;if(box.checked)control.focus()}
+ }
+}
+function bulkGroups(){
+ form('Groups · '+selection.size+' selected',select('operation','Membership',[['add','Add to groups'],['remove','Remove from groups'],['replace','Replace all memberships'],['clear','Clear all memberships']],'add')+
+  '<div id="pd-memberships">'+checks([])+'</div><small>Adding keeps the current group priority. Changing groups can affect inherited settings.</small>','Apply groups',(f,fd)=>{
+   const ids=fd.getAll('groups').map(Number);
+   if(f.operation!=='clear'&&!ids.length)return 'Choose one or more groups.';
+   selectedChanges('group change',d=>{
+    d.groups=f.operation==='clear'?[]:f.operation==='replace'?ids:f.operation==='remove'?d.groups.filter(id=>!ids.includes(id)):[...new Set([...d.groups,...ids])]
+   })
+  });
+ el('form').elements.operation.onchange=e=>el('memberships').hidden=e.target.value==='clear'
+}
+function bulkRemove(){
+ if(!admin())return;
+ const names=[...selection].map(id=>esc(dev(id).name)).join(', ');
+ form('Remove '+selection.size+' devices?','<p>This permanently removes the selected devices, activity and monitoring history. Child devices will lose their parent. This cannot be undone.</p><div class="entry">'+names+'</div>','Remove permanently',()=>{
+  applyBatch('Removal',cfg=>{
+   cfg.devices=cfg.devices.filter(d=>!selection.has(d.id));
+   for(const d of cfg.devices)if(selection.has(d.parent))d.parent=0
+  },false)
+ })
+}
 function pause(d,stop){d.paused=!!stop}
 function confirmAction(title,info,ok,go){form(title,`<p>${esc(info)}</p>`,ok,()=>{dismiss();go();render()})}
 function toggle(a,v){return a.includes(v)?a.filter(x=>x!==v):[...a,v]}
@@ -639,7 +970,17 @@ function action(cmd){if(!ready||busy)return;
  const [act,val]=cmd.split(':'),n=+val,d=dev(n);
  switch(act){
  case 'dismiss':dismiss();break;
+ case 'selectMode':selectMode(!selecting);break;
+ case 'selectVisible':selectVisible();break;
+ case 'selectClear':selection.clear();anchorId=0;grid();break;
+ case 'bulkEdit':bulkEdit();break;
+ case 'bulkGroups':bulkGroups();break;
+ case 'bulkPause':case 'bulkResume':selectedChanges(act==='bulkPause'?'pause':'resume',d=>pause(d,act==='bulkPause'));break;
+ case 'bulkExport':reportDialog({ids:[...selection],scope:'selected'});break;
+ case 'bulkRemove':bulkRemove();break;
+ case 'bulkUndo':if(undoBatch?.revision===state.revision)applyBatch('Undo',cfg=>cfg.devices=undoBatch.devices,false);break;
  case 'home':{
+  selecting=false;selection.clear();anchorId=0;
   const {layout,cols,sort,closed,grouped}=initial();
   Object.assign(state,{layout,cols,sort,closed,grouped});
   group=selected=compare=fixedEnd=frozen=rowPage=height=0;query=status='';full=false;
@@ -665,13 +1006,15 @@ function action(cmd){if(!ready||busy)return;
  case 'gremove':confirmAction('Delete group?','Devices and their history will be kept. Subgroups will move up a level.','Delete group',()=>{
  const p=grp(n).parent;state.groups.forEach(g=>{if(g.parent===n)g.parent=p});state.groups=state.groups.filter(g=>g.id!==n);state.devices.forEach(d=>d.groups=d.groups.filter(x=>x!==n));if(group===n)group=p});break;
  case 'fav':d.fav=!d.fav;dismiss();render();toast(d.fav?'Added to favourites':'Removed from favourites');break;
+ case 'activity':activity(d);break;
+ case 'copyip':navigator.clipboard?.writeText(d.ip).then(()=>toast('Address copied')).catch(()=>prompt('Copy address',d.ip))??prompt('Copy address',d.ip);break;
  case 'edit':editDevice(d);break;
  case 'add':addForm();break;
  case 'addsingle':case 'addbulk':addForm(el('form').elements.addr.value,act==='addbulk');break;
  case 'pause':pause(d,!paused(d));dismiss();render();toast(paused(d)?'Monitoring paused':'Monitoring resumed');break;
  case 'pauseall':{
  const stop=!state.devices.every(paused);confirmAction(stop?'Pause all devices?':'Resume all devices?',(stop?'Pause':'Resume')+' monitoring for all '+state.devices.length+' devices.',stop?'Pause all':'Resume all',()=>state.devices.forEach(x=>pause(x,stop)));break}
- case 'remove':confirmAction('Remove device?',d.name+' and its stored history will be permanently removed.','Remove',()=>{state.devices=state.devices.filter(x=>x.id!==n);if(compare===n)compare=0;if(selected===n)closeDevice()});break;
+ case 'remove':confirmAction('Remove device?',d.name+' and its stored history will be permanently removed.','Remove',()=>{state.devices=state.devices.filter(x=>x.id!==n);state.devices.forEach(x=>{if(x.parent===n)x.parent=0});if(compare===n)compare=0;if(selected===n)closeDevice()});break;
  case 'logout':api('logout',{}).then(()=>location.reload());break;
  case 'health':health();break;
  case 'accounts':accounts();break;
@@ -698,19 +1041,28 @@ function action(cmd){if(!ready||busy)return;
  case 'prevpage':case 'nextpage':rowPage+=act==='prevpage'?-1:1;tab==='Outages'?outageTable():pingTable();break;
  case 'compare':form('Compare devices',select('other','Overlay a second device',deviceOpts(selected),compare),'Compare',f=>{compare=+f.other;dismiss();drawDetail()});break;
  case 'nocompare':compare=0;drawDetail();break;
- case 'csv':case 'ecsv':exportData(act);break;
+ case 'image':reportDialog({format:'png'});break;
+ case 'reports':case 'csv':reportDialog(selecting&&selection.size?{ids:[...selection],scope:'selected'}:{});break;
+ case 'ecsv':reportDialog({scope:'group',group:outGroup,range:'custom',from:now()-outDuration+1,to:now(),csv:'outages',format:'csv'});break;
  }
 }
 root.addEventListener('click',e=>{
+ const row=e.target.closest('[data-pick]');
+ if(selecting&&row){if(!busy)pickRow(row,e.shiftKey);return}
  if(e.target===el('veil')){dismiss();return}
  const t=e.target.closest('[data-do]');if(!t)return;
  action(t.dataset.do)
 });
+document.addEventListener('keydown',e=>{
+ if(!selecting||!el('veil').hidden||busy)return;
+ if(e.key==='Escape'){e.preventDefault();selectMode(false)}
+ else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&!e.target.closest('input,textarea,select')){e.preventDefault();selectVisible()}
+});
 root.addEventListener('keydown',e=>{
- if(e.key==='Escape'){if(!el('veil').hidden)dismiss();else if(selected)closeDevice();else if(side&&isSmall()){side=false;sidebar();tools()}}
+ if(e.key==='Escape'){if(!el('veil').hidden){e.stopPropagation();dismiss()}else if(selecting)return;else if(selected)closeDevice();else if(side&&isSmall()){side=false;sidebar();tools()}}
  if(e.key==='Tab'&&!el('veil').hidden){const buttons=[...el('dialog').querySelectorAll('button:not(:disabled),input,textarea,select')],i=buttons.indexOf(document.activeElement);if(e.shiftKey&&i===0){e.preventDefault();buttons.at(-1).focus()}else if(!e.shiftKey&&i===buttons.length-1){e.preventDefault();buttons[0].focus()}}
 });
-root.addEventListener('dragstart',e=>{const a=e.target.closest('.tile');if(!a||!writable())return;dragging=+a.dataset.id;e.dataTransfer.setData('text/plain',String(dragging));e.dataTransfer.effectAllowed='copyMove'});
+root.addEventListener('dragstart',e=>{const a=e.target.closest('.tile');if(selecting||!a||!writable())return;dragging=+a.dataset.id;e.dataTransfer.setData('text/plain',String(dragging));e.dataTransfer.effectAllowed='copyMove'});
 root.addEventListener('dragover',e=>{if(!dragging)return;const s=e.target.closest('.srow,.tile');if(s){e.preventDefault();s.classList.add('drag')}});
 root.addEventListener('dragleave',e=>e.target.closest('.srow,.tile')?.classList.remove('drag'));
 root.addEventListener('dragend',()=>{dragging=0;each('.drag',x=>x.classList.remove('drag'))});

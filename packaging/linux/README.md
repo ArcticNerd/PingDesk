@@ -7,9 +7,9 @@ Use a glibc-based x86-64 server with systemd. The reference environment is Ubunt
 On Ubuntu 24.04, start in the directory containing the Linux archive and its matching checksum file.
 
 ```sh
-sha256sum -c PingDesk-v1.1.0-Linux-x64.tar.gz.sha256
-sudo apt install curl openssl iputils-ping libicu74 libssl3t64 libgssapi-krb5-2 libstdc++6 zlib1g
-tar xzf PingDesk-v1.1.0-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.2.0-Linux-x64.tar.gz.sha256
+sudo apt install libfontconfig1 fonts-dejavu-core curl openssl iputils-ping libicu74 libssl3t64 libgssapi-krb5-2 libstdc++6 zlib1g
+tar xzf PingDesk-v1.2.0-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```

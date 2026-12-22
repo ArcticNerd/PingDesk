@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import sys
 import tarfile
+import io
 import tempfile
 import time
 import zipfile
@@ -60,7 +61,7 @@ def exercise(binary, folder, data, scheme):
         proc = subprocess.Popen([*cmd, "--port", str(port), *args], cwd=folder)
         try:
             cookie = ""
-            def request(path, body=None):
+            def request(path, body=None, expected=200):
                 nonlocal cookie
                 if secure:
                     pem = ssl.DER_cert_to_PEM_cert((data / "server.cer").read_bytes())
@@ -73,7 +74,9 @@ def exercise(binary, folder, data, scheme):
                 response = conn.getresponse()
                 payload = response.read()
                 conn.close()
-                assert response.status == 200, (path, response.status, payload[:150])
+                assert response.status == expected, (path, response.status, payload[:150])
+                if expected != 200:
+                    return
                 if response.getheader("Set-Cookie"):
                     header = response.headers.get_all("Set-Cookie")[-1].lower()
                     assert ("; secure" in header) == secure
@@ -101,8 +104,35 @@ def exercise(binary, folder, data, scheme):
             if first:
                 device = cfg["nextId"]
                 cfg["devices"] = [dict(id=device, ip="127.0.0.1", name="", groups=[], interval=1)]
-                request("/api/config", cfg)
+                cfg = request("/api/config", cfg)
+                note = dict(id=device, note="Example maintenance")
+                for role in ("Viewer", "Operator"):
+                    account = dict(name="test"+role, role=role, password=secrets.token_urlsafe(24))
+                    request("/api/users", account)
+                    request("/api/login", account)
+                    if role == "Viewer":
+                        request("/api/config", cfg, 403)
+                        request("/api/activity", note, 403)
+                        assert request(f"/api/activity?id={device}")
+                    else:
+                        request("/api/config", dict(cfg, devices=[]), 400)
+                        cfg["devices"].append(dict(id=device+1, ip="192.0.2.1", name="Demo", groups=[], paused=True))
+                        cfg["devices"][0]["info"] = dict(type="Router", notes="=example", url="javascript:alert(1)")
+                        request("/api/config", cfg, 400)
+                        assert len(request("/api/state")["config"]["devices"]) == 1
+                        cfg["devices"][0]["info"]["url"] = "http://router.example/"
+                        for item in cfg["devices"]:
+                            item["info"] = dict(cfg["devices"][0]["info"], location="Unit A")
+                        updated = request("/api/config", cfg)
+                        assert all(d["info"]["location"] == "Unit A" for d in updated["devices"])
+                        request("/api/config", cfg, 409)
+                        request("/api/activity", note)
+                    request("/api/login", user)
             else:
+                entries = request(f"/api/activity?id={device}")
+                assert entries[0]["manual"] and entries[0]["note"] == "Example maintenance"
+                assert entries[1]["actor"] == "testOperator" and "information" in entries[1]["note"]
+                assert cfg["devices"][0]["info"]["type"] == "Router"
                 assert cfg["devices"][0]["name"] == "127.0.0.1"
             for _ in range(30):
                 state = request("/api/state")
@@ -115,6 +145,8 @@ def exercise(binary, folder, data, scheme):
             now = state["serverTime"]
             csv = request(f"/api/export?ids={device}&from={now-90}&to={now}&filter=all&threshold=0")
             assert b"Success" in csv
+            if not first:
+                check_exports(request, device, now)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -127,6 +159,35 @@ def exercise(binary, folder, data, scheme):
     finally:
         db.close()
     print(f"PASS: checksum, {scheme}, admin setup, loopback ICMP, CSV, restart and SQLite backup")
+
+
+def check_exports(request, device, now):
+    def generate(fmt, layout, information=False):
+        payload = dict(ids=[device], format=fmt, csv=layout, information=information,
+                       sections=["summary", "comparison", "graphs", "loss", "outages", "raw"],
+                       **{"from": now-90, "to": now})
+        job = "/api/reports/" + request("/api/reports", payload)["id"]
+        for _ in range(200):
+            state = request(job)
+            assert state["state"] != "failed", state["error"]
+            if state["state"] == "ready":
+                return request(job + "/file" + ("?preview=true" if fmt == "pdf" else ""))
+            time.sleep(0.1)
+        raise RuntimeError("Report timed out")
+
+    assert generate("pdf", "summary").startswith(b"%PDF")
+    assert generate("png", "combined").startswith(b"\x89PNG")
+    with zipfile.ZipFile(io.BytesIO(generate("both", "individual"))) as files:
+        assert files.testzip() is None and len(files.namelist()) == 2
+        assert any(name.endswith(".pdf") for name in files.namelist())
+        assert any(name.endswith(".csv") for name in files.namelist())
+    assert b"Timestamp (UTC)" in generate("csv", "comparison")
+    with zipfile.ZipFile(io.BytesIO(generate("both", "combined", True))) as files:
+        info = files.read("Device information.csv")
+        assert b"Unit A" in info and b"'=example" in info and b"Example maintenance" not in info
+        assert len(files.namelist()) == 3
+    print("PASS: role restrictions, atomic config, URL checks, conflict, notes and opt-in device information")
+    print("PASS: PDF preview, PNG, combined PDF and CSV archive, timestamp alignment")
 
 
 if __name__ == "__main__":

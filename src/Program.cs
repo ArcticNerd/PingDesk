@@ -89,9 +89,11 @@ app.Use(async (ctx,next)=>{
   if(path is not ("/" or "/api/who" or "/api/setup" or "/api/login" or "/api/logout")){
    var user=accounts.Current(ctx);
    if(user==null){ctx.Response.StatusCode=401;return;}
-   if((path=="/api/users"||path=="/api/health")&&user.Role!="Admin"||path=="/api/config"&&user.Role=="Viewer"){ctx.Response.StatusCode=403;return;}
+   if((path=="/api/users"||path=="/api/health")&&user.Role!="Admin"||(path=="/api/config"||path=="/api/activity"&&HttpMethods.IsPost(ctx.Request.Method))&&user.Role=="Viewer"){ctx.Response.StatusCode=403;return;}
    ctx.Items["session"]=user;
   }
+  if(path=="/api/config"&&ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} size)
+   size.MaxRequestBodySize=12*1024*1024;
   await next();
  }catch(Exception e)when(!ctx.Response.HasStarted&&!ctx.RequestAborted.IsCancellationRequested){
   ctx.Response.StatusCode=e is Conflict?409:e is Invalid or BadHttpRequestException?400:500;
@@ -140,11 +142,11 @@ app.MapGet("/api/history",(int id,long from,long to,string filter,double thresho
 });
 app.MapGet("/api/events",(string ids,long from,long to)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);using var c=db.Open();
- return Readings.Events(c,a,z,Ids(s,ids));
+ return Readings.Correlate(c,s,Readings.Events(c,a,z,Ids(s,ids)),default);
 });
 app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);int[] list=Ids(s,ids);
- if(list.Length is <1 or >2)throw new Invalid("Select one or two devices.");
+ if(list.Length is <1 or >500)throw new Invalid("Select at least one device.");
  var names=ids.Split(',').Select(v=>int.TryParse(v,out int id)?id:-1).Where(list.Contains).Distinct().Select(id=>GetTarget(s,id)).Select(d=>d.Name+(d.Ip==d.Name?"":"_"+d.Ip));
  string name=Regex.Replace(string.Join("_vs_",names),@"[^\p{L}\p{N}.-]+","_");
  name=name[..Math.Min(135,name.Length)];
@@ -152,5 +154,8 @@ app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,strin
  try{await Readings.Csv(db,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv");}
  finally{heavy.Release();}
 });
+app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
+app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});
+Reports.Map(app,db);
 Console.WriteLine($"PingDesk {scheme}://localhost:{port}/");
 app.Run();

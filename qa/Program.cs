@@ -22,6 +22,26 @@ var sample=Readings.Read(c,alias,d,t+1,t+1,1,true,default);
 if(sample.Value!=1.23342)throw new Exception("Lost decimal precision");
 Console.WriteLine("PASS: whitespace alias defaults to address, 1.23342 ms stored intact");
 
+var parent=new Target(21,"192.0.2.1","Router",[10],Limits:new(Misses:1));
+var child=new Target(22,"192.0.2.2","Switch",[11],Parent:21,Limits:new(Critical:50));
+var leaf=new Target(23,"192.0.2.3","AP",[11],Parent:22);
+var tree=new Config(alias.Revision,24,5,90,100,[parent,child,leaf],
+ [new Group(10,"Site",0,new(Warn:20,Interval:10,Timeout:500)),new Group(11,"Floor",10,new(Misses:2))]);
+tree.ValidatePolicies();
+if(tree.Policy(child)!=new Limits(20,50,5,25,2,500,10))throw new Exception("Threshold precedence");
+try{(tree with{Devices=[parent with{Parent=23},child,leaf]}).ValidatePolicies();throw new Exception("Dependency cycle accepted");}catch(Invalid){}
+try{(tree with{Devices=[parent,child with{Limits=new(Critical:10)}]}).ValidatePolicies();throw new Exception("Invalid critical threshold");}catch(Invalid){}
+db.Save(tree,user);
+foreach(var item in tree.Devices)db.Append([new(item.Id,t-10,null,"Timeout",10),new(item.Id,t,null,"Timeout",10)]);
+var state=System.Text.Json.JsonSerializer.SerializeToElement(Readings.Snapshot(db,user,default),Db.Json).GetProperty("stats");
+if(state.GetProperty("21").GetProperty("kind").GetString()!="off"||
+ state.GetProperty("23").GetProperty("upstream").GetString()!="Router")throw new Exception("Dependency status");
+var correlated=Readings.Correlate(c,tree,Readings.Events(c,t-12,t,[23]),default);
+if(correlated.Single().Upstream!="Router")throw new Exception("Incident correlation");
+db.Append([new(23,t+1,4,"",10)]);
+if(Readings.Read(c,tree,leaf,t,t+1,2,true,default).Success!=1)throw new Exception("Child stopped probing");
+Console.WriteLine("PASS: thresholds, cycle rejection, multi-level dependency status and outage correlation");
+
 // Exercise the production scheduler with no network access. Leave twenty
 // checks pending throughout, while the other eighty complete after 100 ms.
 var targets=Enumerable.Range(1,100).Select(i=>new Target(i,"host"+i,"target"+i,[])).ToArray();

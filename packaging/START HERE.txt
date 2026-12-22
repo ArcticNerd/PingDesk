@@ -1,4 +1,4 @@
-PingDesk 1.1.0  |  Windows x64
+PingDesk 1.2.0  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -6,12 +6,12 @@ Use an x64 Windows Server 2022 or 2025 machine with a local disk, an available
 TCP port 8843 and permission to send ICMP to the devices you monitor.
 The ZIP includes the Microsoft .NET runtime and SQLite.
 
-UPDATING FROM 1.0.x
+UPDATING FROM 1.0.x OR 1.1.0
 -----------------
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
 and network access settings again. The existing database, accounts and history are reused.
-Refresh any open dashboards. Check for PingDesk v1.1.0 at the bottom of Settings.
+Refresh any open dashboards. Check for PingDesk v1.2.0 at the bottom of Settings.
 
 FIRST INSTALL
 -------------
@@ -91,15 +91,14 @@ Select a device to open its graph. Choose a time period or Custom, drag across
 the graph to zoom, or select Compare. Ping history shows individual results.
 Choose Failures only or Above threshold to narrow the list. Outages shows
 missed replies and recovery. Statistics recalculates for the chosen time range.
-The dashboard generally summarizes five minutes. Three consecutive missed
+The dashboard generally summarizes five minutes. By default, three consecutive missed
 checks trigger Offline. Fewer misses and high latency can trigger Warning.
 Pausing a device or stopping the server ends any open incident without
 claiming a recovery. No samples are recorded during a pause or shutdown.
 
-Export CSV uses the selected device name and address. A graph comparison
-includes both devices. The graph and ping history export individual rows with
-UTC timestamps. The dashboard, statistics and outage views use browser local
-time. Use Outages > CSV for the selected group's incidents. The incident view
+Export opens a device selector and range picker. Choose PDF, CSV, both or
+PNG. Use Preview PDF to review and print. Report times are UTC. The dashboard
+uses browser local time. Use Outages > Export for group incidents. The incident view
 and its CSV show up to 10,000 recent incidents per request. Select a shorter
 period if needed. Raw ping CSV files can be large. Export smaller periods for
 spreadsheets with row limits.

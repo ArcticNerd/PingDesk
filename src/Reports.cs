@@ -1,0 +1,205 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+record ReportOptions(int[] Ids,long From,long To,string Format,string Csv,string[] Sections,string Filter="",double Threshold=0,int Group=0,bool Information=false);
+record DeviceReport(Target Device,Summary Stats,Limits Policy);
+
+static class Reports {
+ static readonly ConcurrentDictionary<string,ReportJob> jobs=new();
+ static readonly SemaphoreSlim slots=new(1);
+ static readonly object gate=new();
+ static ReportJob Find(HttpContext c,string id){
+  if(!jobs.TryGetValue(id,out var job)||job.Owner!=(Session)c.Items["session"]!)throw new Invalid("Export expired. Start another export.");
+  return job;
+ }
+ public static void Map(WebApplication app,Db db){
+  var folder=Path.Combine(db.Folder,"Exports");
+  Directory.CreateDirectory(folder);
+  foreach(var f in Directory.EnumerateFiles(folder,"*.tmp"))
+   if(Guid.TryParseExact(Path.GetFileNameWithoutExtension(f),"N",out _))File.Delete(f);
+  app.MapPost("/api/reports",(HttpContext c,ReportOptions req)=>{
+   var cfg=db.State;
+   var user=(Session)c.Items["session"]!;
+   if(req.Ids is not {Length:>0 and <=500}||req.Sections==null||req.From>req.To||req.From<Db.Time-cfg.Keep*86400L-60||req.To>Db.Time+60||
+      req.Format is not ("pdf" or "csv" or "both" or "png")||req.Csv is not ("combined" or "individual" or "summary" or "comparison" or "outages"))
+     throw new Invalid("Check devices, export type and time range.");
+   var devices=cfg.Devices.Where(d=>req.Ids.Contains(d.Id)).ToArray();
+   if(devices.Length!=req.Ids.Length)throw new Invalid("Refresh the device list.");
+   if(req.Format is "pdf" or "both" && !req.Sections.Intersect(["summary","graphs","comparison","loss","outages","raw"]).Any())throw new Invalid("Choose PDF content.");
+   var id=Guid.NewGuid().ToString("N");
+   var j=new ReportJob(db,cfg,user,devices,req,Path.Combine(folder,id+".tmp"));
+   lock(gate){
+    if(jobs.Count>=32){
+     var oldest=jobs.Where(x=>x.Value.State is "cancelled" or "failed" or "ready").OrderBy(x=>x.Value.Started).FirstOrDefault();
+     if(oldest.Key!=null&&jobs.TryRemove(oldest.Key,out var expired))expired.Delete();
+    }
+    if(jobs.Values.Count(x=>x.Owner==user&&x.State is "queued" or "running")>=2||jobs.Count>=32)throw new Invalid("Too many exports. Wait or cancel an export.");
+    jobs[id]=j;
+   }
+   _=Task.Run(async ()=>{
+    try{
+     await slots.WaitAsync(j.Stop.Token);
+     try{j.Make();j.Stop.Token.ThrowIfCancellationRequested();j.State="ready";}
+     finally{slots.Release();}
+    }catch(OperationCanceledException){j.State="cancelled";}
+    catch(Exception e){app.Logger.LogError(e,"Export failed");j.Error=e is Invalid?e.Message:"Export failed. Check disk space, fonts and service logs.";j.State="failed";}
+    if(j.State!="ready")j.Delete();
+    await Task.Delay(TimeSpan.FromMinutes(15));
+    jobs.TryRemove(id,out _);j.Delete();
+   });
+   return new{id};
+  });
+  app.MapGet("/api/reports/{id}",(HttpContext c,string id)=>{
+   var j=Find(c,id);return new{state=j.State,progress=j.Progress,message=j.Message,error=j.Error,name=j.Name};
+  });
+  app.MapPost("/api/reports/{id}/cancel",(HttpContext c,string id)=>{
+   var j=Find(c,id);j.Stop.Cancel();if(j.State=="ready"){j.State="cancelled";j.Delete();}
+   return Results.Ok(new{ok=true});
+  });
+  app.MapGet("/api/reports/{id}/file",(HttpContext c,string id,bool? preview)=>{
+   var j=Find(c,id);if(j.State!="ready")throw new Invalid("File is not available.");
+   if(preview==true&&j.Extension=="pdf"){
+    c.Response.Headers.ContentDisposition="inline";
+    c.Response.Headers.ContentSecurityPolicy="frame-ancestors 'self'";
+    return Results.File(j.FilePath,"application/pdf",enableRangeProcessing:true);
+   }
+   return Results.File(j.FilePath,j.Extension switch{"pdf"=>"application/pdf","png"=>"image/png","zip"=>"application/zip",_=>"text/csv"},j.Name);
+  });
+ }
+}
+
+sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOptions req,string path){
+ public readonly Session Owner=user;
+ public readonly DateTime Started=DateTime.UtcNow;
+ public readonly CancellationTokenSource Stop=new();
+ public volatile string State="queued",Message="Waiting for export slot",Error="";
+ public volatile int Progress;
+ public string FilePath=>path;
+ public string Name="";
+ public string Extension="";
+ CancellationToken Token=>Stop.Token;
+ public void Delete(){try{File.Delete(path);}catch(IOException){}}
+ static string Safe(string value){
+  var s=Regex.Replace(value,@"[^\p{L}\p{N}.-]+","_").Trim('.');
+  return s.Length==0?"Device":s[..Math.Min(65,s.Length)];
+ }
+ public static string Date(long t,string pattern="yyyy-MM-dd HH:mm:ss")=>DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString(pattern,CultureInfo.InvariantCulture);
+ string Label(Target d)=>Safe(d.Name)+"_"+d.Id;
+ public void Make(){
+  State="running";
+  CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+  bool pdf=req.Format is "pdf" or "both",png=req.Format=="png";
+  bool multi=req.Format=="both"||req.Format=="csv"&&(req.Csv=="individual"||req.Information)||png&&devices.Length>8;
+  Extension=multi?"zip":req.Format;
+  var title=devices.Length==1?devices[0].Name:cfg.Groups.FirstOrDefault(g=>g.Id==req.Group)?.Name??devices.Length+"-Devices";
+  var stem=$"PingDesk_{Safe(title)}_{Date(req.From,"yyyyMMdd-HHmmss")}_to_{Date(req.To,"yyyyMMdd-HHmmss")}_UTC";
+  Name=stem+"."+Extension;
+  using var c=db.Open();
+  using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+  using var zip=multi?new ZipArchive(file,ZipArchiveMode.Create,true):null;
+  void Write(string name,Action<Stream> action){
+   Token.ThrowIfCancellationRequested();
+   if(zip==null)action(file);
+   else{using var stream=zip.CreateEntry(name,CompressionLevel.Fastest).Open();action(stream);}
+  }
+  List<DeviceReport> reports=[];
+  if(pdf||png||req.Csv=="summary"){
+   foreach(var d in devices){
+    Message="Reading "+d.Name;Progress=5+45*reports.Count/devices.Length;
+    var step=d.Interval==0?cfg.Policy(d).Interval:d.Interval;
+    var bins=(int)Math.Clamp((req.To-req.From+step)/step,1,700);
+    var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token);
+    reports.Add(new(d,stats,cfg.Policy(d)));
+   }
+  }
+  Progress=52;Message="Preparing report";
+  List<Incident> incidents=[];
+  if(pdf&&req.Sections.Contains("outages")||req.Csv=="outages"){
+   incidents=Readings.Correlate(c,cfg,Readings.Events(c,req.From,req.To,req.Ids),Token);
+  }
+  if(pdf) Write(stem+".pdf",s=>new ReportGraphics(cfg,req,reports,Token).Pdf(s,c,incidents));
+  if(png){
+   int page=0;
+   foreach(var chunk in reports.Chunk(8)){
+    Write($"Graph-{++page}.png",s=>new ReportGraphics(cfg,req,chunk,Token).Png(s));
+    Progress=52+45*page/((reports.Count+7)/8);
+   }
+  }
+  if(req.Format is "csv" or "both"){
+   Message="Writing CSV";
+   void Csv(string name,Action<StreamWriter> fn)=>Write(name,s=>{
+    using var w=new StreamWriter(s,new UTF8Encoding(true),65536,true);fn(w);
+   });
+   if(req.Information)Csv("Device information.csv",w=>{
+    w.WriteLine("Device,Address,Type,Location,Asset tag,Description,Management URL,Notes");
+    foreach(var d in devices){
+     var i=d.Info??new();
+     string[] values=[d.Name,d.Ip,i.Type,i.Location,i.Asset,i.Description,i.Url,i.Notes];
+     w.WriteLine(string.Join(",",values.Select(Readings.Cell)));
+    }
+   });
+   if(req.Csv=="individual"){
+    foreach(var d in devices)Csv(Label(d)+".csv",w=>Raw(w,c,[d]));
+   }else Csv(stem+".csv",w=>{
+    if(req.Csv=="summary"){
+     w.WriteLine("Device,Address,Sent,Lost,Loss_percent,Reply_percent,Min_ms,Average_ms,Max_ms,Median_ms,P95_ms,Jitter_ms,Estimated_no_reply_seconds");
+     foreach(var item in reports){
+      var m=item.Stats;
+      w.WriteLine($"{Readings.Cell(item.Device.Name)},{Readings.Cell(item.Device.Ip)},{m.Sent},{m.Lost},{m.Loss},{100-m.Loss},{m.Min},{m.Avg},{m.Max},{m.Median},{m.P95},{m.Jitter},{m.DownSecs}");
+     }
+    }else if(req.Csv=="outages"){
+     w.WriteLine("Device,Address,First missed UTC,Recovered UTC,Stopped UTC,Missed,Reason,Possible upstream");
+     foreach(var e in incidents){
+      var d=devices.First(x=>x.Id==e.Id);
+      w.WriteLine($"{Readings.Cell(d.Name)},{Readings.Cell(d.Ip)},{Date(e.A)},{(e.Z.HasValue?Date(e.Z.Value):"")},{(e.Ended.HasValue?Date(e.Ended.Value):"")},{e.Lost},{Readings.Cell(e.Why)},{Readings.Cell(e.Upstream)}");
+     }
+    }else if(req.Csv=="comparison")Compare(w,c);
+    else Raw(w,c,devices);
+   });
+  }
+  Progress=100;Message="Ready";
+ }
+ int done;
+ void Raw(StreamWriter w,SqliteConnection c,Target[] selected){
+  w.WriteLine("Device,Address,Timestamp (UTC),Latency_ms,Result");
+  foreach(var d in selected){
+   var prefix=Readings.Cell(d.Name)+","+Readings.Cell(d.Ip)+",";
+   var policy=cfg.Policy(d);
+   using var q=Readings.Query(c,d.Id,req.From,req.To,req.Filter,req.Threshold);
+   using var r=q.ExecuteReader();
+   while(r.Read()){
+    Token.ThrowIfCancellationRequested();
+    var t=r.GetInt64(0);
+    Progress=55+(int)(44*(done+(t-req.From)/(double)(req.To-req.From+1))/devices.Length);
+    var result=r.IsDBNull(1)?Readings.Cell(r.GetString(2)):r.GetDouble(1)>policy.Critical?"Critical latency":r.GetDouble(1)>policy.Warn?"High latency":"Success";
+    w.WriteLine($"{prefix}{Date(t)},{(r.IsDBNull(1)?"":r.GetDouble(1).ToString("R"))},{result}");
+   }
+   done++;
+  }
+ }
+ void Compare(StreamWriter w,SqliteConnection c){
+  w.WriteLine("Timestamp (UTC),"+string.Join(",",devices.Select(d=>Readings.Cell(d.Name+" ("+d.Ip+") ms"))));
+  // Merge indexed, ordered cursors without materializing a full timestamp grid.
+  var queries=devices.Select(d=>Readings.Query(c,d.Id,req.From,req.To)).ToArray();
+  var readers=new List<SqliteDataReader>();
+  var next=new PriorityQueue<int,long>();
+  try{
+   void Advance(int i){if(readers[i].Read())next.Enqueue(i,readers[i].GetInt64(0));}
+   for(int i=0;i<queries.Length;i++){readers.Add(queries[i].ExecuteReader());Advance(i);}
+   var values=new string[devices.Length];
+   while(next.TryPeek(out _,out var t)){
+    Token.ThrowIfCancellationRequested();Array.Clear(values);
+    while(next.TryPeek(out var i,out var time)&&time==t){
+     next.Dequeue();var r=readers[i];
+     values[i]=r.IsDBNull(1)?Readings.Cell(r.GetString(2)):r.GetDouble(1).ToString("R");Advance(i);
+    }
+    w.WriteLine(Date(t)+","+string.Join(",",values));
+    Progress=55+(int)(44*(t-req.From)/(req.To-req.From+1));
+   }
+  }finally{foreach(var r in readers)r.Dispose();foreach(var q in queries)q.Dispose();}
+ }
+}

@@ -47,6 +47,10 @@ foreach ($rid in $targets) {
     $licenses = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ "microsoft.netcore.app.runtime.$rid/$runtimeVersion" } |
         Where-Object { Test-Path "$_/LICENSE.TXT" } | Select-Object -First 1
     if (!$licenses) { throw "Runtime notices missing for $rid $runtimeVersion" }
+    $nuget = Split-Path (Split-Path $licenses)
+    Copy-Item "$nuget/skiasharp/3.119.4/LICENSE.txt" "$app/SkiaSharp-LICENSE.txt"
+    $skiaPlatform=if($rid -eq 'win-x64'){'win32'}else{'linux'}
+    Copy-Item "$nuget/skiasharp.nativeassets.$skiaPlatform/3.119.4/THIRD-PARTY-NOTICES.txt" "$app/SkiaSharp-NOTICES.txt"
     Copy-Item "$licenses/LICENSE.TXT","$licenses/THIRD-PARTY-NOTICES.TXT" $app
     $asp = Join-Path (Split-Path (Split-Path $licenses)) "microsoft.aspnetcore.app.runtime.$rid/$runtimeVersion"
     Copy-Item "$asp/LICENSE.txt" "$app/ASP.NET-LICENSE.txt"

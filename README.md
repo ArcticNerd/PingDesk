@@ -2,24 +2,28 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## Download PingDesk v1.1.0
+## Download PingDesk v1.2.0
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.1.0/PingDesk-v1.1.0-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.1.0/PingDesk-v1.1.0-Windows-x64.zip.sha256) | [Windows guide](packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.1.0/PingDesk-v1.1.0-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.1.0/PingDesk-v1.1.0-Linux-x64.tar.gz.sha256) | [Linux guide](packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Windows-x64.zip.sha256) | [Windows guide](packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Linux-x64.tar.gz.sha256) | [Linux guide](packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.1.0)** · [Upgrading from Windows v1.0.x](#windows-maintenance-and-upgrades) · [Moving to Linux](packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.2.0)** · [Upgrade on Windows](#windows-maintenance-and-upgrades) · [Upgrade on Linux](packaging/linux/README.md#maintain-and-upgrade)
+
+## How AI was used
+
+**PingDesk was created largely with AI.** The project maintainer chose the features and guided development. AI wrote much of the application code, tests, packaging scripts and documentation. Please [report issues](https://github.com/ArcticNerd/PingDesk/issues) with the PingDesk version and operating system, and remove private network details from any examples.
 
 ## Screenshots
 
-These screenshots show PingDesk v1.0.1 with fictional devices, example addresses, and simulated readings.
+These screenshots show PingDesk v1.2.0 with fictional devices, example addresses and simulated readings.
 
 ### Dashboard
 
-Spot problems across 16 devices at a glance. Guest Wi-Fi shows a latency warning, while Patio Wi-Fi has stopped replying.
+Guest Wi-Fi shows a latency warning, while Patio Wi-Fi has stopped replying. Select a device to investigate.
 
 ![PingDesk dashboard with 13 healthy devices, two warnings, and one offline device](docs/screenshots/dashboard.png)
 
@@ -35,12 +39,57 @@ Check each response around the spike. Select **View graph** to jump back to that
 
 ![Individual Guest Wi-Fi readings with high latency highlighted and a View graph link on each row](docs/screenshots/history.png)
 
+### Bulk editing and device activity
+
+| Change thresholds on four devices | Review a device’s notes and activity |
+| --- | --- |
+| ![Bulk editor with latency, missed replies and interval selected](docs/screenshots/bulk-edit.png) | ![Guest Wi-Fi details and a timestamped maintenance note](docs/screenshots/activity.png) |
+
+### Export reports
+
+Choose the devices, time range and report sections. Here, four access points share one PDF report and a CSV summary.
+
+![Export options for four devices over the last hour with Preview PDF and Export report buttons](docs/screenshots/export.png)
+
+## New features in v1.2.0
+
+### Track upstream outages
+
+Open a device’s **⋯** menu and choose a **Parent device**. A device can have one parent and multiple dependants. Parents can be in other groups. A failed device with an offline ancestor appears in purple. Checks continue independently for every device. The outage list shows a possible upstream device when incidents overlap. This uses the current dependency tree, so verify the cause before taking action.
+
+### Tune monitoring
+
+Use **Advanced settings** in Settings, the group editor or a device’s menu. Set warning and critical latency, warning and critical loss, consecutive misses before offline, and timeout. Groups can also set the default interval. Blank fields inherit individually. Device settings take priority, followed by the first assigned group with a value (including its parent group), then server defaults. The device editor shows group priority and effective limits.
+
+### Work with several devices
+
+Click **Select** in tile or table view. Click devices individually, Shift-click a range or use Ctrl+A outside a text field to select devices matching the current filters. Selections carry across groups and filters. The toolbar shows how many selected devices are outside your current filter. Choose **Done** or press Escape to leave selection mode.
+
+- **Edit selected** applies only checked fields. Leave a checked number blank to restore inheritance. The server validates the whole change before saving.
+- **Groups** adds, removes, replaces or clears memberships. You can also pause, resume or export the selection.
+- **Undo** restores the last bulk configuration change until the next saved configuration or page reload. It cannot recreate missed checks or reopen closed outages. Only administrators can remove devices. Removal requires confirmation and cannot be undone.
+
+### Keep device information and activity notes
+
+Expand **Device information** when adding or editing devices. Type, location, description, management URL, asset tag and notes are optional and searchable in the current group. Enable **Show device type icons** in Settings to display them in tiles and tables.
+
+Open **⋯** to copy the address, open an HTTP or HTTPS management link or read **Notes & activity**. Operators and administrators can post timestamped notes alongside automatic change entries. Activity stays with the device until removal. Everyone with dashboard access can see this information. Keep credentials out of URLs and notes.
+
+### Export and preview
+
+1. Open **Export** from the dashboard or a device graph. Choose one device, a group, selected devices or all devices. The graph opens with its displayed time range selected. You can also choose a preset or custom range.
+2. Choose **PDF** for a printable report, **CSV** for data, **PDF + CSV** for a ZIP, or **PNG** for a graph. CSV layouts include combined readings, per-device files, summary statistics, timestamp-aligned comparisons and outage history.
+3. Choose **Preview PDF** to inspect or print the report. Select **Edit options** to change sections. Reopen **View export** to check progress or cancel background work.
+
+**Include device information and notes** is off by default. It adds device details, including management URLs and notes, to the PDF and a separate CSV in a ZIP. Activity entries are excluded.
+
+Reports use UTC. Statistics use the original readings. Graphs retain the peak of each time bucket. Comparison charts split after eight devices. PDF ping tables show up to 100 recent matching readings per device. Use combined or per-device CSV for full readings. Outage lists include up to 10,000 recent incidents. Temporary exports are session-restricted and expire after 15 minutes. Protect the data directory and allow disk space for large exports.
 
 ## What you can do
 
 - **Watch live status.** See latency, packet loss, and minimum, average, and maximum response times on device tiles. Filter by group or pin favourites.
 - **Investigate an outage.** Zoom into a time range, compare two devices, and filter individual checks by failed replies or a latency threshold.
-- **Share results.** Export device history, comparisons, or outages as named CSV files. Individual ping exports use UTC timestamps.
+- **Share results.** Preview a PDF, download a PNG graph, or export CSV files for multiple devices.
 - **Monitor on separate schedules.** Checks run independently for each device. The default interval is five seconds, with per-device settings from 1 to 3,600 seconds.
 - **Keep history locally.** PingDesk retains 90 days of readings by default and keeps three daily database backups once devices are configured.
 
@@ -53,8 +102,8 @@ HTTPS is the default. You can opt into HTTP for an internal server. Both use por
 On Ubuntu 24.04 x64 with systemd, install the [Linux prerequisites](packaging/linux/README.md). Download both the archive and checksum above, then run these commands from the download folder.
 
 ```sh
-sha256sum -c PingDesk-v1.1.0-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.1.0-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.2.0-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.2.0-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh --local --https
 ```
@@ -67,7 +116,7 @@ Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restr
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.1.0-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.2.0-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, choose **N** for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -79,22 +128,22 @@ For shared access, create accounts under **Settings → User accounts** and shar
 
 | Role | Access |
 | --- | --- |
-| Viewer | Browse history, filter devices, export CSV files, and save favourites |
-| Operator | Viewer permissions plus adding, editing, grouping, and pausing devices |
+| Viewer | Browse history and activity, select and filter devices, export reports, and save favourites |
+| Operator | Viewer permissions plus adding, editing, grouping, and pausing devices individually or in bulk, and writing activity notes |
 | Admin | Operator permissions plus removing devices, managing users, and changing server defaults |
 
 ## Troubleshooting a connection
 
 Add the gateway and a device beyond it. When an outage appears, open the device graph, select **Compare**, and choose the gateway. Drag across the affected interval to zoom in. Check **Ping history → Failures only** to see individual misses.
 
-All checks originate on the server. A missed reply can also mean a firewall or device filters ICMP. Three consecutive misses trigger **Offline**. Pauses and server shutdowns leave gaps in history.
+All checks originate on the server. A missed reply can also mean a firewall or device filters ICMP. By default, three consecutive misses trigger **Offline**. Pauses and server shutdowns leave gaps in history.
 
 ## Windows maintenance and upgrades
 
-Keep PingDesk on a trusted internal network. The application is unsigned. The SQLite database and backups contain network addresses, account names, password hashes, and history in unencrypted files. Restrict access to `%ProgramData%\PingDesk` and protect off-server copies.
+Keep PingDesk on a trusted internal network. The application is unsigned. The SQLite database and backups contain network addresses, account names, password hashes, device notes, and history in unencrypted files. Restrict access to `%ProgramData%\PingDesk` and protect off-server copies.
 
 - **Back up** by running `Backup.cmd` as administrator. Check **Settings → Server health** for daily backup status and certificate expiry.
-- **Upgrade from v1.0.x** by making a manual backup, extracting the new ZIP to a new folder, and running `Install.cmd` as administrator. Confirm the update, choose the protocol and network access, and refresh the dashboard. Accounts, devices, and history are retained.
+- **Upgrade from v1.0.x or v1.1.0** by making a manual backup, extracting the new ZIP to a new folder, and running `Install.cmd` as administrator. Confirm the update, choose the protocol and network access, and refresh the dashboard. Accounts, devices, and history are retained.
 - **Remove the service** with `Remove Service.cmd`. Data and program folders remain on disk.
 
 See the [operations guide](packaging/START%20HERE.txt) for restoring backups, replacing certificates, recovering an administrator account, and sizing storage.
@@ -113,12 +162,12 @@ Use PowerShell 7.4+, the x64 .NET 10 SDK (tested with 10.0.405), and access to N
 
 The build uses locked restore and creates self-contained archives and SHA-256 files in `dist/`. Use `-Target linux-x64` or `-Target win-x64` to build one package. Use `-DotNetRoot` to specify a portable SDK. Each publish uses a new staging folder under `work/build/`.
 
-Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, verifies CSV export, restarts the server and checks a database backup. It leaves services and firewall rules alone.
+Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.1.0-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.1.0-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.2.0-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.2.0-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.1.0`) creates a draft release after both platform jobs pass. The workflow also checks service installation on disposable GitHub-hosted runners. Review the draft before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.2.0`) creates a draft release after both platform jobs pass. The workflow also checks service installation on disposable GitHub-hosted runners. Review the draft before publishing.
 
 ### Code guide
 
@@ -126,6 +175,7 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
 - src/Monitoring.cs schedules server-side ICMP probes and calculates statistics.
 - src/Database.cs owns the SQLite schema, configuration, history and backups.
 - src/Accounts.cs handles salted password hashes, sessions and user administration.
+- src/Reports.cs manages export jobs and CSV layouts. src/ReportGraphics.cs draws PDFs and PNGs.
 - src/Installer.cs handles the Windows service, network access and file permissions.
 - src/index.html contains the dashboard, charts and browser controls. Rebuild
   after editing it because it is embedded into the application.
