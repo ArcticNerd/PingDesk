@@ -1,0 +1,182 @@
+PingDesk 1.0.1  |  Windows x64
+=============================
+
+Install on one Windows server. Other users only need a browser.
+Use an x64 Windows Server 2022 or 2025 machine with a local disk, an available
+TCP port 8843 and permission to send ICMP to the devices you monitor.
+The ZIP includes the Microsoft .NET runtime and SQLite.
+
+UPDATING FROM 1.0
+-----------------
+Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
+Install.cmd as administrator. Confirm the update and choose your network
+access setting again. The existing database, accounts and history are reused.
+Refresh any open dashboards. Check for PingDesk v1.0.1 at the bottom of Settings.
+
+FIRST INSTALL
+-------------
+1. Extract the entire ZIP to a local folder on the server. Keep the App folder.
+2. Right-click Install.cmd and choose Run as administrator.
+3. Enter Y to install. For shared access, answer Y to the local subnet question.
+   Choose N for server-only access. Run Install.cmd again to change this later.
+4. On the server itself, open https://127.0.0.1:8843/
+5. Create the first administrator. Choose a password of at least 12 characters.
+6. Open Settings > User accounts to create a Viewer or Operator for each user.
+7. Share the address printed by setup, for example https://SERVER01:8843/
+
+The service starts automatically at boot. Closing a browser does not stop it.
+A remote browser cannot create the initial administrator. If you use Server
+Core, arrange a local first sign-in or use the administrator recovery command
+below from an elevated console on the server before sharing access.
+
+BROWSER CERTIFICATE
+-------------------
+The server creates its own HTTPS certificate on the first start. A browser may
+show a certificate warning. On the server, check that the SHA-256 fingerprint
+shown by the browser matches the one printed by setup before continuing.
+Do not accept an unexpected certificate. For normal shared use, ask IT for a
+trusted server certificate for the server's DNS name.
+
+To use a trusted certificate, stop the service, retain the original server.pfx
+in a secure location, and put the replacement certificate and private key in
+%ProgramData%\PingDesk\server.pfx as a PFX with an empty password. Keep the
+folder restricted. Restart the service. Use a matching DNS name in browsers.
+Settings > Server health shows the certificate expiry. The automatically
+created certificate is valid for two years. Replace before expiration.
+The public server.cer created on first run is a copy of the original
+certificate only. Never distribute server.pfx to users.
+
+ADDING DEVICES
+--------------
+Select Add, enter an IP address or hostname and choose Start monitoring.
+A name and group are optional. No group puts the device under Ungrouped.
+If you are viewing a group, it will be preselected and can be cleared.
+Clear Friendly name and save to show the IP address or hostname again.
+Click PingDesk at the top left to close details, clear filters and return
+to All devices in Standard tiles with automatic columns and custom order.
+This resets the browser's display preferences and keeps your favourites.
+For a quick check add 127.0.0.1, the monitoring server itself.
+
+Use + next to Groups to create a group. Use the three dots on a device to
+rename, favourite, pause or assign it to more than one group. You can paste
+addresses on separate lines or paste tab-separated address, name and group
+columns from a spreadsheet. Create named groups before importing.
+The server checks devices from its own network location. ICMP may be filtered
+by a device or firewall even when its other services work.
+
+TIMING AND CONCURRENCY
+----------------------
+Each device has its own asynchronous schedule. A slow or missing reply on one
+device does not have to finish before another device is checked. Bulk starts
+are spread over up to half a second. Scheduling follows the planned start
+times. A device skips its own missed slots if its previous check is still
+running. Results are queued for a separate database writer. Heavy server
+load or a full write queue during a database outage can still delay checks.
+
+New pings use a high-resolution timer from the ICMP call to reply completion.
+DNS lookup and database writes are outside that measurement. Windows and local
+processing time are included. A first ping can include extra setup time.
+Decimal resolution depends on the server timer. Historical v1.0 readings keep
+their original precision. The live value, ping history and ping CSV show the
+stored measurements. Small tile summaries use shorter values to fit. Hover
+over a summary for more digits or open the device for detailed statistics.
+
+USING HISTORY
+-------------
+Select a device to open its graph. Choose a time period or Custom, drag across
+the graph to zoom, or select Compare. Ping history shows individual results.
+Choose Failures only or Above threshold to narrow the list. Outages shows
+missed replies and recovery. Statistics recalculates for the chosen time range.
+The dashboard generally summarizes five minutes. Three consecutive missed
+checks trigger Offline. Fewer misses and high latency can trigger Warning.
+Pausing a device or stopping the server ends any open incident without
+claiming a recovery. No samples are recorded during a pause or shutdown.
+
+Export CSV uses the selected device name and address. A graph comparison
+includes both devices. The graph and ping history export individual rows with
+UTC timestamps. The dashboard, statistics and outage views use browser local
+time. Use Outages > CSV for the selected group's incidents. The incident view
+and its CSV show up to 10,000 recent incidents per request. Select a shorter
+period if needed. Raw ping CSV files can be large. Export smaller periods for
+spreadsheets with row limits.
+
+ACCOUNTS
+--------
+Viewer      Browse, filter, export and mark personal favourites.
+Operator    Also add and edit devices, pause checks and manage groups.
+Admin       Also remove devices, manage accounts and set server defaults.
+
+The device list and group assignments are shared. Favourites and layout are
+local to this browser and account. Sessions expire after 12 hours.
+Only give Operator or Admin rights to people authorized to initiate pings
+from this server. Keep PingDesk on the trusted internal network.
+
+SERVICE AND DATA
+----------------
+Windows service name      PingDesk
+Display name              PingDesk Network Monitor
+Service identity          Local Service with a dedicated service SID
+Program files             %ProgramFiles%\PingDesk\Server-<install time>
+Database                  %ProgramData%\PingDesk\PingDesk.db
+Backups                   %ProgramData%\PingDesk\Backups
+Browser port              TCP 8843
+
+The server-only option binds to IPv4 loopback. The shared option listens on
+all interfaces and creates a Windows Firewall rule for LocalSubnet on Domain
+and Private profiles. Existing firewall rules still apply. If users on another
+subnet need access, have IT restrict access to the intended client subnets.
+
+The SQLite database and its backups are unencrypted. They include network
+addresses, account names, password hashes and history. Protect them with file
+permissions. The service uses a salted password hash and HTTPS for sign-in.
+No database engine, cloud account or internet connection is needed to run it.
+
+Settings defaults to a five-second interval and 90 days of individual history.
+Set a per-device interval from 1 to 3,600 seconds or leave it blank to inherit
+the server default. A check may take longer than one second when a device
+does not reply. The service avoids overlapping checks for the same device.
+At 100 devices and five seconds, plan for roughly 1.73 million records per
+day. Watch disk usage and allow space for backups. History cleanup runs
+hourly and SQLite reuses the freed space. Removal and retention changes
+can permanently remove history. Previously created backups remain separate.
+
+BACKUP, RESTORE AND UPDATES
+---------------------------
+With targets configured, the service checks hourly for a daily backup after
+02:00 server time. It keeps three verified daily database copies. Check
+Settings > Server health for the most recent daily backup and any errors.
+Right-click Backup.cmd and run as administrator for a separate manual copy.
+Manual backups are kept until you remove them. Keep a copy off the server.
+Backup files include accounts, device configuration and readings. Store any
+custom TLS certificate and key separately.
+
+To restore, stop PingDesk in Services. Keep a safety copy of the entire data
+directory. Move the existing PingDesk.db and any PingDesk.db-wal or
+PingDesk.db-shm files to a separate safe folder, keeping them together.
+Copy the verified backup into the data directory as PingDesk.db, preserving
+the directory's inherited access permissions. Restart PingDesk. On a new
+server, install first to create the service and permissions. Restore as above.
+The restored administrator accounts and passwords apply.
+
+To update, make a manual backup. Extract the new ZIP in a separate folder.
+Run Install.cmd as administrator and choose the desired access option again.
+The service stops briefly, and a new versioned folder is installed. The
+previous program folder is retained. Updates to the bundled .NET runtime
+must be included with updated packages.
+
+To recover a forgotten administrator password, open an elevated Command
+Prompt in the extracted PingDesk folder and run these commands. Substitute
+your administrator username for admin. The password is entered privately.
+
+  sc.exe stop PingDesk
+  App\Runtime\dotnet.exe App\PingDesk.dll --reset-admin admin
+  sc.exe start PingDesk
+
+Wait for the service to stop before resetting. This command creates the
+named administrator if it does not already exist.
+
+To unregister the service, run Remove Service.cmd as administrator. It keeps
+the database, backups and program folders. Check Windows Services and Event
+Viewer > Windows Logs > Application if setup or startup fails. Confirm the
+port is free, the full archive is extracted and your organization's application
+policies permit this package. The PingDesk application is unsigned.
