@@ -796,12 +796,13 @@ const deviceOpts=(skip=0)=>state.devices.filter(d=>d.id!==skip).map(d=>[d.id,d.n
 const limitFields=[
  ['warn','Warning latency (ms)',0.001,10000],['critical','Critical latency (ms)',0.001,20000],
  ['loss','Warning loss (%)',0.001,99.999],['lossCritical','Critical loss (%)',0.001,100],
+ ['consecutive','Consecutive pings before warning or critical',1,100],
  ['misses','Misses before offline',1,100],['timeout','Ping timeout (ms)',100,30000],
  ['interval','Interval (seconds)',1,3600]];
 function policy(d){
  const levels=[d?.limits];
  for(const id of d?.groups||[]){const g=grp(id);levels.push(g?.limits,grp(g?.parent)?.limits)}
- levels.push(state.limits,{warn:state.limit,loss:5,lossCritical:25,misses:3,timeout:2000,interval:state.interval});
+ levels.push(state.limits,{warn:state.limit,loss:5,lossCritical:25,consecutive:3,misses:3,timeout:2000,interval:state.interval});
  const p=Object.fromEntries(limitFields.map(([k])=>[k,levels.find(x=>x?.[k])?.[k]]));
  p.critical||=p.warn*2;return p
 }
@@ -814,9 +815,9 @@ function advanced(item={},kind='device'){
  return (device?select('parent','Parent device (optional)',[[0,'None'],...parents],item.parent||0):'')+
  '<details class="adv"><summary>Advanced settings</summary><div class="thresholds">'+
  limitFields.filter(([k])=>!(server&&k==='warn')&&(kind==='group'||k!=='interval')).map(([k,title,min,max])=>
- field('rule_'+k,title,item?.limits?.[k]||'','number','min="'+min+'" max="'+max+'" step="'+(min===.001?'0.001':'1')+'" placeholder="'+(server?(k==='critical'?'2 × warning':p[k]):'Inherit')+'"')).join('')+
- '</div><small>'+(server?'Leave blank to use the defaults above.':'Blank values inherit from the first assigned group with a value, then the server.')+
- (device&&item.id?'<br>Effective now: '+p.warn+' / '+p.critical+' ms · '+p.loss+' / '+p.lossCritical+'% loss · '+p.misses+' misses · '+p.timeout+' ms timeout.'+
+ field('rule_'+k,title,item?.limits?.[k]||'','number','min="'+min+'" max="'+max+'" step="'+(min===.001?'0.001':'1')+'" placeholder="'+(server?(k==='critical'?'2 × warning':k==='consecutive'?3:p[k]):'Inherit')+'"')).join('')+
+ '</div><small>By default, three replies in a row must exceed the same latency threshold. Network failures count separately. Offline uses its own miss limit. Every result still appears in history.</small><small>'+(server?'Leave blank to use the defaults above.':'Blank values inherit from the first assigned group with a value, then the server.')+
+ (device&&item.id?'<br>Effective now: '+p.warn+' / '+p.critical+' ms · '+p.loss+' / '+p.lossCritical+'% loss · '+p.consecutive+' consecutive pings · '+p.misses+' misses · '+p.timeout+' ms timeout.'+
  (item.groups.length?'<br>Group priority: '+item.groups.map(i=>esc(groupTitle(i))).join(' → '):''):'')+
  '</small>'+(server?`<label class="flex" style="margin-top:12px"><input type="checkbox" name="automaticBackups" ${item.automaticBackups!==false?'checked':''} aria-describedby="pd-backup-note">Automatic database backups</label>
  <small id="pd-backup-note">With devices configured, PingDesk keeps one daily and one weekly copy. Backups run after 02:00 server time. The week starts Monday. Turning this off keeps existing copies and still allows manual and upgrade backups.</small>`:'')+'</details>'
