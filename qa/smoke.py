@@ -49,11 +49,32 @@ def check(archive, root):
             unit = folder / "pingdesk.service"
             unit.write_text(unit.read_text().replace("/opt/pingdesk/current", str(binary.parent)))
             subprocess.run(["systemd-analyze", "verify", unit], check=True)
+    check_graphics(binary, root)
     for scheme in ("http", "https"):
         exercise(binary, folder, root / scheme, scheme)
     check_monitoring_fault(binary, folder, root / "fault")
     check_recovery(binary, folder, root / "recovery")
     check_first_admin(binary, root / "first-admin")
+
+
+def check_graphics(binary, root):
+    """Verify the packaged renderer, then simulate an incomplete extraction."""
+    result = subprocess.run([binary, "--check-exports"], capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    library = binary.with_name("libSkiaSharp.dll" if os.name == "nt" else "libSkiaSharp.so")
+    hidden = library.rename(library.with_suffix(".disabled"))
+    try:
+        data = root / "render-fault"
+        for args in (["--check-exports"], ["--data", data, "--preflight", "--new-install", "--http"]):
+            result = subprocess.run([binary, *args], capture_output=True, timeout=30)
+            diagnostic = (result.stdout + result.stderr).lower()
+            assert result.returncode != 0 and b"skia" in diagnostic, diagnostic
+            assert not (data / "PingDesk.db").exists()
+        # A running monitor must still be usable after a graphics dependency disappears.
+        exercise(binary, binary.parent.parent, data, "http", missing_graphics=True)
+    finally:
+        hidden.rename(library)
+    print("PASS: native graphics self-test, incomplete package rejection, health and CSV fallback")
 
 
 def check_recovery(binary, folder, data):
@@ -164,7 +185,7 @@ def check_history(request, device, start, high):
                           ".600" if i % 2 else ".100"]
 
 
-def exercise(binary, folder, data, scheme):
+def exercise(binary, folder, data, scheme, missing_graphics=False):
     secure = scheme == "https"
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -188,9 +209,9 @@ def exercise(binary, folder, data, scheme):
                 if secure:
                     pem = ssl.DER_cert_to_PEM_cert((data / "server.cer").read_bytes())
                     context = ssl.create_default_context(cadata=pem)
-                    conn = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=5)
+                    conn = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=20 if path == "/api/health" else 5)
                 else:
-                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20 if path == "/api/health" else 5)
                 headers = {"X-PingDesk": "1", "Content-Type": "application/json", "Cookie": cookie}
                 conn.request("POST" if body else "GET", path, json.dumps(body) if body else None, headers)
                 response = conn.getresponse()
@@ -198,7 +219,7 @@ def exercise(binary, folder, data, scheme):
                 conn.close()
                 assert response.status == expected, (path, response.status, payload[:150])
                 if expected != 200:
-                    return
+                    return payload
                 if response.getheader("Set-Cookie"):
                     header = response.headers.get_all("Set-Cookie")[-1].lower()
                     assert ("; secure" in header) == secure
@@ -220,6 +241,20 @@ def exercise(binary, folder, data, scheme):
             assert b"PingDesk" in request("/")
             request("/api/setup" if first else "/api/login", user)
             health = request("/api/health")
+            exports = health["exports"]
+            assert exports["storageReady"] and exports["graphicsReady"] == (not missing_graphics), exports
+            if missing_graphics:
+                assert "skia" in exports["graphicsMessage"].lower()
+                directory = data / "Exports"
+                saved = directory.rename(data / "saved-exports")
+                try:
+                    directory.touch()
+                    error = request("/api/health")["exports"]
+                    assert not error["storageReady"] and "Exports" in error["storageMessage"]
+                finally:
+                    directory.unlink(missing_ok=True)
+                    saved.rename(directory)
+                assert request("/api/health")["exports"]["storageReady"]
             assert health["scheme"] == scheme and bool(health["expires"]) == secure
             assert (data / "server.pfx").exists() == secure
             cfg = request("/api/state")["config"]
@@ -235,6 +270,7 @@ def exercise(binary, folder, data, scheme):
                         request("/api/users", dict(action="create", name=duplicate, role="Admin",
                                                    password=secrets.token_urlsafe(24)), 409)
                     request("/api/login", account)
+                    request("/api/health", expected=403)
                     if role == "Viewer":
                         request("/api/config", cfg, 403)
                         request("/api/activity", note, 403)
@@ -276,6 +312,12 @@ def exercise(binary, folder, data, scheme):
             now = state["serverTime"]
             csv = request(f"/api/export?ids={device}&from={now-90}&to={now}&filter=all&threshold=0")
             assert b"Success" in csv
+            if missing_graphics:
+                for fmt in ("pdf", "png", "both"):
+                    error = request("/api/reports", dict(ids=[device], format=fmt, csv="combined",
+                                    sections=["graphs"], **{"from": now-90, "to": now}), expected=400)
+                    assert "skia" in json.loads(error)["error"].lower()
+                return
             if not first:
                 check_history(request, device + 1, start, high)
                 check_exports(request, device, now, start)

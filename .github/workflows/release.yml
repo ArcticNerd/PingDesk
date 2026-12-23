@@ -48,7 +48,7 @@ jobs:
         run: |
           tar xzf dist/PingDesk-v*-Linux-x64.tar.gz -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/PingDesk"
-          sudo ./install.sh --local --https
+          sudo ./install.sh --local --https --install-deps </dev/null
           sudo systemctl is-active --quiet pingdesk
           sudo systemctl disable --now pingdesk
       - name: Check Windows service installation on the hosted Windows runner
