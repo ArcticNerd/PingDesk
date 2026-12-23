@@ -231,8 +231,9 @@ snapshot. Capture control state at the same boundary and release the write
 gate before scanning history. The ordinary time-ordered scan also tracks the
 latest successful sequence. If sequence order diverges from UTC, recount only
 network failures acquired after that reply for the live streak. DNS and
-local failures remain check errors. Rolling alerts still use the configured
-thresholds and the active readings in the current window.
+local failures remain check errors. Rolling loss still uses the configured threshold and the active readings in
+the current window. Decision 022 adds a consecutive-check requirement to live
+warning and critical status.
 
 Let a slow detail read finish for an unchanged selection, with at most one
 refresh queued. Discard superseded views and time out detail reads after
@@ -295,3 +296,20 @@ snapshot at generation. Reject more than 10,000 matches with a request for
 a shorter period or fewer devices so the resulting file can be complete.
 Possible upstream attribution uses the configured dependency tree and
 overlapping intervals.
+
+## 022 · Require consecutive results for live alerts
+
+Resolve the consecutive count as a regular policy field through device,
+group and server settings. The supported range is 1–100. When absent,
+including on upgrade, the effective default is three. Existing warning and
+critical thresholds still determine severity. Apply them to the latest active
+readings in reservation order, after the resume cutoff. A bounded lookback
+can reach beyond the rolling chart to collect results at slow cadences.
+
+Warning and critical latency each require the full number of consecutive
+replies strictly above their respective threshold. A loss alert requires a
+separate run of consecutive network failures plus the corresponding rolling
+loss level. Replies break the network-failure run. Local and DNS check
+errors break both alert streaks. Offline uses its independent miss count
+and takes precedence over loss alerts. Individual historical classifications
+and network incident recording continue to use their existing rules.

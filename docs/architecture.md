@@ -58,7 +58,10 @@ check can still be waiting in the writer queue.
 Live status uses reservation order for the last reading and failure streak,
 including when UTC moves backward inside the rolling window. Historical
 bins remain in UTC. The browser updates current status and scheduler details
-even when the selected chart dates are fixed. A change of signed-in user or
+even when the selected chart dates are fixed. Warning and critical require
+an active acquisition streak under the current effective policy. The bounded
+lookback can extend beyond the rolling chart for slow schedules. Offline
+uses its own miss count. See [decision 022](decisions.md). A change of signed-in user or
 role reloads the dashboard and user preferences. Detail requests share one
 pending refresh and are cancelled on navigation. See [decision 018](decisions.md).
 
