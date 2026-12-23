@@ -2,20 +2,20 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## Download PingDesk v1.3.4
+## Download PingDesk v1.3.5
 
-**Upgrading from v1.3.0–v1.3.3?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
+**Upgrading from v1.3.0–v1.3.4?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
 
-**Upgrading from v1.2.0?** PingDesk v1.3.4 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
+**Upgrading from v1.2.0?** PingDesk v1.3.5 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.5/PingDesk-v1.3.5-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.5/PingDesk-v1.3.5-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.5/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.5/PingDesk-v1.3.5-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.5/PingDesk-v1.3.5-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.5/packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. The license and notice files in `App` cover the bundled third-party components. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.4)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.5)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.5/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.5/packaging/linux/README.md#maintain-and-upgrade)
 
 ## How AI was used
 
@@ -123,8 +123,8 @@ The first person to submit valid credentials becomes administrator. Restrict acc
 A fresh Linux service listens on all interfaces over HTTP. Restrict inbound TCP 8843 to trusted clients at the firewall before running the installer. From the directory containing the archive and its matching checksum, run the following commands on the server.
 
 ```sh
-sha256sum -c PingDesk-v1.3.4-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.4-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.5-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.5-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -137,7 +137,7 @@ On Ubuntu 22.04, 24.04 and 26.04 x64 with systemd, the installer uses APT only w
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.4-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.5-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, press Enter for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -168,6 +168,30 @@ Keep PingDesk on a trusted internal network. The application is unsigned. The SQ
 - **Remove the service** with `Remove Service.cmd`. Data and program folders remain on disk.
 
 See the [operations guide](packaging/START%20HERE.txt) for restoring backups, replacing certificates, recovering an administrator account, and sizing storage.
+
+## Retention and scheduled backup health
+
+**Settings → Server health** shows the clock lag and current cleanup cutoff.
+After a long shutdown or a large forward time change, PingDesk protects
+readings by advancing the retention clock conservatively. Older records may
+remain on disk outside the dashboard's visible history. This can increase disk
+usage. The last scheduled copy and verification times are shown in milliseconds
+after the first successful check of a new automatic copy in this process.
+
+To advance a delayed cutoff, verify the server date and time against a trusted
+source and check the configured retention period. Make and verify a database
+backup. Stop PingDesk and run the following with the service account and the
+actual data path. Replace `YYYY-MM-DD` with today's verified **UTC** date.
+Use `PingDesk.exe` on Windows.
+
+```sh
+./PingDesk --data /path/to/data --confirm-retention-clock YYYY-MM-DD
+```
+
+The command records the acknowledgement in the audit log. **The next cleanup
+can permanently delete records outside the retention period.** Restart only
+after checking the result. If the server clock is wrong, correct it first.
+Do not advance the cutoff while the correct time is uncertain.
 
 ## History and export consistency
 
@@ -211,10 +235,10 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.3.4-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.3.4-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.5-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.5-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.4`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.5`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
 
 ### Code guide
 
@@ -229,6 +253,6 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
   after editing it because it is embedded into the application.
 - packaging contains the setup scripts, user guide and third-party notices.
 
-See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.4 release notes](docs/releases/v1.3.4.md).
+See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.5 release notes](docs/releases/v1.3.5.md).
 
 </details>

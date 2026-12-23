@@ -7,8 +7,8 @@ Use a glibc-based x86-64 server with systemd. Automatic package installation sup
 Start in the directory containing the Linux archive and its matching checksum file. **Restrict inbound TCP 8843 to trusted clients before installation.** A fresh install listens on all interfaces, and the first person to submit valid credentials becomes administrator.
 
 ```sh
-sha256sum -c PingDesk-v1.3.4-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.4-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.5-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.5-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -112,7 +112,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.3.3 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.3.4 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 
@@ -127,3 +127,7 @@ To stop monitoring and disable automatic startup without deleting data, run `sud
 ## Run without systemd
 
 From the extracted folder, run `./App/PingDesk --local --http --data "$HOME/.local/share/PingDesk"` as a regular user. Press Ctrl+C to stop. For HTTPS, replace `--http` with `--https`. The system `ping` command must work for this user. Timings may include process startup overhead in this mode.
+
+If Server health shows retention lag, verify the server clock and review
+the retention procedure in the release README before advancing cleanup.
+An incorrect clock can cause permanent deletion of retained measurements.

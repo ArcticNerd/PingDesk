@@ -313,3 +313,22 @@ loss level. Replies break the network-failure run. Local and DNS check
 errors break both alert streaks. Offline uses its independent miss count
 and takes precedence over loss alerts. Individual historical classifications
 and network incident recording continue to use their existing rules.
+
+## 023 · Make retention reconciliation explicit
+
+The last persisted safe time can be days behind UTC after downtime. The same
+evidence also fits an incorrect forward clock change. Keep automatic cleanup
+conservative and expose both the lag and the current cutoff. An offline operator
+can confirm UTC using the service lock and the current schema. The next cleanup
+then applies the existing retention policy. Confirmation writes a ledger update
+and an audit row in the same transaction.
+
+## 024 · Cancel scheduled backups cooperatively
+
+Pin a deferred read snapshot across scheduled SQLite backup steps of 128 pages
+so writer commits cannot force repeated restarts. Check cancellation between
+steps and during SQLite verification. A short busy timeout applies to the
+dedicated source reader. Keep the previous verified file until publication.
+Failed or interrupted staging never marks a new file ready. A pinned reader
+can increase WAL usage during a large copy. A blocked kernel I/O call can still
+delay cancellation. Manual and pre-upgrade copies retain their synchronous path.
