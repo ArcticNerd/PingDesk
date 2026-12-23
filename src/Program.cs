@@ -157,7 +157,11 @@ static X509Certificate2 LoadCertificate(string folder){
 using var cert=plainHttp?null:LoadCertificate(folder);
 var builder=WebApplication.CreateBuilder(new WebApplicationOptions{ContentRootPath=AppContext.BaseDirectory,Args=[]});
 if(OperatingSystem.IsWindows())builder.Services.AddWindowsService(o=>o.ServiceName="PingDesk");
-builder.Services.AddSingleton(db);builder.Services.AddHostedService<Monitoring>();
+builder.Services.AddSingleton(db);
+if(OperatingSystem.IsWindows()&&Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+ builder.Services.AddHostedService<Monitoring>(sp=>new WindowsMonitoring(db,sp.GetRequiredService<ILogger<Monitoring>>(),
+  sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,Environment.Exit));
+else builder.Services.AddHostedService<Monitoring>();
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(k=>{
  k.AddServerHeader=false;k.Limits.MaxRequestBodySize=512*1024;

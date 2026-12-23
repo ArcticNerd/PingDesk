@@ -1,4 +1,5 @@
 await ServiceChecks.Run();
+await WindowsChecks.Run();
 var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","data-"+Guid.NewGuid()));
 await AccountChecks.Run(Path.Combine(db.Folder,"account-checks"));
 BackupChecks.Run(Path.Combine(db.Folder,"backup-checks"));
