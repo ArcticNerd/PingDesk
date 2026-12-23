@@ -59,8 +59,10 @@ recover() {
     fi
     echo "Restoring the previous installation." >&2
     if systemctl cat pingdesk.service >/dev/null 2>&1; then
+        # A reboot during restore must not start the candidate on the old data.
+        # Restore the previous enablement only after rebinding the release.
+        systemctl disable pingdesk.service
         systemctl stop pingdesk.service
-        if [ ! -f "$state/enabled" ]; then systemctl disable pingdesk.service; fi
     fi
     as_service --restore-update "$id"
     if [ -f "$state/current" ]; then activate "$(cat "$state/current")"; else rm -f "$root/current"; fi

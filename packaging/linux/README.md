@@ -53,7 +53,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. PingDesk v1.3.0 migrates databases to schema 122. The v1.2.0 executable cannot write that layout. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. PingDesk v1.3.0 migrates databases to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 

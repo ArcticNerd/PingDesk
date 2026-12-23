@@ -13,7 +13,7 @@ UMask=0077
 Environment=PINGDESK_ACCESS=--local
 Environment=PINGDESK_PROTOCOL=--https
 EnvironmentFile=-/etc/default/pingdesk
-ExecStart=/opt/pingdesk/current/PingDesk --data /var/lib/pingdesk $PINGDESK_ACCESS $PINGDESK_PROTOCOL
+ExecStart=/opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --existing $PINGDESK_ACCESS $PINGDESK_PROTOCOL
 Restart=on-failure
 RestartSec=10
 AmbientCapabilities=CAP_NET_RAW

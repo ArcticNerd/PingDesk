@@ -93,7 +93,12 @@ static class Installer {
    File.Delete(Journal);Console.WriteLine("The candidate was already accepted. Kept its data.");return;
   }
   Console.Error.WriteLine("Restoring the previous installation...");
-  if(Registered())Stop();
+  // Keep the candidate from autostarting against restored data after a reboot.
+  // The old command and its startup mode are reinstated together below.
+  if(Registered()){
+   Sc("config",Service,"start=","disabled");
+   Stop();
+  }
   using(var guard=new FileStream(Path.Combine(Data,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None))
    deployment.Restore(previous.Id);
   if(File.Exists(Path.Combine(Root,"PingDesk.Firewall"))!=previous.Firewall)Firewall(previous.Firewall);
@@ -187,7 +192,7 @@ static class Installer {
    var path=Path.Combine(Root,"Server-"+Db.AppVersion+"-"+Guid.NewGuid().ToString("N"));
    Console.WriteLine("Copying application and offline runtime...");
    CopyApp(path);
-   var command=$"\"{Path.Combine(path,"PingDesk.exe")}\" --data \"{Data}\""+(lan?" --lan":" --local")+(plainHttp?" --http":"");
+   var command=$"\"{Path.Combine(path,"PingDesk.exe")}\" --data \"{Data}\" --existing"+(lan?" --lan":" --local")+(plainHttp?" --http":"");
    string? thumbprint=Switch(path,command,installed,plainHttp,lan);
    var url=$"{scheme}://127.0.0.1:8843/";
    Console.WriteLine("\nPingDesk is running. On this server open "+url);

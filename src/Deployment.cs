@@ -77,8 +77,12 @@ sealed class Deployment(string data){
   if(PendingId()==null)return;
   if(PendingId()!=id||!Directory.Exists(work))throw new Invalid("Recovery record mismatch. Preserve the data directory.");
   bool fresh=File.Exists(Path.Combine(work,"fresh"));
-  var replacement=Path.Combine(work,"restore-"+Guid.NewGuid().ToString("N"));
+  // Each update has a private recovery directory. Rebuild only its disposable
+  // staging copy on retry, leaving the snapshot and failed candidate untouched.
+  var replacement=Path.Combine(work,"restore-database.partial");
   if(!fresh){
+   if(!File.Exists(Backup(id)))throw new Invalid("Missing recovery snapshot. Preserve the data and recovery directory.");
+   File.Delete(replacement);
    File.Copy(Backup(id),replacement);
    var info=Db.InspectBackup(replacement);
    if(info.Kind!="upgrade")throw new Invalid("Invalid recovery snapshot.");
@@ -91,7 +95,10 @@ sealed class Deployment(string data){
   }
   if(!fresh){
    if(!File.Exists(FileAt("PingDesk.db")))File.Move(replacement,FileAt("PingDesk.db"));
-   else if(Db.InspectBackup(FileAt("PingDesk.db"))!=Db.InspectBackup(replacement))throw new Invalid("Check interrupted restore manually.");
+   else{
+    if(Db.InspectBackup(FileAt("PingDesk.db"))!=Db.InspectBackup(replacement))throw new Invalid("Check interrupted restore manually.");
+    File.Delete(replacement);
+   }
   }
   File.Move(Pending,Path.Combine(work,"restored"));
   Console.Error.WriteLine("Recovery complete. Failed candidate retained in "+work);

@@ -156,8 +156,9 @@ Backup files include accounts, device configuration and readings. Store any
 custom TLS certificate and key separately.
 
 Before updating, retain the matching application package and a verified
-backup together. PingDesk v1.3.0 migrates databases to schema 122. The v1.2.0 executable
-cannot write that layout.
+backup together. PingDesk v1.3.0 migrates databases to schema 122. Never start v1.2.0
+on schema 122. It can modify tables even though it cannot save readings.
+Restore the matching pre-upgrade copy before running the older service.
 Use --version for the application build and --backup-info FILE to check
 a database copy. The creator may differ from the source
 application. Older databases may have unknown source builds.
