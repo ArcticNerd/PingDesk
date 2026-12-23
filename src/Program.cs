@@ -106,6 +106,12 @@ static string PromptPassword(bool confirm){
   return ReadCredentials(terminal);
  }finally{Restore();}
 }
+if(args.Contains("--check-exports")){
+ var result=ExportGraphics.Check();
+ Console.WriteLine(result.GraphicsMessage);
+ Environment.ExitCode=result.GraphicsReady?0:1;
+ return;
+}
 bool setupInstall=args.Contains("--setup-admin-for-install");
 if(setupInstall||args.Contains("--setup-admin")){
  try{
@@ -216,7 +222,11 @@ Db db;
 try{
  bool tls=!args.Contains("--http");
  bool existing=args.Contains("--existing");
- if(preflight){deployment.Preflight(tls,existing);return;}
+ if(preflight){
+  var result=ExportGraphics.Check();
+  if(!result.GraphicsReady)throw new Invalid(result.GraphicsMessage);
+  deployment.Preflight(tls,existing);return;
+ }
  if(Option("--prepare-update") is string prepare){deployment.Prepare(prepare,tls,existing);return;}
  if(Option("--restore-update") is string restore){deployment.Restore(restore);return;}
  if(check){
@@ -332,7 +342,7 @@ app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
 app.MapPost("/api/users",(AccountChange change,HttpContext c)=>accounts.Change(c,Actor(c),change));
-app.MapGet("/api/health",()=>new{version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),weeklyBackup=db.LatestWeeklyBackup(),automaticBackups=db.State.AutomaticBackupsEnabled,backupError=db.BackupError});
+app.MapGet("/api/health",async ()=>new{exports=await Reports.Health(db),version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),weeklyBackup=db.LatestWeeklyBackup(),automaticBackups=db.State.AutomaticBackupsEnabled,backupError=db.BackupError});
 using var dashboards=new SemaphoreSlim(2);
 app.MapGet("/api/state",async (HttpContext c)=>{
  await dashboards.WaitAsync(c.RequestAborted);
