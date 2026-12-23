@@ -2,16 +2,18 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## Download PingDesk v1.2.0
+## Download PingDesk v1.3.0
+
+**Upgrading from v1.2.0?** PingDesk v1.3.0 migrates the database to **schema 122**. Keep the previous package and a verified pre-upgrade backup together. The v1.2.0 executable cannot write schema 122.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Windows-x64.zip.sha256) | [Windows guide](packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.2.0/PingDesk-v1.2.0-Linux-x64.tar.gz.sha256) | [Linux guide](packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.2.0)** · [Upgrade on Windows](#windows-maintenance-and-upgrades) · [Upgrade on Linux](packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.0)** · [Upgrade on Windows](#windows-maintenance-and-upgrades) · [Upgrade on Linux](packaging/linux/README.md#maintain-and-upgrade)
 
 ## How AI was used
 
@@ -51,7 +53,15 @@ Choose the devices, time range and report sections. Here, four access points sha
 
 ![Export options for four devices over the last hour with Preview PDF and Export report buttons](docs/screenshots/export.png)
 
-## New features in v1.2.0
+## What’s new in v1.3.0
+
+- **History and thresholds.** Paged history keeps a consistent set of readings. View thresholds as they were when a check started, or select **Current thresholds** to apply today's limits. Legacy readings with no matching policy record show unverified thresholds.
+- **Coverage and check errors.** PingDesk separates DNS failures, local ping errors and skipped checks from packet loss. Settings → Server health shows scheduler progress, pending writes and stale devices.
+- **Pause and resume.** Late readings from before a pause stay in history. They can no longer reopen an outage or overwrite a fresh reply after monitoring resumes.
+- **Exports.** A report job uses one consistent database view for its PDF, charts and CSV. Raw CSV includes UTC timestamps, reading IDs, result labels and threshold provenance.
+- **Updates and backups.** Installers check the new application before pausing monitoring. Backups verify the stored configuration before publication and include database schema and build metadata.
+
+## Configure devices and export reports
 
 ### Track upstream outages
 
@@ -102,21 +112,21 @@ HTTPS is the default. You can opt into HTTP for an internal server. Both use por
 On Ubuntu 24.04 x64 with systemd, install the [Linux prerequisites](packaging/linux/README.md). Download both the archive and checksum above, then run these commands from the download folder.
 
 ```sh
-sha256sum -c PingDesk-v1.2.0-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.2.0-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.0-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.0-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh --local --https
 ```
 
 Open `https://127.0.0.1:8843/` on the server, verify the certificate fingerprint printed by setup, and create an administrator. On a headless server, use the [SSH tunnel instructions](packaging/linux/README.md#first-login).
 
-Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restrict port 8843 to trusted clients yourself. The Linux installer leaves firewall rules unchanged. See the [Linux guide](packaging/linux/README.md) for first login over SSH, backups, upgrades and Windows migration.
+Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restrict port 8843 to trusted clients yourself. The Linux installer leaves firewall rules unchanged. See the [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md) for first login over SSH, backups, upgrades and Windows migration.
 
 ## Install on Windows Server
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.2.0-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.3.0-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, choose **N** for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -143,10 +153,28 @@ All checks originate on the server. A missed reply can also mean a firewall or d
 Keep PingDesk on a trusted internal network. The application is unsigned. The SQLite database and backups contain network addresses, account names, password hashes, device notes, and history in unencrypted files. Restrict access to `%ProgramData%\PingDesk` and protect off-server copies.
 
 - **Back up** by running `Backup.cmd` as administrator. Check **Settings → Server health** for daily backup status and certificate expiry.
-- **Upgrade from v1.0.x or v1.1.0** by making a manual backup, extracting the new ZIP to a new folder, and running `Install.cmd` as administrator. Confirm the update, choose the protocol and network access, and refresh the dashboard. Accounts, devices, and history are retained.
+- **Upgrade** by making a manual backup, extracting the new ZIP to a new folder, and running `Install.cmd` as administrator. Confirm the update, choose the protocol and network access, and refresh the dashboard. Keep the previous package and backup for rollback.
 - **Remove the service** with `Remove Service.cmd`. Data and program folders remain on disk.
 
 See the [operations guide](packaging/START%20HERE.txt) for restoring backups, replacing certificates, recovering an administrator account, and sizing storage.
+
+## History and export consistency
+
+Ping history keeps the same set of saved readings as you page back and forth. A ping that finishes late appears in a new view. Its historical thresholds still come from when the check started. Use **Go live** to see new results. If the view expires, choose **Refresh history**. Views last up to 30 minutes and can expire earlier after a restart, configuration change, retention cleanup or heavy use.
+
+Each export uses the device settings selected at submission and the database contents visible when file generation starts. The PDF, graphs and CSV in one job share that view. Separate exports can include different readings. Direct CSV downloads use temporary disk space on the server so slow downloads do not hold the database open.
+
+File generation has a two-minute time budget and checks for at least 256 MiB of free space on the data drive. If an export stops at either limit, free disk space or select fewer devices or a shorter period.
+
+## Upgrade recovery and rollback
+
+The installers check the staged application before stopping monitoring. During the update, probes and edits wait for local readiness checks. If startup fails before acceptance, setup attempts to restore the previous installation and verified database. If setup is interrupted, rerun the same installer to finish recovery. Check service status after recovery. If the service was running before the update, also check for newly saved readings. After acceptance, automatic rollback is disabled to protect new data.
+
+Run the packaged executable with `--version` to see the application version, source revision, input fingerprint and supported schema. Server Health displays the same information. On a source archive without Git metadata the revision may read `local`.
+
+Use `--data <directory> --backup-now` for an automatically named backup or `--data <directory> --backup <new-file>` for a specific location. Backups are staged beside the destination and published only after verification. A forced stop may leave a hidden `.partial` file. Never restore it. Use `--backup-info <file>` to check a completed copy and read its schema, source build, creator and creation time. Older copies may lack this metadata. A backup created by a newer tool can still contain an older schema.
+
+To roll back, stop the service and preserve the entire current data directory separately, including SQLite WAL and SHM files. Restore a **copy** of the verified pre-upgrade database as `PingDesk.db` in a clean location with the appropriate service permissions. Restore the matching executable, certificates and service settings before restarting. Never combine the restored copy with WAL or SHM files from another database. Check sign-in, historical readings and newly saved pings. Later readings remain in the preserved data directory. See the [Windows](packaging/START%20HERE.txt) and [Linux](packaging/linux/README.md) instructions.
 
 ## Development
 
@@ -164,21 +192,24 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.2.0-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.2.0-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.0-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.0-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.2.0`) creates a draft release after both platform jobs pass. The workflow also checks service installation on disposable GitHub-hosted runners. Review the draft before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.0`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
 
 ### Code guide
 
-- src/Program.cs runs the HTTP or HTTPS server, endpoints, CSV streaming and command line.
+- src/Program.cs runs the HTTP or HTTPS server, endpoints, CSV downloads and command line.
 - src/Monitoring.cs schedules server-side ICMP probes and calculates statistics.
 - src/Database.cs owns the SQLite schema, configuration, history and backups.
 - src/Accounts.cs handles salted password hashes, sessions and user administration.
 - src/Reports.cs manages export jobs and CSV layouts. src/ReportGraphics.cs draws PDFs and PNGs.
 - src/Installer.cs handles the Windows service, network access and file permissions.
+- src/Deployment.cs handles update checks, recovery snapshots, startup verification and rollback on both platforms.
 - src/index.html contains the dashboard, charts and browser controls. Rebuild
   after editing it because it is embedded into the application.
 - packaging contains the setup scripts, user guide and third-party notices.
+
+See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.0 release notes](docs/releases/v1.3.0.md).
 
 </details>

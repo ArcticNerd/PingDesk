@@ -43,6 +43,26 @@ def check(archive, root):
             subprocess.run(["systemd-analyze", "verify", unit], check=True)
     for scheme in ("http", "https"):
         exercise(binary, folder, root / scheme, scheme)
+    check_monitoring_fault(binary, folder, root / "fault")
+
+
+def check_monitoring_fault(binary, folder, data):
+    """Inject duplicate IDs into an isolated database before any probe starts."""
+    cmd = [binary, "--data", data, "--http", "--local", "--port", "0"]
+    subprocess.run([*cmd, "--upgrade"], cwd=folder, check=True, timeout=15)
+    device = dict(id=1, ip="127.0.0.1", name="Fixture", groups=[])
+    cfg = dict(revision=1, nextId=2, interval=5, keep=90, limit=100,
+               devices=[device, device], groups=[])
+    db = sqlite3.connect(data / "PingDesk.db")
+    try:
+        db.execute("insert into config values(1,?)", (json.dumps(cfg),))
+        db.commit()
+    finally:
+        db.close()
+    result = subprocess.run(cmd, cwd=folder, timeout=15, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    assert result.returncode != 0 and b"Monitoring scheduler stopped" in result.stdout
+    print("PASS: unexpected scheduler failure stops the process with a failure code")
 
 
 def exercise(binary, folder, data, scheme):

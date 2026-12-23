@@ -1,4 +1,4 @@
-PingDesk 1.2.0  |  Windows x64
+PingDesk 1.3.0  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -6,12 +6,14 @@ Use an x64 Windows Server 2022 or 2025 machine with a local disk, an available
 TCP port 8843 and permission to send ICMP to the devices you monitor.
 The ZIP includes the Microsoft .NET runtime and SQLite.
 
-UPDATING FROM 1.0.x OR 1.1.0
------------------
+UPDATING FROM AN EARLIER RELEASE
+--------------------------------
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
-and network access settings again. The existing database, accounts and history are reused.
-Refresh any open dashboards. Check for PingDesk v1.2.0 at the bottom of Settings.
+and network access settings again. PingDesk migrates the existing database
+with its accounts and history to schema 122. Keep the previous package and
+verified database backup together for rollback. Refresh any open dashboards.
+Check for PingDesk v1.3.0 at the bottom of Settings.
 
 FIRST INSTALL
 -------------
@@ -119,7 +121,7 @@ SERVICE AND DATA
 Windows service name      PingDesk
 Display name              PingDesk Network Monitor
 Service identity          Local Service with a dedicated service SID
-Program files             %ProgramFiles%\PingDesk\Server-<install time>
+Program files             %ProgramFiles%\PingDesk\Server-<version>-<GUID>
 Database                  %ProgramData%\PingDesk\PingDesk.db
 Backups                   %ProgramData%\PingDesk\Backups
 Browser port              TCP 8843
@@ -153,6 +155,22 @@ Manual backups are kept until you remove them. Keep a copy off the server.
 Backup files include accounts, device configuration and readings. Store any
 custom TLS certificate and key separately.
 
+Before updating, retain the matching application package and a verified
+backup together. PingDesk v1.3.0 migrates databases to schema 122. The v1.2.0 executable
+cannot write that layout.
+Use --version for the application build and --backup-info FILE to check
+a database copy. The creator may differ from the source
+application. Older databases may have unknown source builds.
+Never restore .partial files. A stopped backup can leave them behind.
+
+To roll back, stop the service and preserve the entire upgraded data
+directory separately, including SQLite WAL and SHM files. Restore a verified
+pre-upgrade copy as PingDesk.db in a clean data directory with the original
+permissions. Restore the matching program and service settings before
+starting it. Do not mix the new WAL or SHM with an older database. Keep
+certificates and keys private. Verify sign-in, history and a new saved ping.
+Readings collected after the backup remain only in the preserved data.
+
 To restore, stop PingDesk in Services. Keep a safety copy of the entire data
 directory. Move the existing PingDesk.db and any PingDesk.db-wal or
 PingDesk.db-shm files to a separate safe folder, keeping them together.
@@ -163,7 +181,23 @@ The restored administrator accounts and passwords apply.
 
 To update, make a manual backup. Extract the new ZIP in a separate folder.
 Run Install.cmd as administrator and choose the desired protocol and access options again.
-The service stops briefly, and a new versioned folder is installed. The
+Setup checks the staged program, configuration, disk space, certificate and
+write access before pausing monitoring. Allow time for a full backup and
+database migration. Probes and edits wait until the new service passes its
+startup checks. A device that is offline does not block an update.
+
+If setup fails before accepting new readings, it attempts to restore the
+previous service command, startup setting, installer-managed firewall rule
+and verified database. A previously stopped service stays stopped on
+rollback. A failed first install has no old service to start. If setup was
+interrupted, rerun the same Install.cmd as administrator to finish recovery,
+then run it again to update. If recovery fails, preserve update.json in the
+program folder and the complete data directory, including Backups and
+Upgrade-* directories. Check Services and the Windows Application log.
+After acceptance, keep the newer data and diagnose any subsequent failure
+before considering a manual rollback.
+
+Each update installs a new versioned folder. The
 previous program folder is retained. Updates to the bundled .NET runtime
 must be included with updated packages.
 

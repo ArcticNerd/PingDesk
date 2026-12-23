@@ -22,16 +22,40 @@ record DeviceInfo(string Type="",string Location="",string Description="",string
 record Target(int Id,string Ip,string Name,int[] Groups,int Interval=0,bool Paused=false,int Parent=0,Limits? Limits=null,DeviceInfo? Info=null);
 record Group(int Id,string Name,int Parent,Limits? Limits=null);
 record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] Devices,Group[] Groups,Limits? Limits=null){
- public Limits Policy(Target d){
-  var options=d.Limits??new();
+ public Limits Policy(Target d,List<string>? trace=null){
+  var options=new Limits(Interval:d.Interval);
+  if(d.Interval!=0)trace?.Add("Device (interval)");
+  void Apply(Limits? layer,string name){
+   if(layer==null)return;
+   var merged=options.Over(layer);
+   if(trace!=null&&merged!=options){
+    List<string> fields=[];
+    if(merged.Warn!=options.Warn)fields.Add("warning");
+    if(merged.Critical!=options.Critical)fields.Add("critical");
+    if(merged.Loss!=options.Loss)fields.Add("loss");
+    if(merged.LossCritical!=options.LossCritical)fields.Add("critical loss");
+    if(merged.Timeout!=options.Timeout)fields.Add("timeout");
+    if(merged.Misses!=options.Misses)fields.Add("misses");
+    if(merged.Interval!=options.Interval)fields.Add("interval");
+    trace.Add(name+" ("+string.Join(", ",fields)+")");
+   }
+   options=merged;
+  }
+  Apply(d.Limits,"Device");
   foreach(var id in d.Groups){
    var g=Groups.First(x=>x.Id==id);
-   options=options.Over(g.Limits);
-   if(g.Parent!=0)options=options.Over(Groups.First(x=>x.Id==g.Parent).Limits);
+   Apply(g.Limits,trace==null?"":$"Group {g.Name} #{g.Id}");
+   if(g.Parent!=0){
+    var parent=Groups.First(x=>x.Id==g.Parent);
+    Apply(parent.Limits,trace==null?"":$"Parent {parent.Name} #{parent.Id}");
+   }
   }
-  options=options.Over(Limits).Over(new(Limit,0,5,25,3,2000,Interval));
-  return options.Critical==0?options with{Critical=options.Warn*2}:options;
+  Apply(Limits,"Global");Apply(new(Limit,0,5,25,3,2000,Interval),"Global defaults");
+  if(options.Critical!=0)return options;
+  trace?.Add("Critical = 2 × warning");
+  return options with{Critical=options.Warn*2};
  }
+ public string Sources(Target d){List<string> trace=[];Policy(d,trace);return string.Join(" · ",trace);}
  public IEnumerable<Target> Ancestors(Target d){
   while(d.Parent!=0){d=Devices.First(x=>x.Id==d.Parent);yield return d;}
  }
@@ -61,68 +85,436 @@ record Limits(double Warn=0,double Critical=0,double Loss=0,double LossCritical=
 }
 record User(string Name,string Role,string? Password=null);
 record Session(string Name,string Role,DateTime Until);
-record Sample(int Id,long At,double? Rtt,string Why,int Step);
+record Sample(int Id,long At,double? Rtt,string Why,int Step,long Skipped=0){
+ public int? Millisecond{get;init;}
+ public long Tick{get;init;}=Environment.TickCount64;
+ internal long Sequence;
+ internal bool Committed;
+ public const string DnsError="DNS lookup failed", LocalError="Local ping error";
+ public static bool IsCheckError(string reason)=>reason is DnsError or LocalError;
+}
 class Invalid(string message):Exception(message);
 class Conflict():Exception("Someone else saved a change. The latest device list has been loaded. Please try again.");
+record PolicyPoint(long First,long At,int Revision,Limits? Limits,string Source,string Basis){
+ public string Classify(double? rtt,string reason){
+  if(rtt==null)return reason;
+  if(Limits==null)return "Unverified thresholds";
+  return rtt>Limits.Critical?"Critical latency":rtt>Limits.Warn?"High latency":"Success";
+ }
+ public string Result(SqliteDataReader r)=>Classify(r.IsDBNull(1)?null:r.GetDouble(1),r.GetString(2));
+}
+class PolicyHistory {
+ readonly List<PolicyPoint> points=[];
+ static readonly PolicyPoint Unknown=new(0,0,0,null,"Unknown","Unverified");
+ public PolicyHistory(SqliteConnection c,Config cfg,Target d,bool current,bool live=false){
+  if(current){
+   points.Add(new(0,0,cfg.Revision,cfg.Policy(d),live?"":cfg.Sources(d),"Current"));return;
+  }
+  using var q=c.Cmd("select first_seq,at,revision,limits_json,source from policies where id=$id order by first_seq,revision",("$id",d.Id));
+  using var r=q.ExecuteReader();
+  while(r.Read())points.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetInt32(2),JsonSerializer.Deserialize<Limits>(r.GetString(3),Db.Json)!,r.GetString(4),"Historical"));
+ }
+ public PolicyPoint At(long seq){
+  if(points.Count==1&&points[0].Basis=="Current")return points[0];
+  int lo=0,hi=points.Count;
+  while(lo<hi){int mid=(lo+hi)/2;if(points[mid].First<=seq)lo=mid+1;else hi=mid;}
+  return lo==0?Unknown:points[lo-1];
+ }
+ public List<PolicyPoint> Range(long a,long z){
+  var list=points.Where(p=>p.At/1000<=z).OrderBy(p=>p.At).ThenBy(p=>p.Revision).ToList();
+  int prev=list.FindLastIndex(p=>p.At<=a*1000);
+  if(prev>0)list.RemoveRange(0,prev);
+  return list;
+ }
+}
+// A sequence identifies the policy at probe start, not the commit order.
+// Keep only exceptions to each view's committed high-water mark. No SQLite
+// reader survives an HTTP request and no per-reading disk column is needed.
+sealed class HistoryViews {
+ sealed record View(int? Device,long At,long Since,long High,int Revision,long Expires){
+  public readonly List<long> Late=[];
+ }
+ readonly Dictionary<string,View> views=[];
+ long published;
+ public HistoryViews(long initial){published=initial;} // No prior process can still finish a probe.
+ void Expire(){
+  long now=Environment.TickCount64;
+  foreach(var pair in views)if(pair.Value.Expires<=now)views.Remove(pair.Key);
+ }
+ public string Freeze(Config cfg,int? id,long? from){
+  lock(views){
+   Expire();
+   if(views.Count>=256)views.Remove(views.MinBy(p=>p.Value.Expires).Key);
+   var key=Guid.NewGuid().ToString("N");
+   long at=Db.Time;
+   views.Add(key,new(id,at,Math.Max(at-cfg.Keep*86400L,from??0),published,cfg.Revision,Environment.TickCount64+1800000));
+   return key;
+  }
+ }
+ public (long At,long Since,long High,long[] Late) Resolve(string key,int device,int revision){
+  lock(views){
+   if(!views.TryGetValue(key,out var v)||v.Expires<=Environment.TickCount64||v.Revision!=revision||v.Device!=null&&v.Device!=device)
+    throw new HistoryExpired();
+   return (v.At,v.Since,v.High,v.Late.ToArray());
+  }
+ }
+ public void Publish(SqliteTransaction tx,List<Sample> saved){
+  lock(views){
+   tx.Commit();
+   Expire();
+   foreach(var p in saved){
+    if(p.Sequence>published){published=p.Sequence;continue;}
+    foreach(var pair in views){
+     var v=pair.Value;
+     if(p.Sequence>v.High||p.At<v.Since||p.At>v.At||v.Device!=null&&p.Id!=v.Device)continue;
+     if(v.Late.Count>=4096)views.Remove(pair.Key);
+     else v.Late.Add(p.Sequence);
+    }
+   }
+  }
+ }
+ public void Prune(SqliteTransaction tx,int id,long cutoff){
+  lock(views){
+   tx.Commit();
+   foreach(var pair in views){
+    var v=pair.Value;
+    if((v.Device==null||v.Device==id)&&v.Since<cutoff)views.Remove(pair.Key);
+   }
+  }
+ }
+}
+class HistoryExpired():Exception("History changed or expired. Refresh to start a new view.");
 class Db {
+ public readonly HistoryViews History=new(0);
+ readonly object ordering=new();
+ readonly Dictionary<int,long> resumedAfter=[];
+ public (Config Config,long Sequence,DateTimeOffset Stamp) BeginProbe(){
+  lock(ordering)return (State,checked(++high),DateTimeOffset.UtcNow);
+ }
+ public (Config Config,long Sequence,DateTimeOffset Stamp)? BeginProbe(int id,long due=0,long lag=0){
+  lock(ordering){
+   if(!State.Devices.Any(d=>d.Id==id&&!d.Paused))return null;
+   var probe=(State,checked(++high),DateTimeOffset.UtcNow);
+   Health.Started(id,due,lag);
+   return probe;
+  }
+ }
+ public void FinishProbe(int id,long sequence){
+  lock(ordering)Health.Finished(id,sequence>resumedAfter.GetValueOrDefault(id)&&State.Devices.Any(d=>d.Id==id&&!d.Paused));
+ }
+ public void WatchHealth(){
+  lock(ordering)Health.Watch(State,Time);
+ }
+ public (Config Config,Dictionary<int,long> ResumedAfter) LiveSettings(){
+  lock(ordering)return (State,new(resumedAfter));
+ }
+ void RecordPolicies(SqliteConnection c,SqliteTransaction tx,Config? old,Config next,Session actor){
+  var prior=old?.Devices.ToDictionary(d=>d.Id);
+  long at=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+  foreach(var d in next.Devices){
+   var policy=next.Policy(d);var source=next.Sources(d);
+   if(prior!=null&&prior.TryGetValue(d.Id,out var previous)&&old!.Policy(previous)==policy&&old.Sources(previous)==source)continue;
+   using var q=c.Cmd("insert into policies values($id,$first,$at,$rev,$limits,$source,$actor)",
+    ("$id",d.Id),("$first",checked(high+1)),("$at",at),("$rev",next.Revision),
+    ("$limits",JsonSerializer.Serialize(policy,Json)),("$source",source),("$actor",actor.Name));
+   q.Transaction=tx;q.ExecuteNonQuery();
+   if(old!=null&&prior!.ContainsKey(d.Id))
+    Log(c,tx,d.Id,actor,$"Threshold revision {next.Revision} · {policy.Warn}/{policy.Critical} ms · loss {policy.Loss}/{policy.LossCritical}% · {policy.Misses} misses · {policy.Timeout} ms timeout · {policy.Interval} s · {source}");
+  }
+  using var mark=c.Cmd("update ledger set high=$h",("$h",high));mark.Transaction=tx;mark.ExecuteNonQuery();
+ }
+
  public static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
  public readonly object Gate=new();
  public readonly string Folder;
  readonly string connection;
+ public readonly SchedulerHealth Health=new();
  public volatile Config State;
  public volatile string? Fault;
  public volatile string? BackupError;
  public long LastWrite;
  public static long Time=>DateTimeOffset.UtcNow.ToUnixTimeSeconds();
- public Db(string folder){
+ const string Schema=@"
+  CREATE TABLE samples(id INTEGER,t INTEGER,r REAL,reason TEXT,step INTEGER,seq INTEGER,ms INTEGER,PRIMARY KEY(id,t,seq)) WITHOUT ROWID;
+  CREATE TABLE incidents(id INTEGER,a INTEGER,z INTEGER,last INTEGER,reason TEXT,lost INTEGER,ended INTEGER,
+    incident INTEGER PRIMARY KEY AUTOINCREMENT,start_ms INTEGER,end_ms INTEGER,tick INTEGER,elapsed INTEGER,uncertain INTEGER DEFAULT 0);
+  CREATE INDEX chronology ON incidents(id,a);
+  CREATE UNIQUE INDEX ongoing ON incidents(id) WHERE z IS NULL AND ended IS NULL;
+  CREATE TABLE ledger(key INTEGER PRIMARY KEY, high INTEGER, safe INTEGER);
+  INSERT INTO ledger VALUES(1,0,0);
+  CREATE TABLE clock_events(seq INTEGER PRIMARY KEY,at INTEGER,delta INTEGER);
+  CREATE INDEX clock_time ON clock_events(at);
+  PRAGMA user_version=121;";
+ long high;
+ long anchorUtc,anchorTick;
+ long observedUtc,observedTick;
+ public long SafeTime=>Math.Min(Time,(anchorUtc+Environment.TickCount64-anchorTick)/1000);
+ public void ObserveClock(long utc,long tick){
+  long delta=utc-observedUtc-(tick-observedTick);
+  if(Math.Abs(delta)<2000)return;
+  using var c=Open();
+  using var q=c.Cmd("insert into clock_events(at,delta) values($a,$d)",("$a",utc),("$d",delta));
+  q.ExecuteNonQuery();
+  observedUtc=utc;observedTick=tick;
+  Console.Error.WriteLine($"UTC clock adjustment {delta} ms");
+ }
+ public const int SchemaVersion=122;
+ public static readonly string Build=typeof(Db).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false)
+  .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
+ public static readonly string AppVersion=Build.Split('+')[0];
+ public static long VersionOf(SqliteConnection c){
+  using var version=c.Cmd("pragma user_version");
+  return (long)version.ExecuteScalar()!;
+ }
+ internal static bool ValidateLayout(SqliteConnection c,long version,bool allowEmpty=false){
+  Invalid Incompatible(string reason)=>new($"PingDesk {AppVersion} cannot open schema {version} ({reason}). Supported schemas: 0, 121 and {SchemaVersion}. Use the matching PingDesk build or restore its verified backup in a separate data directory.");
+  if(version is not (0 or 121 or SchemaVersion))throw Incompatible("unsupported version");
+  using var tables=c.Cmd("select count(*) from sqlite_schema where type='table' and name not like 'sqlite_%'");
+  if(version==0&&allowEmpty&&(long)tables.ExecuteScalar()! == 0)return false;
+  using var columns=c.Cmd("select group_concat(name,',') from (select name from pragma_table_info('samples') order by cid)");
+  if((columns.ExecuteScalar() as string)!=(version==0?"id,t,r,reason,step":"id,t,r,reason,step,seq,ms"))
+   throw Incompatible("unexpected sample layout");
+  void Require(string sql){
+   try{using var q=c.Cmd(sql);q.ExecuteNonQuery();}
+   catch(SqliteException e)when(e.SqliteErrorCode==1){throw Incompatible("missing or incompatible tables");}
+  }
+  Require("select id,a,z,last,reason,lost,ended from incidents limit 0");
+  if(version>=121){
+   Require("select incident,start_ms,end_ms,tick,elapsed,uncertain from incidents limit 0;select key,high,safe from ledger limit 0;select seq,at,delta from clock_events limit 0");
+   using var mark=c.Cmd("select high from ledger where key=1");
+   if(mark.ExecuteScalar() is not long h||h<0)throw Incompatible("invalid reading sequence");
+  }
+  if(version==121){
+   using var policies=c.Cmd("select count(*) from sqlite_schema where name='policies'");
+   if((long)policies.ExecuteScalar()! !=0)throw Incompatible("unexpected policy table");
+  }
+  if(version==SchemaVersion)Require("select id,first_seq,at,revision,limits_json,source,actor from policies limit 0");
+  return true;
+ }
+ void Upgrade(SqliteConnection c,bool prepared){
+  long v=VersionOf(c);
+  bool legacy=ValidateLayout(c,v,allowEmpty:true);
+  if(v==SchemaVersion)return;
+  if(legacy&&!prepared){
+   using var bytes=c.Cmd("select page_count*page_size from pragma_page_count(),pragma_page_size()");
+   long required=(v==121?1:4)*(long)bytes.ExecuteScalar()!+1073741824L;
+   var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
+   if(drive.AvailableFreeSpace<required)throw new IOException($"Upgrade requires {required:N0} free bytes for backup and migration.");
+   var path=Backup(kind:"upgrade");
+   Console.WriteLine("Verified pre-upgrade backup: "+path);
+  }
+  // SQLite recovers an interrupted transaction on the next open. Do not publish
+  // a version marker until both copies and the rebuilt indexes have been checked.
+  using var sync=c.Cmd("pragma synchronous=FULL; pragma temp_store=FILE;");
+  sync.ExecuteNonQuery();
+  using var tx=c.BeginTransaction();
+  object? Run(string sql){
+   using var cmd=c.Cmd(sql);cmd.Transaction=tx;return cmd.ExecuteScalar();
+  }
+  if(v==0){
+  if(legacy)Run(@"alter table samples rename to old_samples;
+   alter table incidents rename to old_incidents; drop index if exists ongoing;");
+  Run(Schema);
+  if(legacy){
+   Run(@"insert into samples(id,t,r,reason,step,seq)
+    select id,t,r,reason,step,row_number() over(order by id,t) from old_samples;
+    update ledger set high=(select count(*) from samples);
+    insert into incidents(id,a,z,last,reason,lost,ended,elapsed,uncertain)
+    select id,a,z,last,reason,lost,ended,max(0,coalesce(z,ended,last)-a)*1000,1 from old_incidents order by a,id;");
+   // Stream comparisons in key order. EXCEPT would need another full temporary table.
+   void Verify(string cols,string table,string order){
+    using var old=c.Cmd($"select {cols} from old_{table} order by {order}");
+    using var current=c.Cmd($"select {cols} from {table} order by {order}");
+    old.Transaction=current.Transaction=tx;
+    using var x=old.ExecuteReader();using var y=current.ExecuteReader();
+    while(x.Read()){
+     if(!y.Read())throw new Invalid("Missing migrated row.");
+     for(int i=0;i<x.FieldCount;i++)if(!Equals(x.GetValue(i),y.GetValue(i)))throw new Invalid("Migration mismatch in "+table);
+    }
+    if(y.Read())throw new Invalid("Unexpected migrated row.");
+   }
+   Verify("id,t,r,reason,step","samples","id,t");
+   Verify("id,a,z,last,reason,lost,ended","incidents","id,a");
+   Run("drop table old_samples;drop table old_incidents;");
+  }
+  }
+  Run($@"create table policies(id integer,first_seq integer,at integer,revision integer,limits_json text,source text,actor text,
+   primary key(id,first_seq,revision)) without rowid; pragma user_version={SchemaVersion};");
+  if(legacy){
+   high=(long)Run("select high from ledger")!;
+   if((long)Run("select count(*) from sqlite_master where name='config'")!>0&&Run("select json from config where id=1") is string json)
+    RecordPolicies(c,tx,null,JsonSerializer.Deserialize<Config>(json,Json)!,new("Migration","Admin",DateTime.MaxValue));
+  }
+  if((string?)Run("pragma integrity_check")!="ok")throw new Invalid("Database migration failed integrity check.");
+  tx.Commit();
+ }
+ public volatile bool SchedulerOnline;
+ public volatile string? AcceptancePath;
+ public Db(string folder,bool maintenanceOnly=false,bool prepared=false){
   Folder=folder;
   Directory.CreateDirectory(folder);
-  connection=new SqliteConnectionStringBuilder{DataSource=Path.Combine(folder,"PingDesk.db"),DefaultTimeout=20}.ToString();
+  connection=new SqliteConnectionStringBuilder{DataSource=Path.Combine(folder,"PingDesk.db"),DefaultTimeout=20,Mode=maintenanceOnly?SqliteOpenMode.ReadWrite:SqliteOpenMode.ReadWriteCreate}.ToString();
   using var db=Open();
+  if(maintenanceOnly){ValidateLayout(db,VersionOf(db));State=new(1,1,5,90,100,[],[]);return;}
+  Upgrade(db,prepared);
+  anchorTick=observedTick=Environment.TickCount64;
+  anchorUtc=observedUtc=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+  using(var prior=db.Cmd("select safe from ledger")){
+   long safe=(long)prior.ExecuteScalar()!;
+   // A long shutdown and a forward correction are indistinguishable on startup.
+   if(safe>0&&Time-safe>=86400)anchorUtc=safe*1000;
+  }
+  using(var watermark=db.Cmd("select high from ledger"))high=(long)watermark.ExecuteScalar()!;
+  History=new(high);
   using(var cmd=db.CreateCommand()){
    cmd.CommandText=@"PRAGMA journal_mode=WAL;
+   CREATE TABLE IF NOT EXISTS pending_removals(id INTEGER PRIMARY KEY);
    CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, json TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL);
-   CREATE TABLE IF NOT EXISTS samples(id INTEGER, t INTEGER, r REAL, reason TEXT, step INTEGER, PRIMARY KEY(id,t)) WITHOUT ROWID;
-   CREATE TABLE IF NOT EXISTS incidents(id INTEGER,a INTEGER,z INTEGER,last INTEGER,reason TEXT,lost INTEGER,ended INTEGER,PRIMARY KEY(id,a)) WITHOUT ROWID;
-   CREATE INDEX IF NOT EXISTS ongoing ON incidents(id) WHERE z IS NULL AND ended IS NULL;
    CREATE TABLE IF NOT EXISTS status(id INTEGER PRIMARY KEY, since INTEGER,last INTEGER, good INTEGER, prev INTEGER, rtt REAL);
    CREATE TABLE IF NOT EXISTS device_activity(seq INTEGER PRIMARY KEY AUTOINCREMENT,id INTEGER,t INTEGER,actor TEXT,note TEXT,manual INTEGER);
    CREATE INDEX IF NOT EXISTS activity_by_device ON device_activity(id,seq);
+   CREATE TABLE IF NOT EXISTS monitoring_gaps(id INTEGER,a INTEGER,z INTEGER,step INTEGER,reason TEXT);
+   CREATE INDEX IF NOT EXISTS gaps_device ON monitoring_gaps(id,a);
+   CREATE TABLE IF NOT EXISTS coverage_start(id INTEGER PRIMARY KEY,t INTEGER);
    CREATE TABLE IF NOT EXISTS audit(t INTEGER, actor TEXT, note TEXT);";
    cmd.ExecuteNonQuery();
   }
+  using(var stamp=db.Cmd(@"create table if not exists pingdesk_build(id integer primary key,schema_id integer,build text);
+   insert or replace into pingdesk_build values(1,$s,$b)",("$s",SchemaVersion),("$b",Build)))stamp.ExecuteNonQuery();
   string? existing=db.Cmd("select json from config where id=1").ExecuteScalar() as string;
   State=existing==null?new(1,1,5,90,100,[],[]):JsonSerializer.Deserialize<Config>(existing,Json)!;
  }
- public SqliteConnection Open(){var c=new SqliteConnection(connection);c.Open();using var q=c.Cmd("PRAGMA busy_timeout=20000;PRAGMA synchronous=NORMAL;");q.ExecuteNonQuery();return c;}
- public void Backup(string dest){
-  if(File.Exists(dest))throw new Invalid("Choose a new backup filename.");
-  using var c=Open();using var to=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dest,Pooling=false}.ToString());to.Open();
-  c.BackupDatabase(to);
-  using var test=to.Cmd("pragma quick_check");if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup check failed.");
+ public SqliteConnection Open(){var c=new SqliteConnection(connection);c.Open();using var q=c.Cmd("PRAGMA busy_timeout=20000;PRAGMA synchronous=NORMAL;PRAGMA temp_store=FILE;");q.ExecuteNonQuery();return c;}
+ public sealed record BackupInfo(long Schema,string SourceBuild,string CreatedBy,string Kind,long CreatedUtc);
+ static SqliteConnection OpenBackup(string path,SqliteOpenMode mode){
+  var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false}.ToString());
+  try{c.Open();return c;}catch{c.Dispose();throw;}
+ }
+ // SQLite integrity checks cannot tell whether the application can read its
+ // configuration. Check the staged copy, including older unmarked backups.
+ static void CheckBackupSettings(SqliteConnection c,long schema){
+  bool HasTable(string name){
+   using var q=c.Cmd("select 1 from sqlite_schema where type='table' and name=$name",("$name",name));
+   return q.ExecuteScalar()!=null;
+  }
+  try{
+   if(HasTable("users")){
+    using var users=c.Cmd("select name,role,salt,hash from users limit 0");
+    users.ExecuteNonQuery();
+   }else if(schema==SchemaVersion)throw new Invalid("Backup is missing the users table.");
+   if(!HasTable("config")){
+    if(schema==SchemaVersion)throw new Invalid("Backup is missing the configuration table.");
+    return;
+   }
+   using var read=c.Cmd("select json from config where id=1");
+   var value=read.ExecuteScalar();
+   if(value==null)return; // A new installation can have no saved configuration.
+   if(value is not string json||JsonSerializer.Deserialize<Config>(json,Json) is not {Devices:not null,Groups:not null} cfg
+     ||cfg.Devices.Any(d=>d?.Groups==null)||cfg.Groups.Any(g=>g==null))
+    throw new Invalid("Backup contains an unreadable configuration.");
+   if(schema==SchemaVersion)cfg.ValidatePolicies();
+  }catch(Exception e)when(e is JsonException or ArgumentException or InvalidOperationException or SqliteException{SqliteErrorCode:1}){
+   throw new Invalid("Backup contains unreadable settings or account tables.");
+  }
+ }
+ public static BackupInfo InspectBackup(string path){
+  using var c=OpenBackup(Path.GetFullPath(path),SqliteOpenMode.ReadOnly);
+  using var test=c.Cmd("pragma quick_check");
+  if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup failed SQLite quick_check.");
+  long schema=VersionOf(c);ValidateLayout(c,schema);
+  CheckBackupSettings(c,schema);
+  using var exists=c.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_backup'");
+  if((long)exists.ExecuteScalar()! == 0)return new(schema,"unknown","unknown","unmarked",0);
+  using var q=c.Cmd("select schema_id,source_build,created_by,kind,created_utc from pingdesk_backup where id=1");
+  using var r=q.ExecuteReader();
+  if(!r.Read()||r.GetInt64(0)!=schema)throw new Invalid("Backup metadata does not match the database schema.");
+  return new(schema,r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4));
+ }
+ // File.Move(overwrite:false) can race on Linux. Ask the kernel to test
+ // destination absence and publish in a single rename (RENAME_NOREPLACE).
+ [System.Runtime.InteropServices.DllImport("libc",EntryPoint="renameat2",SetLastError=true)]
+ static extern int RenameExclusive(int fromDir,string from,int toDir,string to,uint flags);
+ static void PublishBackup(string temp,string final){
+  if(!OperatingSystem.IsLinux()){File.Move(temp,final,overwrite:false);return;}
+  const int cwd=-100;
+  const uint noReplace=1;
+  if(RenameExclusive(cwd,temp,cwd,final,noReplace)!=0){
+   var error=new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError());
+   throw new IOException("Cannot publish backup without overwriting: "+error.Message,error);
+  }
+ }
+ public string Backup(string? dest=null,string kind="manual"){
+  if(dest!=null&&(File.Exists(dest)||Directory.Exists(dest)))throw new Invalid("Choose a new backup filename.");
+  if(dest==null)Directory.CreateDirectory(BackupDir);
+  var dir=dest==null?BackupDir:Path.GetDirectoryName(Path.GetFullPath(dest))!;
+  var temp=Path.Combine(dir,$".pingdesk-{Guid.NewGuid():N}.partial");
+  var options=new FileStreamOptions{Mode=FileMode.CreateNew,Access=FileAccess.Write};
+  if(!OperatingSystem.IsWindows())options.UnixCreateMode=UnixFileMode.UserRead|UnixFileMode.UserWrite;
+  using(File.Open(temp,options)){}
+  try{
+   BackupInfo info;
+   using(var to=OpenBackup(temp,SqliteOpenMode.ReadWrite)){
+    using(var source=Open())source.BackupDatabase(to);
+    // Publish a self-contained file. A WAL or SHM cannot travel with a rename.
+    using var mode=to.Cmd("pragma journal_mode=DELETE");
+    if(!string.Equals((string?)mode.ExecuteScalar(),"delete",StringComparison.OrdinalIgnoreCase))throw new Invalid("Cannot make a standalone backup.");
+    long schema=VersionOf(to);ValidateLayout(to,schema);
+    using var exists=to.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_build'");
+    string origin="unknown";
+    if((long)exists.ExecuteScalar()!>0){
+     using var get=to.Cmd("select build from pingdesk_build where id=1 and schema_id=$s",("$s",schema));
+     origin=get.ExecuteScalar() as string??"unknown";
+    }
+    info=new(schema,origin,Build,kind,Time);
+    using var stamp=to.Cmd(@"create table if not exists pingdesk_backup(id integer primary key,schema_id integer,source_build text,created_by text,kind text,created_utc integer);
+     insert or replace into pingdesk_backup values(1,$s,$o,$b,$k,$t)",("$s",schema),("$o",origin),("$b",Build),("$k",kind),("$t",info.CreatedUtc));
+    stamp.ExecuteNonQuery();
+   }
+   if(InspectBackup(temp)!=info)throw new Invalid("Backup verification failed.");
+   string prefix=kind=="upgrade"?$"Before-{SchemaVersion}":"Manual";
+   var final=Path.GetFullPath(dest??Path.Combine(dir,$"{prefix}-schema{info.Schema}-by-v{AppVersion}-{DateTime.UtcNow:yyyyMMdd-HHmmss}Z-{Guid.NewGuid():N}.db"));
+   if(new[]{"","-wal","-shm","-journal"}.Any(s=>File.Exists(final+s)))throw new Invalid("Choose a new backup filename without existing SQLite files.");
+   PublishBackup(temp,final);
+   return final;
+  }finally{
+   foreach(string suffix in new[]{"","-wal","-shm","-journal"}){
+    try{File.Delete(temp+suffix);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){Console.Error.WriteLine("Could not remove staging file: "+temp+suffix);}
+   }
+  }
  }
  string BackupDir=>Path.Combine(Folder,"Backups");
  public string? LatestBackup()=>Directory.Exists(BackupDir)?Directory.EnumerateFiles(BackupDir,"Daily-????????.db").Select(Path.GetFileName).OrderDescending().FirstOrDefault():null;
  public void DailyBackup(){
   if(DateTime.Now.Hour<2||!State.Devices.Any())return;
   var name="Daily-"+DateTime.Now.ToString("yyyyMMdd")+".db";
-  if(name==LatestBackup())return;
+  if(string.CompareOrdinal(name,LatestBackup())<=0)return;
   var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
   if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
   Directory.CreateDirectory(BackupDir);
   var file=Path.Combine(BackupDir,name);
-  var temp=Path.Combine(BackupDir,"Daily-in-progress.tmp");
-  if(File.Exists(temp))File.Delete(temp);
-  Backup(temp);
-  File.Move(temp,file);
+  Backup(file,"daily");
   BackupError=null;
   foreach(var older in Directory.EnumerateFiles(BackupDir,"Daily-????????.db").Where(p=>Regex.IsMatch(Path.GetFileName(p),@"^Daily-[0-9]{8}\.db$")).OrderDescending().Skip(3))File.Delete(older);
  }
  public void OnStart(){
   using var db=Open();
-  using var cmd=db.Cmd("update incidents set ended=last where z is null and ended is null; delete from status;");
-  cmd.ExecuteNonQuery();
+  using var tx=db.BeginTransaction();
+  var now=Time;
+  using var cmd=db.Cmd("update incidents set ended=last,uncertain=1 where z is null and ended is null; delete from status; insert or ignore into coverage_start values(1,$t)",("$t",now));
+  cmd.Transaction=tx;cmd.ExecuteNonQuery();
+  foreach(var d in State.Devices){
+   using var q=db.Cmd("select max(t) from samples where id=$id",("$id",d.Id));
+   q.Transaction=tx;
+   if(d.Paused){
+    using var pause=db.Cmd("select 1 from monitoring_gaps where id=$i and z is null",("$i",d.Id));
+    pause.Transaction=tx;
+    if(pause.ExecuteScalar()==null)Gap(db,tx,d.Id,now,null,0,"Paused");
+   }else if(q.ExecuteScalar() is long last && last<now-1){
+    Gap(db,tx,d.Id,last+1,now-1,0,"Service gap");
+   }
+  }
+  tx.Commit();
  }
  static void ValidateName(string? name){if(string.IsNullOrWhiteSpace(name)||name.Length>96||name.Any(char.IsControl))throw new Invalid("Use a name of 1–96 printable characters.");}
  static void ValidateHost(string ip){
@@ -167,7 +559,7 @@ class Db {
    if(changes.Count>0)Log(db,tx,d.Id,actor,"Updated · "+string.Join(", ",changes));
   }
   foreach(var id in prior.Keys){
-   using var q=db.Cmd("delete from device_activity where id=$id",("$id",id));q.Transaction=tx;q.ExecuteNonQuery();
+   using var q=db.Cmd("insert into pending_removals(id) values($id);delete from device_activity where id=$id; delete from monitoring_gaps where id=$id",("$id",id));q.Transaction=tx;q.ExecuteNonQuery();
   }
  }
  public Config Save(Config next,Session actor){
@@ -184,7 +576,8 @@ class Db {
    names.Clear();var deviceIds=new HashSet<int>();var highest=old.NextId-1;
    for(int i=0;i<next.Devices.Length;i++){
     var d=next.Devices[i];
-    ValidateHost(d.Ip);d.Info?.Validate();
+    try{ValidateHost(d.Ip);}catch(Invalid e){throw new Invalid($"Device {i+1} ({d.Ip}): {e.Message}");}
+    d.Info?.Validate();
     var name=string.IsNullOrWhiteSpace(d.Name)?d.Ip:d.Name.Trim();
     if(name!=d.Ip)ValidateName(name);
     next.Devices[i]=d with{Name=name};
@@ -196,53 +589,170 @@ class Db {
    var result=next with{Revision=old.Revision+1,NextId=highest+1};
    using var db=Open();using var tx=db.BeginTransaction();
    using(var q=db.Cmd("insert or replace into config values(1,$v)",("$v",JsonSerializer.Serialize(result,Json)))){q.Transaction=tx;q.ExecuteNonQuery();}
-   foreach(var d in old.Devices.Where(o=>!result.Devices.Any(n=>n.Id==o.Id&&n.Paused==o.Paused))){
-    using var q=db.Cmd("update incidents set ended=$t where id=$i and z is null and ended is null;delete from status where id=$i",("$i",d.Id),("$t",Time));
+   var stopped=old.Devices.Where(o=>!result.Devices.Any(n=>n.Id==o.Id&&n.Paused==o.Paused)).ToArray();
+   foreach(var d in stopped){
+    using var q=db.Cmd("update incidents set ended=$t,elapsed=coalesce(max(0,$tick-tick),elapsed) where id=$i and z is null and ended is null;delete from status where id=$i",("$i",d.Id),("$t",Time),("$tick",Environment.TickCount64));
     q.Transaction=tx;q.ExecuteNonQuery();
    }
    using(var q=db.Cmd("insert into audit values($t,$a,$n)",("$t",Time),("$a",actor.Name),("$n",$"Configuration {result.Revision}, {result.Devices.Length} devices"))){q.Transaction=tx;q.ExecuteNonQuery();}
+   foreach(var d in result.Devices){
+    var previous=old.Devices.FirstOrDefault(x=>x.Id==d.Id);
+    if(d.Paused&&previous?.Paused!=true)Gap(db,tx,d.Id,Time,null,0,"Paused");
+    if(!d.Paused&&previous?.Paused==true){
+     using var resume=db.Cmd("update monitoring_gaps set z=$z where id=$id and z is null",("$id",d.Id),("$z",Time-1));
+     resume.Transaction=tx;resume.ExecuteNonQuery();
+    }
+   }
    TrackChanges(db,tx,old,result,actor);
-   tx.Commit();State=result;return result;
+   // A probe cannot cross the configuration boundary while reserving its sequence.
+   lock(ordering){
+    RecordPolicies(db,tx,old,result,actor);
+    tx.Commit();
+    foreach(var d in stopped){
+     Health.Devices.TryRemove(d.Id,out _);
+     var current=result.Devices.FirstOrDefault(n=>n.Id==d.Id);
+     if(current==null)resumedAfter.Remove(d.Id);
+     else if(!current.Paused)resumedAfter[d.Id]=high;
+    }
+    State=result;return result;
+   }
   }
+ }
+ static void Gap(SqliteConnection db,SqliteTransaction tx,int id,long a,long? z,int step,string reason){
+  using var gap=db.Cmd("insert into monitoring_gaps values($id,$a,$z,$s,$r)",("$id",id),("$a",a),("$z",z),("$s",step),("$r",reason));
+  gap.Transaction=tx;gap.ExecuteNonQuery();
  }
  public void Append(List<Sample> samples){
   lock(Gate){
    using var db=Open();using var tx=db.BeginTransaction();
+   List<Sample> saved=[];
+   List<Sample> live=[];
+   int discarded=0;
    foreach(var p in samples){
-    if(!State.Devices.Any(d=>d.Id==p.Id&&!d.Paused))continue;
-    using var q=db.Cmd("insert or ignore into samples values($i,$t,$r,$w,$s)",("$i",p.Id),("$t",p.At),("$r",p.Rtt),("$w",p.Why),("$s",p.Step));
+    if(p.Committed)continue;
+    var device=State.Devices.FirstOrDefault(d=>d.Id==p.Id);
+    if(device==null){discarded++;continue;}
+    if(p.Skipped>0){
+     Gap(db,tx,p.Id,p.At,p.At+(p.Skipped-1)*p.Step,p.Step,p.Why);
+     continue;
+    }
+    if(p.Sequence==0){lock(ordering)p.Sequence=checked(++high);}
+    using var q=db.Cmd("insert into samples values($i,$t,$r,$w,$s,$seq,$ms) on conflict(id,t,seq) do nothing",("$seq",p.Sequence),("$ms",p.Millisecond),("$i",p.Id),("$t",p.At),("$r",p.Rtt),("$w",p.Why),("$s",p.Step));
     q.Transaction=tx;
     if(q.ExecuteNonQuery()==0)continue;
+    q.Parameters.AddWithValue("$tick",p.Tick);
+    saved.Add(p);
+    // A queued reading can outlive a pause and resume. Keep it in history without applying it to the current run.
+    if(device.Paused||p.Sequence<=resumedAfter.GetValueOrDefault(p.Id))continue;
+    live.Add(p);
+    // Keep check errors in history without changing the last known status or any open incident.
+    if(p.Rtt==null&&Sample.IsCheckError(p.Why))continue;
     q.CommandText=@"insert into status values($i,$t,$t,$r is not null,case when $r is not null then $t end,$r)
     on conflict(id) do update set since=case when good<>excluded.good then $t else since end,last=$t,good=excluded.good,prev=coalesce(excluded.prev,prev),rtt=coalesce($r,rtt)";
     q.ExecuteNonQuery();
     if(p.Rtt!=null){
-     q.CommandText="update incidents set z=$t where id=$i and z is null and ended is null";q.ExecuteNonQuery();
+     q.CommandText="update incidents set z=$t,end_ms=$ms,elapsed=max(0,$tick-tick) where id=$i and z is null and ended is null";q.ExecuteNonQuery();
     }else{
-     q.CommandText="update incidents set last=$t,lost=lost+1 where id=$i and z is null and ended is null";
-     if(q.ExecuteNonQuery()==0){q.CommandText="insert into incidents values($i,$t,null,$t,$w,1,null)";q.ExecuteNonQuery();}
+     q.CommandText="update incidents set last=$t,lost=lost+1,elapsed=max(0,$tick-tick) where id=$i and z is null and ended is null";
+     if(q.ExecuteNonQuery()==0){q.CommandText="insert into incidents(id,a,last,reason,lost,start_ms,tick,elapsed) values($i,$t,$t,$w,1,$ms,$tick,0)";q.ExecuteNonQuery();}
     }
    }
-   tx.Commit();Interlocked.Exchange(ref LastWrite,Time);
+   using(var mark=db.Cmd("update ledger set high=$h,safe=$s",("$h",Interlocked.Read(ref high)),("$s",SafeTime))){
+    mark.Transaction=tx;mark.ExecuteNonQuery();
+   }
+   History.Publish(tx,saved);
+   foreach(var p in samples)p.Committed=true;
+   Interlocked.Add(ref Health.Persisted,saved.Count);
+   foreach(var p in live)Health.Saved(p);
+   Interlocked.Add(ref Health.Discarded,discarded);
+   Interlocked.Exchange(ref LastWrite,Time);
   }
  }
+ public sealed record CleanupReport(long Finished,long Samples,long Incidents,int PreservedIds);
+ public volatile CleanupReport? LastCleanup;
+
  public void Clean(CancellationToken ct){
-  var cfg=State;long cutoff=Time-cfg.Keep*86400L;
+  if(ct.IsCancellationRequested)return;
   using var c=Open();
-  List<int> ids=[];
-  using(var q=c.Cmd("with recursive ids(n) as (select min(id) from samples union all select (select min(id) from samples where id>n) from ids where n is not null) select n from ids where n is not null")){
+  // This is only a work list. Never decide whether to delete from this snapshot.
+  HashSet<int> ids=[..State.Devices.Select(d=>d.Id)];
+  using(var q=c.Cmd(@"with recursive ids(n) as (
+    select min(id) from samples union all select (select min(id) from samples where id>n) from ids where n is not null)
+    select n from ids where n is not null union all select id from pending_removals")){
    using var rd=q.ExecuteReader();while(rd.Read())ids.Add(rd.GetInt32(0));
   }
-  foreach(var id in ids){
-   long end=cfg.Devices.Any(d=>d.Id==id)?cutoff:long.MaxValue;
-   while(!ct.IsCancellationRequested){
-    using var q=c.Cmd("delete from samples where id=$i and t in (select t from samples where id=$i and t<$c limit 10000)",("$i",id),("$c",end));
-    if(q.ExecuteNonQuery()<10000)break;
-    Thread.Sleep(25);
+  long samples=0,incidents=0;
+  int preserved=0;
+  const int batch=10000;
+  // Other connections (including Save) advance data_version. This connection
+  // never edits config. Reuse parsed membership only while it is unchanged.
+  long version=-1;
+  HashSet<int> active=[];
+  int keep=0;
+  long Cutoff(SqliteTransaction tx){
+   using var stamp=c.Cmd("pragma data_version");stamp.Transaction=tx;
+   long current=(long)stamp.ExecuteScalar()!;
+   if(current!=version){
+    using var read=c.Cmd("select json from config where id=1");read.Transaction=tx;
+    var config=read.ExecuteScalar() is string json?JsonSerializer.Deserialize<Config>(json,Json):null;
+    keep=config?.Keep??0;
+    active=config?.Devices.Select(d=>d.Id).ToHashSet()??[];
+    version=current;
    }
-   using var del=c.Cmd("delete from incidents where id=$i and coalesce(z,ended,last)<$c",("$i",id),("$c",end));del.ExecuteNonQuery();
+   return keep is >=1 and <=3650?SafeTime-keep*86400L:long.MinValue;
   }
-  using var audit=c.Cmd("delete from audit where t<$c",("$c",Time-365L*86400));audit.ExecuteNonQuery();
+  foreach(int id in ids){
+   while(true){
+    ct.ThrowIfCancellationRequested();
+    // Reserve the SQLite writer before reading configuration or removal intent.
+    using var tx=c.BeginTransaction(deferred:false);
+    long cutoff=Cutoff(tx);
+    using var pending=c.Cmd("select 1 from pending_removals where id=$i",("$i",id));
+    pending.Transaction=tx;
+    bool removed=pending.ExecuteScalar()!=null;
+    if(cutoff==long.MinValue||active.Contains(id)==removed){
+     preserved++;
+     tx.Rollback();
+     Console.Error.WriteLine($"Cleanup preserved device {id}: inconsistent configuration or missing removal record.");
+     break;
+    }
+    int Delete(string sql){
+     using var cmd=c.Cmd(sql,("$i",id),("$c",cutoff),("$n",batch));
+     cmd.Transaction=tx;return cmd.ExecuteNonQuery();
+    }
+    string expiry=removed?"":"and t<$c";
+    int readings=Delete($@"delete from samples where id=$i and (t,seq) in
+      (select t,seq from samples where id=$i {expiry} order by t,seq limit $n)");
+    int events=0;
+    if(readings<batch){
+     string ended=removed?"":"and a<$c and coalesce(z,ended,9223372036854775807)<$c";
+     events=Delete($@"delete from incidents where incident in
+       (select incident from incidents where id=$i {ended} limit $n)");
+    }
+    bool done=readings<batch&&events<batch;
+    if(done&&removed){
+     Delete("delete from policies where id=$i");
+     Delete("delete from pending_removals where id=$i");
+    }
+    ct.ThrowIfCancellationRequested();
+    if(readings>0)History.Prune(tx,id,removed?long.MaxValue:cutoff);
+    else tx.Commit();
+    samples+=readings;incidents+=events;
+    if(done)break;
+    if(ct.WaitHandle.WaitOne(25))ct.ThrowIfCancellationRequested();
+   }
+  }
+  ct.ThrowIfCancellationRequested();
+  using(var tx=c.BeginTransaction(deferred:false)){
+   long cutoff=Cutoff(tx);
+   if(cutoff!=long.MinValue){
+    using var gaps=c.Cmd("delete from monitoring_gaps where z<$c",("$c",cutoff));gaps.Transaction=tx;gaps.ExecuteNonQuery();
+    using var clocks=c.Cmd("delete from clock_events where at<$c",("$c",cutoff*1000));clocks.Transaction=tx;clocks.ExecuteNonQuery();
+   }
+   using var audit=c.Cmd("delete from audit where t<$c",("$c",SafeTime-365L*86400));audit.Transaction=tx;audit.ExecuteNonQuery();
+   ct.ThrowIfCancellationRequested();tx.Commit();
+  }
+  LastCleanup=new(Time,samples,incidents,preserved);
  }
 }
 static class Sql {

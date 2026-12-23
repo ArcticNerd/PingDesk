@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -8,6 +9,19 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 string? Option(string name)=>Array.IndexOf(args,name) is int i && i>=0&&i+1<args.Length?args[i+1]:null;
+if(args.Contains("--version")){
+ Console.WriteLine($"PingDesk {Db.Build} (schema {Db.SchemaVersion})");return;
+}
+if(args.Contains("--backup-info")){
+ try{
+  var info=Db.InspectBackup(Option("--backup-info")??throw new Invalid("Supply a backup path."));
+  Console.WriteLine(JsonSerializer.Serialize(info,Db.Json));
+ }catch(Exception e){Console.Error.WriteLine("Cannot verify backup: "+e.Message);Environment.ExitCode=2;}
+ return;
+}
+if(args.Contains("--backup")&&(Option("--backup") is not string target||target.StartsWith("--")||string.IsNullOrWhiteSpace(target))){
+ Console.Error.WriteLine("Supply a new backup path after --backup.");Environment.ExitCode=2;return;
+}
 if(args.Contains("--install")||args.Contains("--remove-service")){
  if(!OperatingSystem.IsWindows()){
   Console.Error.WriteLine("Use the Linux install.sh script or run PingDesk in the foreground.");
@@ -23,13 +37,39 @@ if((args.Contains("--backup")||args.Contains("--backup-now")||args.Contains("--r
  Environment.ExitCode=2;return;
 }
 if(linux)Directory.CreateDirectory(folder,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
-var db=new Db(folder);
-var accounts=new Accounts(db);
-if(Option("--backup") is string dest){db.Backup(dest);Console.WriteLine("Backup verified: "+dest);return;}
-if(args.Contains("--backup-now")){
- var destPath=Path.Combine(folder,"Backups","Manual-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".db");
- Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);db.Backup(destPath);Console.WriteLine("Verified backup: "+destPath);return;
+var deployment=new Deployment(folder);
+bool maintenance=Option("--backup")!=null||args.Contains("--backup-now")||Option("--reset-admin")!=null;
+Directory.CreateDirectory(folder);
+bool preflight=args.Contains("--preflight");
+bool check=args.Contains("--check-update")||args.Contains("--check-previous");
+using var instanceLock=maintenance||preflight||check?null:new FileStream(Path.Combine(folder,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+Db db;
+try{
+ bool tls=!args.Contains("--http");
+ bool existing=args.Contains("--existing");
+ if(preflight){deployment.Preflight(tls,existing);return;}
+ if(Option("--prepare-update") is string prepare){deployment.Prepare(prepare,tls,existing);return;}
+ if(Option("--restore-update") is string restore){deployment.Restore(restore);return;}
+ if(check){
+  string? id=Option("--check-update");
+  if(id==null&&!args.Contains("--check-previous"))throw new Invalid("Missing update identifier.");
+  var pin=deployment.WaitReady(tls,id);
+  if(pin!=null)Console.WriteLine("Certificate SHA-256: "+pin);
+  if(id!=null)deployment.Accept(id,tls);
+  return;
+ }
+ if(maintenance&&deployment.PendingId()!=null)throw new Invalid("Update in progress. Finish recovery before maintenance.");
+ db=new Db(folder,maintenance);
+ if(deployment.PendingId() is string waiting)db.AcceptancePath=deployment.Accepted(waiting);
+ if(args.Contains("--backup")||args.Contains("--backup-now")){
+  var path=db.Backup(Option("--backup"));
+  Console.WriteLine("Verified backup: "+path);return;
+ }
+ if(args.Contains("--upgrade")){Console.WriteLine($"PingDesk {Db.AppVersion} database ready, schema {Db.SchemaVersion}.");return;}
+}catch(Exception e){
+ Console.Error.WriteLine($"PingDesk {Db.AppVersion}: {e.Message}");Environment.ExitCode=2;return;
 }
+var accounts=new Accounts(db);
 if(Option("--reset-admin") is string admin){
  Console.Write("New password: ");string pw="";
  for(;;){var k=Console.ReadKey(true);if(k.Key==ConsoleKey.Enter)break;if(k.Key==ConsoleKey.Backspace){if(pw.Length>0)pw=pw[..^1];}else if(!char.IsControl(k.KeyChar))pw+=k.KeyChar;}
@@ -44,7 +84,7 @@ string scheme=plainHttp?"http":"https";
 if(plainHttp)Console.WriteLine("Warning: HTTP sends passwords and session cookies without encryption.");
 var port=int.Parse(Option("--port")??"8843",CultureInfo.InvariantCulture);
 bool local=!args.Contains("--lan");
-using var instanceLock=new FileStream(Path.Combine(folder,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+
 static X509Certificate2 LoadCertificate(string folder){
  var certFile=Path.Combine(folder,"server.pfx");
  if(!File.Exists(certFile)){
@@ -55,8 +95,14 @@ static X509Certificate2 LoadCertificate(string folder){
   req.CertificateExtensions.Add(san.Build());req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
   req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},false));
   using var generated=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-10),DateTimeOffset.UtcNow.AddYears(2));
-  File.WriteAllBytes(certFile,generated.Export(X509ContentType.Pfx,""));
-  File.WriteAllBytes(Path.Combine(folder,"server.cer"),generated.Export(X509ContentType.Cert));
+  // Publish the private key last, so a retry never accepts a half-created pair.
+  var publicFile=Path.Combine(folder,"server.cer");
+  var staged=certFile+"."+Guid.NewGuid().ToString("N");
+  try{
+   File.WriteAllBytes(staged,generated.Export(X509ContentType.Pfx,""));
+   File.WriteAllBytes(publicFile,generated.Export(X509ContentType.Cert));
+   File.Move(staged,certFile);
+  }finally{File.Delete(staged);}
  }
  return X509CertificateLoader.LoadPkcs12FromFile(certFile,"",X509KeyStorageFlags.DefaultKeySet);
 }
@@ -72,7 +118,7 @@ builder.WebHost.ConfigureKestrel(k=>{
 });
 var app=builder.Build();
 var assembly=Assembly.GetExecutingAssembly();
-var version=assembly.GetName().Version!.ToString(3);
+var version=Db.AppVersion;
 var page=new StreamReader(assembly.GetManifestResourceStream("PingDesk.index.html")!).ReadToEnd().Replace("__PINGDESK_VERSION__",version);
 app.Use(async (ctx,next)=>{
  ctx.Response.Headers.CacheControl="no-store";
@@ -80,6 +126,14 @@ app.Use(async (ctx,next)=>{
  ctx.Response.Headers["Content-Security-Policy"]="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
  ctx.Response.Headers["Referrer-Policy"]="no-referrer";
  try{
+  if(db.AcceptancePath!=null){
+   if(ctx.Request.Path=="/api/upgrade-ready"&&ctx.Connection.RemoteIpAddress is IPAddress ip&&IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6?ip.MapToIPv4():ip)
+     &&db.SchedulerOnline&&deployment.PendingId() is string marker){
+    _=accounts.Empty();
+    await ctx.Response.WriteAsync(marker+" "+Db.Build);
+   }else ctx.Response.StatusCode=503;
+   return;
+  }
   var path=(ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText??ctx.Request.Path.Value;
   if(!HttpMethods.IsGet(ctx.Request.Method)){
    if(ctx.Request.Headers["X-PingDesk"]!="1"||!ctx.Request.HasJsonContentType()||ctx.Request.Headers["Sec-Fetch-Site"]=="cross-site"){
@@ -96,9 +150,9 @@ app.Use(async (ctx,next)=>{
    size.MaxRequestBodySize=12*1024*1024;
   await next();
  }catch(Exception e)when(!ctx.Response.HasStarted&&!ctx.RequestAborted.IsCancellationRequested){
-  ctx.Response.StatusCode=e is Conflict?409:e is Invalid or BadHttpRequestException?400:500;
+  ctx.Response.StatusCode=e is HistoryExpired?410:e is Conflict?409:e is Invalid or BadHttpRequestException?400:500;
   if(ctx.Response.StatusCode==500)app.Logger.LogError(e,"Request failed");
-  await ctx.Response.WriteAsJsonAsync(new{error=e is Invalid or Conflict?e.Message:"Request failed. Check the service log."});
+  await ctx.Response.WriteAsJsonAsync(new{error=e is Invalid or Conflict or HistoryExpired?e.Message:"Request failed. Check the service log."});
  }
 });
 app.MapGet("/",()=>Results.Content(page,"text/html; charset=utf-8"));
@@ -110,8 +164,13 @@ app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
 app.MapPost("/api/users",(User u,HttpContext c)=>{accounts.Set(u,Actor(c).Name);return Results.Ok(new{ok=true});});
-app.MapGet("/api/health",()=>new{size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),backupError=db.BackupError});
-app.MapGet("/api/state",(HttpContext c)=>Readings.Snapshot(db,Actor(c),c.RequestAborted));
+app.MapGet("/api/health",()=>new{version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),backupError=db.BackupError});
+using var dashboards=new SemaphoreSlim(2);
+app.MapGet("/api/state",async (HttpContext c)=>{
+ await dashboards.WaitAsync(c.RequestAborted);
+ try{await c.Response.WriteAsJsonAsync(Readings.Snapshot(db,Actor(c),c.RequestAborted),c.RequestAborted);}
+ finally{dashboards.Release();}
+});
 app.MapPost("/api/config",(HttpContext c,Config cfg)=>db.Save(cfg,Actor(c)));
 static (long a,long z) Bounds(Config s,long from,long to){
  long a=Math.Max(Db.Time-s.Keep*86400L,from),z=Math.Min(Db.Time,to);
@@ -124,38 +183,71 @@ static int[] Ids(Config s,string ids){
  return s.Devices.Where(d=>valid.Contains(d.Id)).Select(d=>d.Id).ToArray();
 }
 using var heavy=new SemaphoreSlim(3);
-app.MapGet("/api/series",async (HttpContext ctx,int id,long from,long to,int slots,bool stats)=>{
+app.MapGet("/api/series",async (HttpContext ctx,int id,long from,long to,int slots,bool stats,bool? current)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);var d=GetTarget(s,id);
  var ct=ctx.RequestAborted;await heavy.WaitAsync(ct);
  try{
-  using var c=db.Open();var m=Readings.Read(c,s,d,a,z,Math.Clamp(slots,1,1200),stats,ct);
+  using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
+  var m=Readings.Read(c,s,d,a,z,Math.Clamp(slots,1,1200),stats,ct,current==true);
   var rows=Readings.Events(c,a,z,[id]);
-  return Results.Ok(new{m,outages=rows.Select(e=>new{a=Math.Max(a,e.A),end=Math.Min(z+1,e.Z??e.Ended??e.Last+1)})});
+  return Results.Ok(new{m,outages=rows.Select(e=>new{a=Math.Max(a,e.A),durationMs=e.Z<e.A?e.DurationMs:Math.Max(0,e.DurationMs-1000L*(Math.Max(0,a-e.A)+Math.Max(0,(e.Z??e.Ended??Db.Time)-z-1))),end=Math.Max(Math.Max(a,e.A),Math.Min(z+1,e.Z??e.Ended??e.Last+1))})});
  }finally{heavy.Release();}
 });
-app.MapGet("/api/history",(int id,long from,long to,string filter,double threshold,int page)=>{
- var s=db.State;var (a,z)=Bounds(s,from,to);GetTarget(s,id);
- using var c=db.Open();using var q=Readings.Query(c,id,a,z,filter,threshold,"order by t desc limit 51 offset $o");q.Parameters.AddWithValue("$o",Math.Clamp(page,0,6500000)*50L);
+app.MapGet("/api/history",(int id,long from,long to,string filter,double threshold,int page,string? through,bool? current,long? beforeTime,long? beforeId)=>{
+ var s=db.State;
+ if(page<0||beforeTime.HasValue!=beforeId.HasValue)throw new Invalid("Invalid history cursor.");
+ if(through==null&&page!=0)throw new HistoryExpired();
+ using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
+ // Pin the reader before copying the exclusions, never between their lookup and the page query.
+ using(var pin=c.Cmd("select high from ledger"))pin.ExecuteScalar();
+ long a,z,high;long[] late;
+ if(through==null){(a,z)=Bounds(s,from,to);high=long.MaxValue;late=[];}
+ else{
+  var view=db.History.Resolve(through,id,s.Revision);
+  a=Math.Max(from,view.Since);z=Math.Min(to,view.At);high=view.High;late=view.Late;
+  if(a>z)throw new HistoryExpired();
+ }
+ GetTarget(s,id);
+ var tail="and seq<=$high"+(late.Length==0?"":" and seq not in (select value from json_each($late))")+
+  (beforeTime.HasValue?" and (t,seq)<($t,$seq)":"")+" order by t desc,seq desc limit 51"+(beforeTime.HasValue?"":" offset $o");
+ using var q=Readings.Query(c,id,a,z,filter,threshold,tail);
+ q.Parameters.AddWithValue("$high",high);
+ if(late.Length>0)q.Parameters.AddWithValue("$late",JsonSerializer.Serialize(late));
+ if(beforeTime.HasValue){q.Parameters.AddWithValue("$t",beforeTime.Value);q.Parameters.AddWithValue("$seq",beforeId!.Value);}
+ else q.Parameters.AddWithValue("$o",Math.Min(page,6500000)*50L);
  using var r=q.ExecuteReader();List<object[]> rows=[];
- while(r.Read())rows.Add([r.GetInt64(0),r.IsDBNull(1)?null!:r.GetDouble(1),r.GetString(2)]);
+ var history=new PolicyHistory(c,s,GetTarget(s,id),current==true);
+ while(r.Read()){
+  var point=history.At(r.GetInt64(4));
+  rows.Add([r.GetInt64(0),r.IsDBNull(1)?null!:r.GetDouble(1),r.GetString(2),r.GetInt64(4).ToString(),Readings.Fraction(r,5),point.Result(r),point]);
+ }
  return rows;
 });
+app.MapGet("/api/history-limit",(int? id,long? from)=>{
+ var cfg=db.State;
+ if(id.HasValue)GetTarget(cfg,id.Value);
+ return Results.Ok(new{through=db.History.Freeze(cfg,id,from)});
+});
 app.MapGet("/api/events",(string ids,long from,long to)=>{
- var s=db.State;var (a,z)=Bounds(s,from,to);using var c=db.Open();
+ var s=db.State;var (a,z)=Bounds(s,from,to);using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
  return Readings.Correlate(c,s,Readings.Events(c,a,z,Ids(s,ids)),default);
 });
-app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold)=>{
+app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold,bool? current)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);int[] list=Ids(s,ids);
  if(list.Length is <1 or >500)throw new Invalid("Select at least one device.");
  var names=ids.Split(',').Select(v=>int.TryParse(v,out int id)?id:-1).Where(list.Contains).Distinct().Select(id=>GetTarget(s,id)).Select(d=>d.Name+(d.Ip==d.Name?"":"_"+d.Ip));
  string name=Regex.Replace(string.Join("_vs_",names),@"[^\p{L}\p{N}.-]+","_");
  name=name[..Math.Min(135,name.Length)];
  await heavy.WaitAsync(c.RequestAborted);
- try{await Readings.Csv(db,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv");}
+ try{await Readings.Csv(db,s,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv",current==true);}
  finally{heavy.Release();}
 });
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
 app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});
 Reports.Map(app,db);
+// The host can stop gracefully after a background fault. Signal failure to
+// process supervisors even when Run returns without throwing.
+var monitoring=app.Services.GetServices<IHostedService>().OfType<Monitoring>().Single();
 Console.WriteLine($"PingDesk {scheme}://localhost:{port}/");
 app.Run();
+if(monitoring.ExecuteTask?.IsFaulted==true)Environment.ExitCode=1;

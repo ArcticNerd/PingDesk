@@ -1,4 +1,6 @@
+await ServiceChecks.Run();
 var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","data-"+Guid.NewGuid()));
+BackupChecks.Run(Path.Combine(db.Folder,"backup-checks"));
 long t=Db.Time;
 var d=new Target(1,"127.0.0.1","QA",[]);
 var user=new Session("admin","Admin",DateTime.UtcNow.AddDays(1));
@@ -41,6 +43,8 @@ if(correlated.Single().Upstream!="Router")throw new Exception("Incident correlat
 db.Append([new(23,t+1,4,"",10)]);
 if(Readings.Read(c,tree,leaf,t,t+1,2,true,default).Success!=1)throw new Exception("Child stopped probing");
 Console.WriteLine("PASS: thresholds, cycle rejection, multi-level dependency status and outage correlation");
+
+await ProbeTests.Run(new Db(Path.Combine(db.Folder,"probes")),user);
 
 // Exercise the production scheduler with no network access. Leave twenty
 // checks pending throughout, while the other eighty complete after 100 ms.

@@ -1,7 +1,8 @@
 #requires -Version 7.4
 param(
     [ValidateSet('all','linux-x64','win-x64')][string]$Target = 'all',
-    [string]$DotNetRoot
+    [string]$DotNetRoot,
+    [ValidatePattern('^[0-9a-fA-F]{7,64}$')][string]$SourceRevision
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -33,12 +34,23 @@ function Write-LinuxArchive($root, $output) {
     } finally { $tar.Dispose(); $gzip.Dispose(); $stream.Dispose() }
 }
 
+# Include local changes in the identity without embedding paths or author details.
+if (!$SourceRevision -and (Test-Path "$PSScriptRoot/.git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $SourceRevision = git -C $PSScriptRoot rev-parse HEAD
+}
+if (!$SourceRevision) { $SourceRevision = 'local' }
+$inputs = @('Build.ps1') + @(Get-ChildItem -File -Include *.cs,*.csproj,*.html,*.json -Path "$PSScriptRoot/src/*" | ForEach-Object { "src/$($_.Name)" })
+$inputs += Get-ChildItem $pack -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($PSScriptRoot,$_.FullName).Replace('\','/') }
+$manifest = ($inputs | Sort-Object | ForEach-Object { "$_ $((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $_) -Algorithm SHA256).Hash)" }) -join "`n"
+$fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($manifest))).ToLowerInvariant()
+$identity = "$version+$SourceRevision.$fingerprint"
+Write-Host "PingDesk $identity"
 & $dotnet restore $project --locked-mode
 $targets = if ($Target -eq 'all') { 'win-x64','linux-x64' } else { $Target }
 foreach ($rid in $targets) {
     $root = "$PSScriptRoot/work/build/$([guid]::NewGuid())/PingDesk"
     $app = "$root/App"
-    & $dotnet publish $project -r $rid --self-contained true --no-restore -c Release -o $app -p:UseSharedCompilation=false
+    & $dotnet publish $project -r $rid --self-contained true --no-restore -c Release -o $app -p:UseSharedCompilation=false "-p:InformationalVersion=$identity"
     Copy-Item "$pack/App/*.txt" $app
     # Take the notices from the same runtime pack used for this publish.
     $assets = Get-Content -Raw "$PSScriptRoot/src/obj/project.assets.json" | ConvertFrom-Json -AsHashtable

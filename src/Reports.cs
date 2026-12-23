@@ -5,7 +5,9 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 
-record ReportOptions(int[] Ids,long From,long To,string Format,string Csv,string[] Sections,string Filter="",double Threshold=0,int Group=0,bool Information=false);
+record ReportOptions(int[] Ids,long From,long To,string Format,string Csv,string[] Sections,string Filter="",double Threshold=0,int Group=0,bool Information=false,bool Current=false){
+ public string Basis=>Current?"Current":"Historical";
+}
 record DeviceReport(Target Device,Summary Stats,Limits Policy);
 
 static class Reports {
@@ -81,7 +83,7 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
  public string FilePath=>path;
  public string Name="";
  public string Extension="";
- CancellationToken Token=>Stop.Token;
+ CancellationToken Token {get;set;}
  public void Delete(){try{File.Delete(path);}catch(IOException){}}
  static string Safe(string value){
   var s=Regex.Replace(value,@"[^\p{L}\p{N}.-]+","_").Trim('.');
@@ -91,14 +93,19 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
  string Label(Target d)=>Safe(d.Name)+"_"+d.Id;
  public void Make(){
   State="running";
+  Readings.ExportSnapshot(db,Stop.Token,WriteSnapshot);
+  Progress=100;Message="Ready";
+ }
+ void WriteSnapshot(SqliteConnection c,CancellationToken token){
+  Token=token;
+  long at=Db.Time,tick=Environment.TickCount64;
   CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
   bool pdf=req.Format is "pdf" or "both",png=req.Format=="png";
   bool multi=req.Format=="both"||req.Format=="csv"&&(req.Csv=="individual"||req.Information)||png&&devices.Length>8;
   Extension=multi?"zip":req.Format;
   var title=devices.Length==1?devices[0].Name:cfg.Groups.FirstOrDefault(g=>g.Id==req.Group)?.Name??devices.Length+"-Devices";
-  var stem=$"PingDesk_{Safe(title)}_{Date(req.From,"yyyyMMdd-HHmmss")}_to_{Date(req.To,"yyyyMMdd-HHmmss")}_UTC";
+  var stem=$"PingDesk_{Safe(title)}_{Date(req.From,"yyyyMMdd-HHmmss")}_to_{Date(req.To,"yyyyMMdd-HHmmss")}_UTC_{req.Basis}";
   Name=stem+"."+Extension;
-  using var c=db.Open();
   using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
   using var zip=multi?new ZipArchive(file,ZipArchiveMode.Create,true):null;
   void Write(string name,Action<Stream> action){
@@ -112,14 +119,14 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
     Message="Reading "+d.Name;Progress=5+45*reports.Count/devices.Length;
     var step=d.Interval==0?cfg.Policy(d).Interval:d.Interval;
     var bins=(int)Math.Clamp((req.To-req.From+step)/step,1,700);
-    var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token);
+    var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token,req.Current);
     reports.Add(new(d,stats,cfg.Policy(d)));
    }
   }
   Progress=52;Message="Preparing report";
   List<Incident> incidents=[];
   if(pdf&&req.Sections.Contains("outages")||req.Csv=="outages"){
-   incidents=Readings.Correlate(c,cfg,Readings.Events(c,req.From,req.To,req.Ids),Token);
+   incidents=Readings.Correlate(c,cfg,Readings.Events(c,req.From,req.To,req.Ids,tick:tick),Token,at);
   }
   if(pdf) Write(stem+".pdf",s=>new ReportGraphics(cfg,req,reports,Token).Pdf(s,c,incidents));
   if(png){
@@ -146,43 +153,41 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
     foreach(var d in devices)Csv(Label(d)+".csv",w=>Raw(w,c,[d]));
    }else Csv(stem+".csv",w=>{
     if(req.Csv=="summary"){
-     w.WriteLine("Device,Address,Sent,Lost,Loss_percent,Reply_percent,Min_ms,Average_ms,Max_ms,Median_ms,P95_ms,Jitter_ms,Estimated_no_reply_seconds");
+     w.WriteLine("Device,Address,Sent,Lost,Loss_percent,Reply_percent,Min_ms,Average_ms,Max_ms,Median_ms,P95_ms,Jitter_ms,Estimated_no_reply_seconds,Check_errors,Known_slots,Skipped,Timestamp_collisions,Coverage_percent,Unknown_history,Threshold_basis,Warning_count,Critical_count,Unverified_replies");
      foreach(var item in reports){
       var m=item.Stats;
-      w.WriteLine($"{Readings.Cell(item.Device.Name)},{Readings.Cell(item.Device.Ip)},{m.Sent},{m.Lost},{m.Loss},{100-m.Loss},{m.Min},{m.Avg},{m.Max},{m.Median},{m.P95},{m.Jitter},{m.DownSecs}");
+      w.WriteLine($"{Readings.Cell(item.Device.Name)},{Readings.Cell(item.Device.Ip)},{m.Sent},{m.Lost},{m.Loss},{100-m.Loss},{m.Min},{m.Avg},{m.Max},{m.Median},{m.P95},{m.Jitter},{m.DownSecs},{m.CheckErrors},{m.Scheduled},{m.Skip},{m.Collisions},{m.Coverage},{m.Unknown},{req.Basis},{m.High-m.CriticalCount},{m.CriticalCount},{m.Unverified}");
      }
     }else if(req.Csv=="outages"){
-     w.WriteLine("Device,Address,First missed UTC,Recovered UTC,Stopped UTC,Missed,Reason,Possible upstream");
+     w.WriteLine("Device,Address,First missed UTC,Recovered UTC,Stopped UTC,Missed,Reason,Possible upstream,Incident_ID,Duration_ms,Estimated,Threshold_basis");
      foreach(var e in incidents){
       var d=devices.First(x=>x.Id==e.Id);
-      w.WriteLine($"{Readings.Cell(d.Name)},{Readings.Cell(d.Ip)},{Date(e.A)},{(e.Z.HasValue?Date(e.Z.Value):"")},{(e.Ended.HasValue?Date(e.Ended.Value):"")},{e.Lost},{Readings.Cell(e.Why)},{Readings.Cell(e.Upstream)}");
+      w.WriteLine($"{Readings.Cell(d.Name)},{Readings.Cell(d.Ip)},{Date(e.A)}{(e.StartMs.HasValue?"."+e.StartMs.Value.ToString("000"):"")},{(e.Z.HasValue?Date(e.Z.Value)+(e.EndMs.HasValue?"."+e.EndMs.Value.ToString("000"):""):"")},{(e.Ended.HasValue?Date(e.Ended.Value):"")},{e.Lost},{Readings.Cell(e.Why)},{Readings.Cell(e.Upstream)},{e.Key},{e.DurationMs},{e.Uncertain},{req.Basis}");
      }
     }else if(req.Csv=="comparison")Compare(w,c);
     else Raw(w,c,devices);
    });
   }
-  Progress=100;Message="Ready";
  }
  int done;
  void Raw(StreamWriter w,SqliteConnection c,Target[] selected){
-  w.WriteLine("Device,Address,Timestamp (UTC),Latency_ms,Result");
+  w.WriteLine(Readings.CsvHeader);
   foreach(var d in selected){
    var prefix=Readings.Cell(d.Name)+","+Readings.Cell(d.Ip)+",";
-   var policy=cfg.Policy(d);
    using var q=Readings.Query(c,d.Id,req.From,req.To,req.Filter,req.Threshold);
    using var r=q.ExecuteReader();
+   var history=new PolicyHistory(c,cfg,d,req.Current);
    while(r.Read()){
     Token.ThrowIfCancellationRequested();
     var t=r.GetInt64(0);
     Progress=55+(int)(44*(done+(t-req.From)/(double)(req.To-req.From+1))/devices.Length);
-    var result=r.IsDBNull(1)?Readings.Cell(r.GetString(2)):r.GetDouble(1)>policy.Critical?"Critical latency":r.GetDouble(1)>policy.Warn?"High latency":"Success";
-    w.WriteLine($"{prefix}{Date(t)},{(r.IsDBNull(1)?"":r.GetDouble(1).ToString("R"))},{result}");
+    w.WriteLine(Readings.CsvRow(prefix,r,history.At(r.GetInt64(4))));
    }
    done++;
   }
  }
  void Compare(StreamWriter w,SqliteConnection c){
-  w.WriteLine("Timestamp (UTC),"+string.Join(",",devices.Select(d=>Readings.Cell(d.Name+" ("+d.Ip+") ms"))));
+  w.WriteLine("Timestamp (UTC) ["+req.Basis+" thresholds],"+string.Join(",",devices.Select(d=>Readings.Cell(d.Name+" ("+d.Ip+") ms"))));
   // Merge indexed, ordered cursors without materializing a full timestamp grid.
   var queries=devices.Select(d=>Readings.Query(c,d.Id,req.From,req.To)).ToArray();
   var readers=new List<SqliteDataReader>();
@@ -191,12 +196,15 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
    void Advance(int i){if(readers[i].Read())next.Enqueue(i,readers[i].GetInt64(0));}
    for(int i=0;i<queries.Length;i++){readers.Add(queries[i].ExecuteReader());Advance(i);}
    var values=new string[devices.Length];
+   List<int> consumed=[];
    while(next.TryPeek(out _,out var t)){
+    consumed.Clear();
     Token.ThrowIfCancellationRequested();Array.Clear(values);
     while(next.TryPeek(out var i,out var time)&&time==t){
      next.Dequeue();var r=readers[i];
-     values[i]=r.IsDBNull(1)?Readings.Cell(r.GetString(2)):r.GetDouble(1).ToString("R");Advance(i);
+     values[i]=r.IsDBNull(1)?Readings.Cell(r.GetString(2)):r.GetDouble(1).ToString("R");consumed.Add(i);
     }
+    foreach(int index in consumed)Advance(index);
     w.WriteLine(Date(t)+","+string.Join(",",values));
     Progress=55+(int)(44*(t-req.From)/(req.To-req.From+1));
    }

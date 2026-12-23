@@ -1,0 +1,61 @@
+# Monitoring decisions
+
+These decisions apply to PingDesk v1.3.0. See the
+[architecture](architecture.md) and [follow-up checks](roadmap.md).
+
+## 001 · Keep measurement outcomes separate
+
+**Existing contract, covered by regression tests.** Received replies and network
+failures form the packet-loss denominator. Local and DNS failures count as check
+errors. Missed deadlines count as skipped slots. Both reduce known coverage.
+Only network failures increase the incident loss count. A successful response
+closes an incident. A control-plane interruption can end one without evidence
+of recovery. Raw CSV has one row per recorded check, including check errors.
+
+## 002 · Order live observations by probe reservation across resume
+
+**Accepted.** A pre-pause timeout may finish after a later success. Multiple
+operations can also share a UTC second. At resume, capture the sequence already
+reserved under the same lock as policy publication. Preserve older samples in
+history, rolling aggregate metrics and exports. Exclude them from live status
+classification, last value, per-device completion and save progress, and
+incident transitions. Ordinary threshold changes preserve in-flight checks.
+
+The cutoff lives in memory, bounded by configured devices. It adds no schema
+or wire-format change. Restart clears status and interrupts open incidents.
+Recent historical samples can contribute to classification after restart.
+
+## 003 · Drain completed results through one bounded queue
+
+**Accepted.** A second queue for interrupted writes could be starved by an
+empty open primary queue, or deliver an old failure after a newer reply.
+Each worker now waits for space in a single FIFO once it has a result. A
+retiring worker can remain pending until storage recovers. This applies
+backpressure and keeps writes ordered per device.
+
+During normal shutdown, the scheduler joins producers, closes the channel and
+lets the writer drain. During a storage outage the writer retries. Stopping
+wakes a pending retry. A failed final append logs the unsaved record count,
+faults the writer and releases blocked producers. A compressed gap counts as
+one record. A forced stop or persistent storage failure can still lose data.
+
+## 004 · Supervise all required monitoring loops
+
+**Accepted.** A single failed task could leave the dashboard serving stale
+results indefinitely. An unexpected exit of the scheduler, writer, watchdog or
+maintenance loop triggers sibling cancellation and propagates failure to the
+host. Scheduler faults signal cancellation before joining blocked producers.
+Recoverable storage and backup errors retain their existing retry behavior.
+The installer readiness gate still delays maintenance and probes until approval.
+A faulted monitoring task produces a nonzero process exit even when the host
+returns normally. Service-manager restart behavior needs platform tests.
+
+## 005 · Verify settings in the backup copy
+
+**Accepted.** SQLite integrity can pass for a malformed configuration. Inspect
+the staged database before publication, including unmarked copies passed to
+the inspection command. For schema 122 check the account columns, read the
+configuration and validate its policies. Fresh databases may have empty tables.
+Older layouts may lack settings tables. Check existing legacy JSON without
+applying current policy rules. This check cannot certify every stored value or
+replace a restore drill. Keep the original data when a backup is rejected.

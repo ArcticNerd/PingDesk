@@ -12,6 +12,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
  string Range=>Date(req.From)+"  –  "+Date(req.To)+" UTC";
  bool Has(string key)=>req.Sections.Contains(key);
  static string F(double? n)=>n?.ToString("0.###")??"—";
+ static string Coverage(Summary m)=>m.Coverage is >99.999 and <100?">99.999":F(m.Coverage);
  static string Loss(Summary m)=>m.Loss is null?"—":F(m.Loss)+"%";
  static SKColor Color(string c)=>SKColor.Parse("#"+c);
  void Rect(float x,float y,float w,float h,string color){
@@ -37,6 +38,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   page++;
   canvas.Clear(SKColors.White);
   Rect(0,0,W,5,colors[0]);
+  Text(req.Basis+" thresholds"+(data.Any(d=>d.Stats.Unverified>0)?" · Unverified legacy replies excluded from threshold counts":""),120,31,9,Muted,390);
   Text("PingDesk",32,31,14,colors[0],150,true);Text(Range,515,31,10,Muted,300);
   Text(title,32,68,22,Ink,775,true);
   Rect(32,557,778,1,"D6E2E9");
@@ -52,7 +54,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
  void Graph(IReadOnlyList<DeviceReport> items,float top,float h,bool loss=false){
   const float x0=82,w=711;
   float bottom=top+h;
-  double peak=loss?100:Math.Max(.001,items.Max(d=>d.Stats.Max??0)*1.06);
+  double peak=loss?100:Math.Max(.001,items.Max(d=>Math.Max(d.Stats.Max??0,d.Stats.Thresholds.Select(p=>p.Limits!.Critical).DefaultIfEmpty().Max()))*1.06);
   Text(loss?"Packet loss (%)":"Peak latency (ms)",32,top-17,11,Ink,210,true);
   if(!loss)Text("Red ticks mark missed replies",621,top-17,9,Red);
   for(int j=0;j<=4;j++){
@@ -63,13 +65,40 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    long t=req.From+(req.To-req.From)*j/5;
    Text(Date(t,req.To-req.From>=86400?"MM-dd HH:mm":"HH:mm:ss"),x0+w*j/5-24,bottom+15,8,Muted);
   }
-  if(items.All(d=>d.Stats.Sent==0))Text("No readings in this period",300,top+h/2,13,Muted);
+  if(!loss){
+   Text("Dashed warning / dotted critical",213,top-17,8,Muted,142);
+   for(int i=0;i<items.Count;i++){
+    var rules=items[i].Stats.Thresholds;
+    for(int level=0;level<2;level++){
+     using var dots=SKPathEffect.CreateDash(level==0?[6f,3f]:[2f,3f],0);
+     using var pen=new SKPaint{Color=Color(items.Count==1?(level==0?"A87908":"DA5B24"):colors[i%colors.Length]),StrokeWidth=1,PathEffect=dots,IsAntialias=true};
+     float? previous=null;
+     float X(long at)=>x0+w*(float)Math.Clamp((at/1000d-req.From)/(req.To-req.From+1),0,1);
+     for(int j=0;j<rules.Count;j++){
+      var limits=rules[j].Limits!;
+      float y=bottom-(float)((level==0?limits.Warn:limits.Critical)/peak*h);
+      float start=X(rules[j].At),end=j+1<rules.Count?X(rules[j+1].At):x0+w;
+      if(previous.HasValue)canvas.DrawLine(start,previous.Value,start,y,pen);
+      canvas.DrawLine(start,y,end,y,pen);previous=y;
+     }
+    }
+   }
+  }
+  var changes=items[0].Stats.Adjustments;
+  if(changes.Count>0){
+   Text("Amber lines mark clock adjustments",362,top-17,9,"A65D00");
+   foreach(var change in changes){
+    float x=x0+w*(float)((change[0]/1000d-req.From)/(req.To-req.From+1));
+    Rect(x,top,1,h,"D78A26");
+   }
+  }
+  if(items.All(d=>d.Stats.Sent==0))Text(items.Any(d=>d.Stats.CheckErrors>0)?"Check errors without usable ping results":"No readings in this period",300,top+h/2,13,Muted);
   for(int i=0;i<items.Count;i++){
    var item=items[i];var bins=item.Stats.Bins;var col=colors[i%colors.Length];
    using var stroke=new SKPaint{Color=Color(col),StrokeWidth=1.45f,IsAntialias=true};
    int last=-1;SKPoint prev=default;
    for(int j=0;j<bins.Length;j++){
-    var b=bins[j];if(b.N+b.L==0)continue;
+    var b=bins[j];if(b.Unknown)last=-1;if(b.N+b.L==0)continue;
     float x=x0+w*(j+.5f)/bins.Length;
     if(!loss&&b.L>0){Rect(x-1,top,2,8,Red);last=-1;}
     if(!loss&&b.Peak==null)continue;
@@ -99,15 +128,15 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
  public void Pdf(Stream output,SqliteConnection db,List<Incident> events){
   using var pdf=SKDocument.CreatePdf(output);document=pdf;
   if(Has("summary")){
-   int[] widths=[146,118,60,65,64,68,68,70,62,57];
+   int[] widths=[109,92,54,50,52,53,51,51,54,55,48,50,59];
    foreach(var chunk in data.Chunk(17)){
     Page("Network performance");
-    Text("Times in milliseconds   ·   Reply rate excludes pauses   ·   No reply = estimated seconds without a response",32,92,10,Muted);
-    Row(122,widths,["Device","Address","Sent","Lost","Reply %","Mean","P95","Peak","Jitter","No reply"],true);
+    Text("Times in ms  ·  No reply in seconds  ·  Coverage = valid checks / scheduled slots  ·  Dashes indicate unknown or unavailable data",32,92,10,Muted);
+    Row(122,widths,["Device","Address","Sent","Lost","Reply %","Mean","P95","Peak","Jitter","No reply","Errors","Skips","Cov. %"],true);
     int y=146;
     foreach(var item in chunk){
      var m=item.Stats;
-     Row(y,widths,[item.Device.Name,item.Device.Ip,m.Sent.ToString(),m.Lost.ToString(),F(100-m.Loss),F(m.Avg),F(m.P95),F(m.Max),F(m.Jitter),m.DownSecs.ToString()]);y+=24;
+     Row(y,widths,[item.Device.Name,item.Device.Ip,m.Sent.ToString(),m.Lost.ToString(),F(100-m.Loss),F(m.Avg),F(m.P95),F(m.Max),F(m.Jitter),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)]);y+=24;
     }
    }
   }
@@ -117,37 +146,38 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    Page(d.Name);
    var names=string.Join(", ",d.Groups.Select(g=>cfg.Groups.First(x=>x.Id==g).Name));
    Text($"{d.Ip}    /    {(names==""?"Ungrouped":names)}    /    Parent: {cfg.Devices.FirstOrDefault(x=>x.Id==d.Parent)?.Name??"None"}",32,89,10,Muted);
-   Text($"Every {(d.Interval==0?p.Interval:d.Interval)} s    ·    Warning / critical: {p.Warn} / {p.Critical} ms, {p.Loss} / {p.LossCritical}% loss    ·    Offline: {p.Misses} misses    ·    Timeout: {p.Timeout} ms",32,108,9,Muted);
-   int[] widths=[75,78,78,78,78,78,78,78,78,79];
-   Row(136,widths,["Sent","Loss","Min ms","Mean","Median","P95","Max","Jitter","Lost","Down (s)"],true);
-   Row(160,widths,[m.Sent.ToString(),Loss(m),F(m.Min),F(m.Avg),F(m.Median),F(m.P95),F(m.Max),F(m.Jitter),m.Lost.ToString(),m.DownSecs.ToString()]);
+   Text($"Latency warnings: {m.High-m.CriticalCount}    ·    Critical: {m.CriticalCount}    ·    Unverified: {m.Unverified}    ·    Thresholds: "+(m.Thresholds.Count==1?$"{m.Thresholds[0].Limits!.Warn} / {m.Thresholds[0].Limits!.Critical} ms":m.Thresholds.Count+" revisions"),32,108,9,Muted);
+   int[] widths=[60,60,60,60,60,60,60,60,60,64,54,54,66];
+   Row(136,widths,["Sent","Loss","Min ms","Mean","Median","P95","Max","Jitter","Lost","Down (s)","Errors","Skips","Cov. %"],true);
+   Row(160,widths,[m.Sent.ToString(),Loss(m),F(m.Min),F(m.Avg),F(m.Median),F(m.P95),F(m.Max),F(m.Jitter),m.Lost.ToString(),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)]);
    if(Has("graphs"))Graph([item],205,Has("loss")?142:315);
    if(Has("loss"))Graph([item],Has("graphs")?410:205,Has("graphs")?110:315,true);
   }
   if(Has("outages")){
-   int[] widths=[141,130,130,65,61,115,136];
+   int[] widths=[102,57,136,136,61,48,110,128];
    for(int i=0;i<Math.Max(1,events.Count);i+=17){
     Page("Outage history");
-    Text("Latest 10,000 incidents overlapping the range. Upstream links use current dependencies and overlapping failures.",32,91,9,Muted);
-    Row(120,widths,["Device","First missed","Recovered","Seconds","Missed","Reason","Possible upstream"],true);
+    Text("Latest 10,000 incidents. ~ marks estimated durations. Upstream links use current dependencies and overlapping failures.",32,91,9,Muted);
+    Row(120,widths,["Device","ID","First missed","Recovered","Seconds","Missed","Reason","Possible upstream"],true);
     if(events.Count==0)Text("No outages recorded.",38,150);
     int y=144;
     foreach(var e in events.Skip(i).Take(17)){
-     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,Date(e.A),e.Z.HasValue?Date(e.Z.Value):e.Ended.HasValue?"Stopped":"Ongoing",((e.Z??e.Ended??Db.Time)-e.A).ToString(),e.Lost.ToString(),e.Why,e.Upstream??"—"]);y+=24;
+     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),Date(e.A)+(e.StartMs is int start?"."+start.ToString("000"):""),e.Z.HasValue?Date(e.Z.Value)+(e.EndMs is int end?"."+end.ToString("000"):""):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString(),e.Why,e.Upstream??"—"]);y+=24;
     }
    }
   }
   if(Has("raw"))foreach(var item in data){
-   int[] widths=[225,165,380];int i=0;
-   using var q=Readings.Query(db,item.Device.Id,req.From,req.To,req.Filter,req.Threshold,"order by t desc limit 100");
+   int[] widths=[225,120,130,295];int i=0;
+   using var q=Readings.Query(db,item.Device.Id,req.From,req.To,req.Filter,req.Threshold,"order by t desc,seq desc limit 100");
    using var r=q.ExecuteReader();
+   var history=new PolicyHistory(db,cfg,item.Device,req.Current);
    while(r.Read()){
     if(i%17==0){
      Page("Ping history · "+item.Device.Name);
      Text("Latest 100 matching readings per device. Use CSV for all matching readings.",32,93,10,Muted);
-     Row(120,widths,["Timestamp (UTC)","Latency (ms)","Result"],true);
+     Row(120,widths,["Timestamp (UTC)","Reading ID","Latency (ms)","Result"],true);
     }
-    Row(144+i%17*24,widths,[Date(r.GetInt64(0)),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),r.IsDBNull(1)?r.GetString(2):r.GetDouble(1)>item.Policy.Critical?"Critical latency":r.GetDouble(1)>item.Policy.Warn?"High latency":"Success"]);i++;
+    Row(144+i%17*24,widths,[Date(r.GetInt64(0))+Readings.Fraction(r,5),r.GetInt64(4).ToString(),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),history.At(r.GetInt64(4)).Result(r)]);i++;
    }
    if(i==0){Page("Ping history · "+item.Device.Name);Text("No matching readings.",37,148);}
   }

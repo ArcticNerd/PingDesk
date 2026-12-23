@@ -1,0 +1,111 @@
+# PingDesk architecture
+
+## Runtime boundaries
+
+The ASP.NET Core host serves an embedded dashboard and the monitoring, history,
+configuration, and export APIs. Accounts and sessions govern access. Monitoring runs independently of browser sessions.
+[Host](../src/Program.cs), [Dashboard](../src/index.html), [Accounts](../src/Accounts.cs).
+
+SQLite in WAL mode stores configuration, accounts, readings, incidents, gaps,
+policy revisions, and activity. Report jobs generate files on the server.
+[Storage](../src/Database.cs), [Export jobs](../src/Reports.cs), [Report graphics](../src/ReportGraphics.cs).
+
+## Scheduling and persistence
+
+The scheduler reconciles active devices and effective intervals with one async
+worker per device. A worker uses monotonic deadlines, staggers startup, and runs
+at most one probe at a time. It records skipped slots after a delay or overrun.
+DNS and ICMP run in the device worker. A shared writer batches observations and
+gap records into SQLite transactions. Committed readings feed history, live
+status, and incidents. Dependencies affect status and incident correlation.
+Every device keeps its own schedule. [Monitoring](../src/Monitoring.cs),
+[Storage](../src/Database.cs).
+
+The hosted service supervises the scheduler, writer, watchdog and maintenance
+loops together. A single bounded FIFO holds completed observations. Retiring a
+worker cancels pending probes. Shutdown drains completed observations, and a
+terminal writer failure releases producers waiting for capacity. A per-device
+sequence cutoff protects live status, last reading and incidents after resume.
+The dashboard's rolling metrics and history still include pre-pause readings.
+The cutoff lasts until removal or process restart. See [decisions](decisions.md).
+
+## Policy sequence and time
+
+Effective limits are resolved field by field from the device, assigned groups in
+priority order with parent-group inheritance, and server defaults. Probe start
+captures a configuration snapshot, a sequence, and a UTC timestamp. A policy
+revision records its first eligible probe sequence and its UTC effective time.
+Historical classification looks up the latest revision effective at the probe's
+sequence, even when a reading finishes after a configuration edit. UTC time
+places readings and policy changes on the timeline. Legacy readings without a
+matching revision have unverified thresholds. Current-policy views explicitly
+apply the selected configuration's limits. [Policy storage](../src/Database.cs),
+[Probe and history readers](../src/Monitoring.cs).
+
+## Loss, gaps, and coverage
+
+Loss uses replies and recorded network failures as its denominator. DNS and local
+ping errors are counted separately. Skipped deadlines are compressed runs of
+scheduled slots. Paused periods, service gaps, and clock adjustments are tracked
+separately from readings. Legacy or unexplained gaps can make coverage unknown.
+Known coverage equals 100 × (replies + network failures) / (replies + network
+failures + check errors + skipped slots + collisions). Each network failure contributes its interval to estimated
+no-reply time. Incidents track failed checks and recovery, using monotonic elapsed
+time for newly recorded durations. [Statistics](../src/Monitoring.cs),
+[Gap and incident storage](../src/Database.cs).
+
+## History and CSV
+
+A history view captures its time bounds, configuration revision, and committed
+sequence high-water mark. Late commits below the mark are excluded from existing
+views. Each page reads from a short SQLite snapshot and orders by timestamp and
+sequence. Views expire after at most 30 minutes or earlier when invalidated.
+[History API](../src/Program.cs), [View lifecycle](../src/Database.cs).
+
+Direct CSV uses the requested range, filters, and threshold basis with its own
+read snapshot. It exports UTC timestamps, reading IDs, result labels, and policy
+provenance. The server writes a temporary file before sending the response so
+download speed cannot hold the database snapshot open. An export job captures
+configuration at submission and uses one database snapshot when generation
+starts. File generation has a two-minute budget and a 256 MiB free-space floor.
+[CSV and snapshots](../src/Monitoring.cs), [Export jobs](../src/Reports.cs).
+
+## Schema and recovery
+
+PingDesk v1.3.0 validates supported layouts for schemas 0, 121, and 122. An existing database is backed up before migration. Migration to 122 runs
+in a SQLite transaction and checks integrity before commit. Legacy schema 0
+rebuilds and checks readings and incidents when present. Schema 122 adds policy
+history. Backups are written to a temporary file beside the destination. Checks
+cover SQLite integrity, telemetry layout, settings and account columns before
+publication with schema and build metadata. Legacy inspection permits missing
+settings tables. Installer preflight requires them. [Database](../src/Database.cs),
+[backup fixtures](../qa/BackupChecks.cs).
+
+Windows and Linux installers stage and preflight the candidate. The readiness
+gate holds probes and edits until acceptance. An interrupted update can resume
+recovery from its journal. Before acceptance, failed startup can trigger recovery
+of the previous installation and verified database. After acceptance, recovery
+preserves candidate data. Manual rollback pairs the matching executable with a
+copy of the verified pre-upgrade database in a clean data location. Preserve the
+current data directory and its SQLite sidecars separately. [Deployment](../src/Deployment.cs),
+[Windows installer](../src/Installer.cs), [Windows guide](../packaging/START%20HERE.txt),
+[Linux installer](../packaging/linux/install.sh), [Linux guide](../packaging/linux/README.md).
+
+## Release and verification
+
+The build script performs locked restore and produces self-contained Windows x64
+ZIP and Linux x64 tar.gz archives with SHA-256 sidecars. Build identity includes
+the project version, source revision, and inputs fingerprint. The workflow runs
+storage QA, the packaged loopback smoke test, and the platform service start
+check. On a pushed matching version tag, it verifies both archive checksums and
+creates a draft for maintainer review. The maintainer reviews the draft and
+publishes the release separately. [Build](../Build.ps1),
+[Project version](../src/PingDesk.csproj), [Release workflow](../.github/workflows/release.yml).
+
+Storage QA covers retention, statistics, incidents, dependency handling,
+[probe outcomes and resume](../qa/ProbeTests.cs), [task failure and writer
+shutdown](../qa/ServiceChecks.cs), and simulated scheduler isolation. Package
+smoke tests exercise loopback HTTP and HTTPS, roles, readings, exports, restart,
+and backup. Hosted service checks exercise fresh installation and startup. The
+[roadmap](roadmap.md) tracks interrupted upgrades and sustained load. [Storage QA](../qa/Program.cs),
+[Package smoke test](../qa/smoke.py), [Development guide](../README.md#development).
