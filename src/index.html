@@ -524,12 +524,17 @@ function grid(reset=false){
 function render(reset=false){refresh();top();sidebar();tools();grid(reset);drawDetail();storePrefs()}
 
 const presets=[[60,'1 min'],[300,'5 min'],[900,'15 min'],[3600,'1 h'],[21600,'6 h'],[day,'24 h'],[day*7,'7 d'],[day*30,'30 d']];
+let shownPeriod=null;
 function bounds(){
  if(tab==='Ping history'&&historyView&&(fixedEnd||frozen||rowPage))return historyView.range;
  const end=Math.min(now(),fixedEnd||frozen||now());
  return [Math.max(now()-state.keep*day,end-windowSec+1),end]
 }
 function rangeLabel(a,z){return (ymd(a)===ymd(z)?ymd(z)+' · '+clock(a):dateTime(a))+' – '+(ymd(a)===ymd(z)?clock(z):dateTime(z))}
+function showPeriod(from,to,current){
+ shownPeriod={from,to,current};
+ const label=el('drawer').querySelector('.range [data-do=custom]');if(label)label.textContent=rangeLabel(from,to)
+}
 function setRange(len,end=0){historyView=null;windowSec=Math.max(1,Math.min(state.keep*day,len));fixedEnd=end;frozen=0;rowPage=0;drawDetail()}
 function setTab(next){historyView=null;tab=next;rowPage=0;rowFilter='All pings';frozen=next==='Ping history'?now():0;drawDetail()}
 function showDevice(id,next='Graph',range=null){
@@ -580,7 +585,7 @@ async function requestDetail(){
  }
 }
 function drawDetail(){cancelDetail();
- const pane=el('drawer'),d=dev(selected);chart=null;
+ const pane=el('drawer'),d=dev(selected);chart=null;shownPeriod=null;
  el('shell').hidden=!!(d&&full);pane.hidden=!d;
  if(!d)return;
  pane.className='drawer'+(full?' full':'');pane.style.height=height&&!full?height+'px':'';
@@ -603,9 +608,11 @@ function drawDetail(){cancelDetail();
 }
 async function updateGraph(signal){lastGraph=performance.now();
  const d=dev(selected);if(!d||!el('plot'))return;
- const [a,z]=bounds(),slots=Math.max(1,Math.min(600,Math.ceil((z-a+1)/interval(d)))),second=dev(compare); const [m,extra]=await Promise.all([series(d,a,z,slots,false,signal),second?series(second,a,z,slots,false,signal):null]);if(signal.aborted||!el("plot"))return;
- chart={a,z,m,slots,second:extra};
- const label=el('drawer').querySelector('.range [data-do=custom]');if(label)label.textContent=rangeLabel(a,z);
+ const [a,z]=bounds(),slots=Math.max(1,Math.min(600,Math.ceil((z-a+1)/interval(d)))),second=dev(compare),current=useCurrent; const [m,extra]=await Promise.all([series(d,a,z,slots,false,signal),second?series(second,a,z,slots,false,signal):null]);if(signal.aborted||!el("plot"))return;
+ const from=m.from??a,to=m.to??z;
+ chart={a:from,z:to,m,slots,second:extra};
+ showPeriod(from,to,current);
+ if(extra&&((extra.from??a)!==from||(extra.to??z)!==to))shownPeriod=null;
  el('metrics').innerHTML=metric('Last in period',ms(m.value))+metrics(m)+metric('Outages',m.outages.length)+metric('No reply',dur(m.downSecs));
  el('legend').innerHTML=`<span><i style="color:var(--teal)"></i>${second?esc(d.name):'Latency'}</span>${second?`<span><i style="color:#af9bff"></i>${esc(second.name)}</span>${ib('nocompare','close','Stop comparing')}`:''}<span><i style="color:var(--red)"></i>Lost</span>${m.skip?'<span>Grey · skipped</span>':''}${m.checkErrors?'<span style="color:#7fb8ff">Check errors</span>':''}<label class="flex"><input type="checkbox" id="pd-lines" ${showLimits?'checked':''}>Dashed warning · dotted critical</label>${m.unverified?'<span>Legacy thresholds unverified</span>':''}<span class="hideSm">${windowSec/interval(d)>600?'Mean & peak · ':''}Drag to zoom</span>`;el('lines').onchange=e=>{showLimits=e.target.checked;plotDraw()};plotDraw()
 }
@@ -701,22 +708,24 @@ function pageButtons(total){
  return `<div class="flex auto">${b('prevpage','Newer','left','border','Newer results',rowPage?'':'disabled')}<span>${rowPage+1}</span>${b('nextpage','Older','right','border','Older results',total>50?'':'disabled')}</div>`
 }
 async function pingTable(signal){
- const d=dev(selected),[a,z]=bounds();
+ const d=dev(selected),[a,z]=bounds(),current=useCurrent;
  let rows;
  try{
   let view=historyView;
   if(!view||!rowPage&&!fixedEnd&&!frozen){
    const limit=await api('history-limit?'+new URLSearchParams({id:d.id,from:a}),undefined,signal);
    if(signal.aborted)return;
-   view={through:limit.through,range:[a,z],cursors:[{}]}
+   view={through:limit.through,range:[Math.max(a,limit.from??a),Math.min(z,limit.to??z)],cursors:[{}]}
   }
   const cursor=view.cursors[rowPage];
   if(!cursor)return;
-  rows=await api('history?'+new URLSearchParams({id:d.id,from:a,to:z,page:rowPage,current:useCurrent,through:view.through,filter:rowFilter,threshold:minLatency,...cursor}),undefined,signal);
+  const [from,to]=view.range;
+  rows=await api('history?'+new URLSearchParams({id:d.id,from,to,page:rowPage,current,through:view.through,filter:rowFilter,threshold:minLatency,...cursor}),undefined,signal);
   if(signal.aborted)return;
   view.cursors.length=rowPage+1;
   if(rows.length>50)view.cursors.push({beforeTime:rows[49][0],beforeId:rows[49][3]});
-  historyView=view
+  historyView=view;
+  showPeriod(from,to,current)
  }catch(e){
   if(signal.aborted)return;
   el('content').innerHTML='<div class="empty">'+esc(e.message)+' '+b('refreshHistory','Refresh history','','border')+'</div>';
@@ -747,7 +756,8 @@ function tracking(m){
  return '<h3 style="margin-top:16px">Live scheduler</h3>'+[['Last scheduled',time(p.due)],['Last attempted',time(p.started)],['Last completed',time(p.completed)],['Last saved probe start',time(p.saved)],['Start delay',ms(p.delayMs)],['Skipped since activation',count(p.skipped)]].map(v=>metric(...v)).join('')
 }
 async function showStats(signal){
- const [a,z]=bounds(),m=await series(dev(selected),a,z,1,true,signal);if(signal.aborted)return;
+ const [a,z]=bounds(),current=useCurrent,m=await series(dev(selected),a,z,1,true,signal);if(signal.aborted)return;
+ showPeriod(m.from??a,m.to??z,current);
  el('content').innerHTML=`<div class="pane"><div class="reportgrid">${statRows(m).map((group,i)=>`<div><h3>${['Availability','Response times','Interruptions'][i]}</h3>${group.map(([n,v])=>metric(n,v)).join('')}</div>`).join('')}</div><h3>Thresholds</h3>${m.thresholds.map(p=>'<p><b>'+(p.at?dateTime(p.at/1000):'Current')+' · '+p.limits.warn+' / '+p.limits.critical+' ms</b><br>'+esc(p.source)+'</p>').join('')}${m.unverified?'<p>Legacy readings have no verified thresholds. Choose Current thresholds to reclassify them.</p>':''}<div id="pd-tracking">${tracking(snap(dev(selected)))}</div><p style="margin-top:16px">Latency uses successful replies. Coverage counts valid ping results, including timeouts, out of recorded slots. Check errors and skips reduce coverage. Pauses are excluded. Unknown means scheduling history is incomplete. Pauses, skips and check errors are excluded from packet loss. Each run of missed replies is listed in Outages.</p></div>`
 }
 
@@ -970,61 +980,92 @@ let activeExport=null;
 function reportDialog(opts={}){
  if(activeExport){watchReport(activeExport);return}
  if(!state.devices.length){toast('Add a device first.');return}
- const current=dev(selected),pair=current&&tab==='Graph'&&dev(compare);
- const [a,z]=current?bounds():[now()-day+1,now()];
+ const current=dev(opts.scope==='one'&&opts.ids?opts.ids[0]:selected),pair=current&&tab==='Graph'&&dev(compare);
+ const opened=now(),[outageFrom,outageTo]=tab==='Outages'&&current?bounds():[];
+ const shown=opts.range==='shown'&&opts.from!=null?opts:outageFrom!=null?{from:outageFrom,to:outageTo,current:useCurrent}:shownPeriod;
+ const custom=[opts.from??shown?.from??opened-day+1,opts.to??shown?.to??opened];
  const picked=opts.ids|| (pair?[selected,compare]:current?[selected]:filtered().map(x=>x.id));
  const scopes=[...(current?[['one','Current device · '+current.name]]:[]),['selected','Selected devices'],['group','Group'],['all','All devices']];
+ const initialGroup=opts.group??group;
+ const groups=[[0,'All devices'],[-1,'Favourites'],[-2,'Ungrouped'],...groupOpts(),...(initialGroup>0&&!grp(initialGroup)?[[initialGroup,'Unavailable group']]:[])];
  const sections=[['summary','Summary statistics'],['graphs','Individual latency graphs'],['comparison','Combined comparison graph'],['loss','Packet loss graphs'],['outages','Outage history'],['raw','Individual pings · latest 100 per device']];
  const tick=(key,label,on)=>'<label class="flex"><input type="checkbox" name="sections" value="'+key+'" '+(on?'checked':'')+'>'+label+'</label>';
- const scope=opts.scope||(pair?'selected':current?'one':group>0?'group':'selected');
+ const scope=opts.scope==='one'&&!current?'selected':opts.scope||(pair?'selected':current?'one':group>0?'group':'selected');
  const range=opts.range||(current?'shown':String(day));
+ const periods=[[3600,'Last hour'],[day,'Last 24 hours'],[7*day,'Last 7 days'],[30*day,'Last 30 days']].filter(([n])=>n<=state.keep*day||String(n)===range);
  const formats=[['pdf','PDF report'],['csv','CSV data'],['both','PDF + CSV (ZIP)'],['png','PNG graph']];
- const modes=[['combined','Combined pings'],['individual','One file per device (ZIP)'],['summary','Summary statistics'],['comparison','Side by side · UTC timestamp'],['outages','Outage history']];
+ const modes=[['combined','Combined pings · exact observations'],['individual','One file per device (ZIP)'],['summary','Summary statistics'],['comparison','Side by side · UTC second buckets'],['outages','Outage history']];
+ const filter=opts.viewFilter??(tab==='Ping history'&&current&&rowFilter!=='All pings'?rowFilter:'');
+ const threshold=opts.threshold??minLatency;
+ const unavailable=picked.filter(id=>!dev(id)).map(id=>({id,name:'Unavailable device #'+id,ip:''}));
  modal('Export monitoring data','<form class="form" id="pd-export"><div class="reportcols"><div>'+
-  select('scope','Devices',scopes,scope)+'<div id="pd-rgroup">'+select('group','Group',[[0,'All devices'],[-1,'Favourites'],[-2,'Ungrouped'],...groupOpts()],opts.group??group)+'</div>'+
+  select('scope','Devices',scopes,scope)+'<div id="pd-rgroup">'+select('group','Group',groups,initialGroup)+'</div>'+
   '<div id="pd-rchoose"><div class="flex">'+b('pickall','Select visible','','teal')+b('picknone','Clear','','auto')+'</div><input id="pd-rsearch" type="search" placeholder="Find a device" aria-label="Find a device"><div class="reportlist">'+
-  state.devices.map(d=>'<label class="flex"><input name="ids" type="checkbox" value="'+d.id+'" '+(picked.includes(d.id)?'checked':'')+'><span class="cut">'+esc(d.name)+' <small>'+esc(d.ip)+'</small></span></label>').join('')+'</div></div>'+
+  [...state.devices,...unavailable].map(d=>'<label class="flex"><input name="ids" type="checkbox" value="'+d.id+'" '+(picked.includes(d.id)?'checked':'')+'><span class="cut">'+esc(d.name)+' <small>'+esc(d.ip)+'</small></span></label>').join('')+'</div></div>'+
   '<strong id="pd-rcount" class="teal"></strong>'+
-  select('range','Time period',[...(current?[['shown','Selected graph period']]:[]),[3600,'Last hour'],[day,'Last 24 hours'],[7*day,'Last 7 days'],[30*day,'Last 30 days'],['custom','Custom'] ],range)+
-  '<div id="pd-rdates">'+field('start','From · local time',inputTime(opts.from??a),'datetime-local','step="1"')+field('end','To · local time',inputTime(opts.to??z),'datetime-local','step="1"')+'</div><small id="pd-rtime"></small></div><div>'+
-  select('basis','Latency classification',bases,opts.current===true||opts.current==null&&useCurrent?'current':'historical')+'<small>Historical uses the settings at probe start. Earlier readings may be unverified. Current recalculates latency only. Outages stay as recorded.</small>'+
+  select('range','Time period',[...(current||shown?[['shown','Period shown in dashboard']]:[]),...periods,['full','Full history at export start'],['custom','Custom']],range)+
+  '<div id="pd-rdates">'+field('start','From · local time',inputTime(custom[0]),'datetime-local','step="1"')+field('end','To · local time',inputTime(custom[1]),'datetime-local','step="1"')+'</div><small id="pd-rtime"></small></div><div>'+
+  select('basis','Latency classification',bases,(opts.current??shown?.current??useCurrent)?'current':'historical')+'<small>Historical uses the settings at probe start. Earlier readings may be unverified. Current uses settings at submission. Outages stay as recorded.</small>'+
   select('format','Format',formats,opts.format||'pdf')+'<div id="pd-rcsv">'+select('csv','CSV layout',modes,opts.csv||(current&&tab==='Outages'?'outages':current&&tab==='Statistics'?'summary':'combined'))+'</div>'+
-  '<div id="pd-rpdf"><p>Include in PDF</p><div class="reportlist">'+sections.map(([k,v])=>tick(k,v,opts.sections?opts.sections.includes(k):k!=='raw')).join('')+'</div></div>'+
+  '<div id="pd-rpdf"><p>Include in PDF</p><div class="reportlist">'+sections.map(([k,v])=>tick(k,v,opts.sections?opts.sections.includes(k):k!=='raw'||!!filter)).join('')+'</div></div>'+
   '<label class="flex"><input type="checkbox" name="information" '+(opts.information?'checked':'')+'>Include device information and notes</label><small id="pd-infohint">Includes management URLs and device notes. CSV adds a device file in a ZIP. Activity entries are excluded.</small>'+
   '<small id="pd-rhint"></small>'+
-  (current&&tab==='Ping history'&&rowFilter!=='All pings'?'<label class="flex"><input name="useFilter" type="checkbox" checked>Filter individual readings · '+esc(rowFilter)+(rowFilter==='Above threshold'?' '+minLatency+' ms':'')+'</label>':'')+
-  '<small>Report times are UTC. Graphs preserve peaks. Comparison graphs split after eight devices.</small></div></div>'+
+  (filter?'<label class="flex"><input name="useFilter" type="checkbox" '+(opts.filter===undefined||opts.filter?'checked':'')+'>Filter individual readings · '+esc(filter)+(filter==='Above threshold'?' '+threshold+' ms':'')+'</label>':'')+
+  '<small>Files use UTC. Export data can include readings committed after the dashboard view loaded and before export generation starts. Downloads expire after 15 minutes.</small></div></div>'+
   '<p class="err" role="alert" id="pd-rerror" hidden></p><div class="actions flex wrap">'+b('dismiss','Cancel')+'<button type="submit" name="preview" class="border">Preview PDF</button><button type="submit" class="primary">Export report</button></div></form>');
  el('dialog').classList.add('report');
  const form=el('export'),f=form.elements;
  const checks=Array.from(form.querySelectorAll('[name=ids]'));
- const ids=()=>f.scope.value==='one'?[selected]:f.scope.value==='selected'?checks.filter(x=>x.checked).map(x=>+x.value):list(f.scope.value==='all'?0:+f.group.value).map(d=>d.id);
+ const ids=()=>{
+  const v=f.scope.value,g=+f.group.value;
+  if(v==='one')return [current.id];
+  if(v==='selected')return checks.filter(x=>x.checked).map(x=>+x.value);
+  if(opts.ids&&v===scope&&(v==='all'||g===initialGroup))return opts.ids;
+  return list(v==='all'?0:g).map(d=>d.id)
+ };
+ const initialInput=[f.start.value,f.end.value];
+ function localTime(value,i){
+  if(value===initialInput[i])return custom[i];
+  const unix=+new Date(value)/1000;
+  return Number.isFinite(unix)&&inputTime(unix).slice(0,value.length)===value?unix:NaN
+ }
  function period(){
   const v=f.range.value;
-  return v==='shown'?[a,z]:v==='custom'?[+new Date(f.start.value)/1000,+new Date(f.end.value)/1000]:[Math.max(now()-state.keep*day,now()-Number(v)+1),now()]
+  if(v==='shown')return [shown?.from,shown?.to];
+  if(v==='custom')return [localTime(f.start.value,0),localTime(f.end.value,1)];
+  if(v==='full')return [0,0];
+  if(v===opts.range&&opts.from!=null&&opts.to!=null)return [opts.from,opts.to];
+  return [opened-Number(v)+1,opened]
+ }
+ const filterError='Use combined or individual CSV rows and include Individual pings in PDF, or clear the ping filter.';
+ function unsupportedFilter(fmt,csv,sections){
+  return fmt==='png'||(['csv','both'].includes(fmt)&&!['combined','individual'].includes(csv))||(['pdf','both'].includes(fmt)&&!sections.includes('raw'))
  }
  function sync(){
   const fmt=f.format.value;
   el('rgroup').hidden=f.scope.value!=='group';el('rchoose').hidden=f.scope.value!=='selected';
   el('rcsv').hidden=!['csv','both'].includes(fmt);el('rpdf').hidden=f.preview.hidden=!['pdf','both'].includes(fmt);
   el('rdates').hidden=f.range.value!=='custom';
-  const [lo,hi]=period();el('rtime').textContent=Number.isFinite(lo+hi)?dateTime(lo)+' – '+dateTime(hi):'Choose both dates';
+  const [lo,hi]=period();el('rtime').textContent=f.range.value==='full'?'The full retained period is resolved when export generation starts.':Number.isFinite(lo+hi)?dateTime(lo)+' – '+dateTime(hi)+' local':f.range.value==='shown'?'Displayed period unavailable. Choose another period or reopen after the view loads.':'Choose valid local dates';
   el('rcount').textContent=ids().length+' of '+state.devices.length+' selected';
   f.information.parentElement.hidden=fmt==='png';el('infohint').hidden=fmt==='png'||!f.information.checked;
-  el('rhint').textContent=fmt==='png'?'One high-resolution comparison graph, or a ZIP of graphs for more than eight devices.':f.csv.value==='comparison'&&!el('rcsv').hidden?'Empty cells mean there was no reading in that second.': 'Large exports run in the background. Downloads expire after 15 minutes.'
+  const comparison=f.csv.value==='comparison'&&!el('rcsv').hidden;
+  el('rhint').textContent=[comparison?'Each UTC second pairs the first reading per device, then the second, and so on. A blank means that occurrence is absent. Use Combined pings for UTC fractions and reading IDs.':'',fmt==='png'?'Graphs split into a ZIP for more than eight devices.':'',f.useFilter?.checked?(unsupportedFilter(fmt,f.csv.value,new FormData(form).getAll('sections'))?filterError:'The filter applies to ping rows. Reports compute summaries, outages and graphs over the full period.'):''].filter(Boolean).join(' ')
  }
  el('rsearch').oninput=e=>checks.forEach(x=>x.parentNode.hidden=!x.parentNode.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
  for(const action of ['pickall','picknone'])form.querySelector('[data-do='+action+']').onclick=()=>{checks.forEach(x=>{if(action==='picknone'||!x.parentNode.hidden)x.checked=action==='pickall'});sync()};
  form.onchange=sync;sync();
  form.onsubmit=async e=>{
   e.preventDefault();const [from,to]=period(),preview=e.submitter===f.preview;
-  const req={from,to,current:f.basis.value==='current',information:f.information.checked,ids:ids(),scope:f.scope.value,group:f.scope.value==='group'?+f.group.value:0,range:f.range.value,format:f.format.value,csv:f.csv.value,sections:new FormData(form).getAll('sections'),filter:f.useFilter?.checked?rowFilter:'',threshold:minLatency};
+  const req={from,to,fullHistory:f.range.value==='full',current:f.basis.value==='current',information:f.information.checked,ids:ids(),scope:f.scope.value,group:f.scope.value==='group'?+f.group.value:0,range:f.range.value,format:f.format.value,csv:f.csv.value,sections:new FormData(form).getAll('sections'),filter:f.useFilter?.checked?filter:'',threshold};
   try{
    if(!req.ids.length)throw Error('Select at least one device.');
-   if(!Number.isFinite(from+to)||from>to||to>now()||from<now()-state.keep*day-60)throw Error('Select a valid range within retained history.');
+   if(req.ids.some(id=>!dev(id)))throw Error('A selected device is unavailable. Update the selection.');
+   if(!Number.isFinite(from+to)||from>to)throw Error('Select a valid range within retained history.');
+   if(req.filter&&unsupportedFilter(preview?'pdf':req.format,req.csv,req.sections))throw Error(filterError);
    if(form.dataset.busy)return;form.dataset.busy='1';
    const res=await api('reports',{...req,format:preview?'pdf':req.format});
-   activeExport={id:res.id,req,preview};top();watchReport(activeExport)
+   activeExport={id:res.id,req:{...req,viewFilter:filter},preview};top();watchReport(activeExport)
   }catch(err){delete form.dataset.busy;el('rerror').textContent=err.message;el('rerror').hidden=false}
  }
 }

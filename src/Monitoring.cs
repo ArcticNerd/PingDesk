@@ -607,11 +607,12 @@ static class Readings {
    throw new Invalid("Export exceeded two minutes or free disk space ran low. Choose a smaller range.");
   }finally{budget.Cancel();monitor.GetAwaiter().GetResult();}
  }
- public static async Task Csv(Db db,Config cfg,HttpContext ctx,int[] ids,long a,long z,string filter,double min,string filename,bool current=false){
+ public static async Task Csv(Db db,Config cfg,HttpContext ctx,int[] ids,long a,long z,string filter,double min,string filename,bool current=false,Action? validateSelection=null){
   var resp=ctx.Response;
   var path=Path.Combine(db.Folder,"Exports",Guid.NewGuid().ToString("N")+".tmp");
   using var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536,FileOptions.DeleteOnClose);
   ExportSnapshot(db,ctx.RequestAborted,(c,ct)=>{
+   validateSelection?.Invoke();
    using var writer=new StreamWriter(file,new UTF8Encoding(true),65536,true){NewLine="\r\n"};
    writer.WriteLine(CsvHeader);
    foreach(var d in cfg.Devices.Where(x=>ids.Contains(x.Id))){

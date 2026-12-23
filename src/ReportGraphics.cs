@@ -43,6 +43,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   Text(title,32,68,22,Ink,775,true);
   Rect(32,557,778,1,"D6E2E9");
   Text("ICMP monitoring    /    UTC    /    "+data.Count+" device"+(data.Count==1?"":"s"),32,578,9,Muted);
+  Text("Includes readings committed by export start"+(req.HasFilter?" · Ping filter applies to individual readings":""),258,578,9,Muted,480);
   if(document!=null)Text("Page "+page,752,578,9,Muted);
  }
  void Row(float y,int[] widths,string[] values,bool head=false){
@@ -174,12 +175,12 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    while(r.Read()){
     if(i%17==0){
      Page("Ping history · "+item.Device.Name);
-     Text("Latest 100 matching readings per device. Use CSV for all matching readings.",32,93,10,Muted);
+     Text(req.FilterLabel+" · Latest 100 matching readings per device. Use raw CSV for all matching readings.",32,93,10,Muted);
      Row(120,widths,["Timestamp (UTC)","Reading ID","Latency (ms)","Result"],true);
     }
     Row(144+i%17*24,widths,[Date(r.GetInt64(0))+Readings.Fraction(r,5),r.GetInt64(4).ToString(),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),history.At(r.GetInt64(4)).Result(r)]);i++;
    }
-   if(i==0){Page("Ping history · "+item.Device.Name);Text("No matching readings.",37,148);}
+   if(i==0){Page("Ping history · "+item.Device.Name);Text(req.FilterLabel+" · No matching readings.",32,93,10,Muted);}
   }
   if(req.Information)Information();
   pdf.EndPage();pdf.Close();
