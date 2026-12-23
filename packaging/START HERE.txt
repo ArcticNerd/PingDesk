@@ -1,4 +1,4 @@
-PingDesk 1.3.0  |  Windows x64
+PingDesk 1.3.1  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -10,9 +10,10 @@ UPDATING FROM AN EARLIER RELEASE
 --------------------------------
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
-and network access settings again. PingDesk migrates the existing database
-with its accounts and history to schema 122. Keep the previous package and
-verified database backup together for rollback. Refresh any open dashboards.
+and network access settings again. Upgrades from v1.3.0 keep schema 122.
+Earlier supported databases migrate to schema 122 with accounts and history.
+Keep the previous package and verified database backup together for rollback.
+Refresh any open dashboards.
 Check the build revision in Settings > Server health. If the service is
 Disabled, set its startup type to Manual before upgrading. Setup preserves
 Manual or Automatic startup. A stopped service starts briefly for readiness
@@ -111,6 +112,18 @@ and its CSV show up to 10,000 recent incidents per request. Select a shorter
 period if needed. Raw ping CSV files can be large. Export smaller periods for
 spreadsheets with row limits.
 
+CHECK PDF AND PNG EXPORTS
+-------------------------
+Setup tests PDF and PNG rendering before stopping an existing service.
+From the extracted package folder, run App\PingDesk.exe --check-exports
+to test rendering without opening the database. If it fails, check that
+the entire ZIP was extracted and Segoe UI is installed for the server.
+After repair, repeat the test and rerun setup if it stopped. For a running
+installation, restart PingDesk to refresh the rendering result.
+As an administrator, open Settings > Server health > Export readiness.
+CSV reports work without graphics. All report jobs need write access to
+%ProgramData%\PingDesk\Exports and at least 256 MiB free on that volume.
+
 ACCOUNTS
 --------
 Viewer      Browse, filter, export and mark personal favourites.
@@ -148,6 +161,9 @@ If service recovery actions are absent, setup configures restarts after
 failures. Existing recovery actions are preserved. Check the Recovery tab
 in Services and investigate repeated failures in the Application log.
 
+If the installed service reports a missing database, check the data drive
+and permissions before restoring a verified copy. Do not create a blank file.
+
 The SQLite database and its backups are unencrypted. They include network
 addresses, account names, password hashes and history. Protect them with file
 permissions. Passwords are stored as salted hashes. HTTPS protects sign-in in transit.
@@ -182,8 +198,8 @@ Backup files include accounts, device configuration and readings. Store any
 custom TLS certificate and key separately.
 
 Before updating, retain the matching application package and a verified
-backup together. PingDesk v1.3.0 migrates databases to schema 122. Never start v1.2.0
-on schema 122. It can modify tables even though it cannot save readings.
+backup together. Never start v1.2.0 on schema 122. It can modify tables
+even though it cannot save readings.
 Restore the matching pre-upgrade copy before running the older service.
 Use --version for the application build and --backup-info FILE to check
 a database copy. The creator may differ from the source

@@ -1,6 +1,6 @@
 # Monitoring decisions
 
-These decisions cover PingDesk v1.3.0 and the following reliability changes. See the
+These decisions cover PingDesk through v1.3.1. See the
 [architecture](architecture.md) and [follow-up checks](roadmap.md).
 
 ## 001 · Keep measurement outcomes separate
@@ -142,3 +142,24 @@ rules by name, so ambiguous duplicates can affect unrelated access. Stop on
 ownership conflicts. Record the prior valid rule for rollback and the chosen
 access mode for recovery after acceptance. Native service, reboot and firewall
 tests remain necessary.
+
+## 012 · Ask before installing system packages
+
+On Ubuntu 24.04, compare installed packages with the explicit prerequisite
+list before staging a new installation or upgrade. Run APT only when packages
+are missing and the operator confirms or passes `--install-deps`. An empty
+answer declines. Without approval, print the missing packages and stop.
+Recheck after installation. Package changes persist independently of PingDesk
+rollback. Other distributions use manual provisioning because package names
+and versions vary. See the [Linux guide](../packaging/linux/README.md#prerequisites).
+
+## 013 · Test graphics separately from export storage
+
+A package list cannot establish that Skia can find a font and draw text.
+Require a real PDF and PNG rendering check in both installers before stopping
+a running service. Offer `--check-exports` for the same test without a database.
+The running server isolates this native check in a child process and caches
+the result until restart. This limits repeated work and exposure to native
+failures. Storage availability can change at any time, so check it separately
+for each report request and administrator health check. A graphics failure
+blocks graphical reports while leaving CSV available when storage permits.

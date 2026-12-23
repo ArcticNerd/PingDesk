@@ -1,20 +1,21 @@
 # PingDesk on Linux x64
 
-Use a glibc-based x86-64 server with systemd. The reference environment is Ubuntu 24.04. The archive includes .NET and SQLite. Linux still supplies OpenSSL, ICU, the C/C++ runtime, and the system ping utility. Alpine/musl and ARM are outside this build.
+Use a glibc-based x86-64 server with systemd. The reference environment is Ubuntu 24.04. The archive includes .NET and SQLite. Linux still supplies OpenSSL, ICU, the C/C++ runtime, Fontconfig, DejaVu Sans and the system ping utility. Alpine/musl and ARM are outside this build.
 
 ## Install
 
 On Ubuntu 24.04, start in the directory containing the Linux archive and its matching checksum file.
 
 ```sh
-sha256sum -c PingDesk-v1.3.0-Linux-x64.tar.gz.sha256
-sudo apt install libfontconfig1 fonts-dejavu-core curl openssl iputils-ping libicu74 libssl3t64 libgssapi-krb5-2 libstdc++6 zlib1g
-tar xzf PingDesk-v1.3.0-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.1-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.1-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
 
-This starts an HTTPS service on 127.0.0.1 port 8843. The installer creates the dedicated `pingdesk` system account, installs binaries under `/opt/pingdesk`, and enables automatic startup. The unit grants the service `CAP_NET_RAW` for ICMP. No firewall rules are changed.
+If setup lists missing packages, review them and enter **Y** to install them. Press Enter to decline and stop setup. See [Prerequisites](#prerequisites) for unattended and manual installation.
+
+A successful fresh install starts an HTTPS service on 127.0.0.1 port 8843. The installer creates the dedicated `pingdesk` system account, installs binaries under `/opt/pingdesk`, and enables automatic startup. The unit grants the service `CAP_NET_RAW` for ICMP. No firewall rules are changed.
 
 Choose access and protocol independently. The installer remembers both choices in `/etc/default/pingdesk`. Omitted flags keep their previous settings on upgrade.
 
@@ -26,6 +27,29 @@ Choose access and protocol independently. The installer remembers both choices i
 | `sudo ./install.sh --local --http` | HTTP from the server only |
 
 **HTTP exposes passwords, session cookies, and monitoring data to anyone able to observe the traffic.** Use HTTPS for shared access. Before using `--lan`, restrict inbound TCP 8843 to the intended client addresses at the firewall. Only one protocol listens at a time.
+
+## Prerequisites
+
+Setup requires `systemctl`, `runuser` and `flock`, plus `useradd` to create the service account. Interactive first-account setup requires `/bin/stty` and `runuser` with `--pty` support. Provision these system tools separately.
+
+On Ubuntu 24.04, setup checks the packages below before installing or upgrading PingDesk. If any are missing, an interactive terminal prompts for permission. Without a terminal, setup stops unless you have already authorized package installation. To authorize it in advance, run `sudo ./install.sh --local --https --install-deps` for a fresh local installation or `sudo ./install.sh --install-deps` to retain the current access settings on upgrade.
+
+When packages are missing and you approve, setup refreshes APT indexes, requests only the missing packages and checks again. APT needs access to your configured repositories and can install additional dependencies. PingDesk rollback does not undo system package changes.
+
+To provision the packages yourself on Ubuntu 24.04, run the following commands before setup.
+
+```sh
+sudo apt update
+sudo apt install libfontconfig1 fonts-dejavu-core iputils-ping libicu74 libssl3t64 libgssapi-krb5-2 libstdc++6 zlib1g
+```
+
+On other glibc-based x64 distributions with systemd, install equivalent packages manually and omit `--install-deps`. Include the `ping` command, Fontconfig and DejaVu Sans. Setup checks for `ping` and tests the staged program before stopping a running service.
+
+### Check PDF and PNG exports
+
+From the extracted folder, run `./App/PingDesk --check-exports`. It renders a sample in memory without opening a database. Exit status 0 means the check passed. If it fails, check the extracted files, native libraries and fonts. Retry the check and rerun setup if it stopped.
+
+To test an installed copy under the service account, run `sudo -u pingdesk /opt/pingdesk/current/PingDesk --check-exports`. After repairs, restart the running service with `sudo systemctl restart pingdesk` to refresh the rendering result. Administrators can check **Settings → Server health → Export readiness** for storage, rendering and CSV status. CSV report jobs only need the storage check to pass. Check write access to `/var/lib/pingdesk/Exports` and at least 256 MiB of free space.
 
 ## First login
 
@@ -75,7 +99,9 @@ Automatic backups default to on, including for upgrades with no preference. As a
 
 ### If setup fails
 
-Setup checks the staged executable, configuration, storage and certificate before stopping an existing service. Allow time for a verified database backup and migration. Monitoring and edits wait until the candidate passes its startup checks. No remote device has to answer a ping.
+If the installed service reports a missing database, check the data volume and permissions before restoring a verified copy. Do not create an empty file.
+
+Setup checks the staged executable, PDF and PNG rendering, configuration, storage and certificate before stopping an existing service. Allow time for a verified database backup and migration. Monitoring and edits wait until the candidate passes its startup checks. No remote device has to answer a ping.
 
 Before accepting new readings, setup attempts to roll back failures by restoring the unit, access settings, executable link, database and prior running and enabled states. A failed first install leaves monitoring stopped. After acceptance, setup keeps the newer database to protect new readings.
 
@@ -83,7 +109,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. PingDesk v1.3.0 migrates databases to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 
