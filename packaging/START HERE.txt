@@ -116,8 +116,10 @@ Changing device details preserves its check interval. The server's advanced
 warning and interval overrides take precedence until cleared.
 
 Select a device to open its graph. Choose a time period or Custom, drag across
-the graph to zoom, or select Compare. Ping history shows individual results.
-Choose Failures only or Above threshold to narrow the list. Outages shows
+the graph to zoom, or select Compare to add up to seven more devices.
+PNG and PDF comparison panels show up to eight devices together.
+Ping history shows individual results. Choose Network failures or
+Above threshold to narrow the list. Outages shows
 missed replies and recovery. Statistics recalculates for the chosen time range.
 The dashboard generally summarizes five minutes. By default, three consecutive missed
 checks trigger Offline. In Advanced settings, Consecutive pings before
