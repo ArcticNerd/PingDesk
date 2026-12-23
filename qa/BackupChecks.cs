@@ -75,6 +75,7 @@ static class BackupChecks {
   RejectStore("ledger-below-sample","insert into samples values(1,1,5,'',5,1,null)",json);
   RejectStore("exhausted-ledger","update ledger set high=9223372036854775807");
   RejectStore("missing-incident-index","drop index ongoing");
+  RejectStore("wrong-incident-index","drop index ongoing;create unique index ongoing on incidents(id) where z is not null");
   RejectStore("sample-key","create table unkeyed as select * from samples;drop table samples;alter table unkeyed rename to samples");
   RejectStore("dropped-users","drop table users",json);
   RejectStore("dropped-config","drop table config");

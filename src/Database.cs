@@ -331,6 +331,10 @@ class Db {
     GeneratedKey("incidents","incident");
     Index("incidents","chronology","id,a");
     Index("incidents","ongoing","id",unique:true,partial:true);
+    // Have SQLite match the actual uniqueness predicate. EXPLAIN compiles the
+    // statement without executing an insert, even for a read-only backup.
+    Read(@"explain insert into incidents(id) values(1)
+     on conflict(id) where z is null and ended is null do nothing");
     Columns("clock_events","seq,at,delta");
     GeneratedKey("clock_events","seq");
     Index("clock_events","clock_time","at");
