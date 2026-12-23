@@ -279,6 +279,7 @@ class Db {
   return (long)version.ExecuteScalar()!;
  }
  const string StoreTables=@"
+  CREATE TABLE IF NOT EXISTS resume_boundaries(id INTEGER PRIMARY KEY,after_seq INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS pending_removals(id INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL);
@@ -361,6 +362,12 @@ class Db {
     if(Read("select 1 from policies where typeof(first_seq)<>'integer' or first_seq not between 1 and $next limit 1",("$next",high+1))!=null)
      throw Incompatible("invalid policy sequence");
    }
+   if(HasTable("resume_boundaries")){
+    Columns("resume_boundaries","id,after_seq");
+    Key("resume_boundaries","id");
+    if(Read("select 1 from resume_boundaries where typeof(after_seq)<>'integer' or after_seq not between 0 and $high limit 1",("$high",high))!=null)
+     throw Incompatible("invalid resume sequence");
+   }
    OptionalTable("status","id,since,last,good,prev,rtt","id");
    OptionalTable("coverage_start","id,t","id");
    OptionalTable("pending_removals","id","id");
@@ -410,7 +417,7 @@ class Db {
 
    // These tables retain device IDs after a device leaves the configuration.
    // Their ID-leading keys and indexes allow endpoint lookups without scanning readings.
-   string[] deviceTables=["samples","incidents","policies","status","device_activity","monitoring_gaps","pending_removals"];
+   string[] deviceTables=["samples","incidents","policies","status","device_activity","monitoring_gaps","pending_removals","resume_boundaries"];
    foreach(var table in deviceTables.Where(HasTable)){
     var min=Read($"select id from {table} order by id limit 1");
     var max=Read($"select id from {table} order by id desc limit 1");
@@ -509,6 +516,14 @@ class Db {
   if(store.Safe>0&&Time-store.Safe>=86400)anchorUtc=store.Safe*1000;
   History=new(high);
   using(var cmd=db.Cmd("PRAGMA journal_mode=WAL;"+StoreTables))cmd.ExecuteNonQuery();
+  using(var boundaries=db.Cmd("select id,after_seq from resume_boundaries"))
+  using(var reader=boundaries.ExecuteReader()){
+   var devices=State.Devices.Select(d=>d.Id).ToHashSet();
+   while(reader.Read()){
+    int id=reader.GetInt32(0);
+    if(devices.Contains(id))resumedAfter[id]=reader.GetInt64(1);
+   }
+  }
   using(var stamp=db.Cmd(@"create table if not exists pingdesk_build(id integer primary key,schema_id integer,build text);
    insert or replace into pingdesk_build values(1,$s,$b)",("$s",SchemaVersion),("$b",Build)))stamp.ExecuteNonQuery();
  }
@@ -825,12 +840,19 @@ class Db {
    // A probe cannot cross the configuration boundary while reserving its sequence.
    lock(ordering){
     RecordPolicies(db,tx,old,result,actor);
+    foreach(var d in stopped){
+     string sql;
+     if(!deviceIds.Contains(d.Id))sql="delete from resume_boundaries where id=$id";
+     else if(d.Paused)sql="insert or replace into resume_boundaries values($id,$high)";
+     else continue;
+     using var boundary=db.Cmd(sql,("$id",d.Id),("$high",high));
+     boundary.Transaction=tx;boundary.ExecuteNonQuery();
+    }
     tx.Commit();
     foreach(var d in stopped){
      Health.Devices.TryRemove(d.Id,out _);
-     var current=result.Devices.FirstOrDefault(n=>n.Id==d.Id);
-     if(current==null)resumedAfter.Remove(d.Id);
-     else if(!current.Paused)resumedAfter[d.Id]=high;
+     if(!deviceIds.Contains(d.Id))resumedAfter.Remove(d.Id);
+     else if(d.Paused)resumedAfter[d.Id]=high;
     }
     State=result;
     if(!result.AutomaticBackupsEnabled)BackupError=null;
