@@ -263,17 +263,40 @@ function installConfig(cfg,role){
  if(!dev(selected)){selected=0;full=false}
  if(!dev(compare))compare=0
 }
+let stateRequest=null,liveUnavailable=false;
+async function readSnapshot(){
+ stateRequest?.abort();
+ const controller=stateRequest=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),30000);
+ try{return await api('state',undefined,controller.signal)}
+ catch(e){
+  if(controller.signal.aborted)throw Error('Live update timed out');
+  throw e
+ }finally{
+  clearTimeout(timer);
+  if(stateRequest===controller)stateRequest=null
+ }
+}
 async function loadSnapshot(force=false){
  if(loading&&!force||busy&&!force)return;
  loading=true;
  const ticket=++versionCounter;
  try{
- const x=await api('state');if(ticket!==versionCounter)return;
+ let x;
+ try{x=await readSnapshot()}
+ catch(e){
+  if(ticket!==versionCounter)return;
+  if(!ready)throw e;
+  liveUnavailable=true;
+  syncError=(e.message==='Live update timed out'?e.message:'Live update failed')+' · last update '+clock(refreshAt);
+  updateBar(filtered().length);updateLiveDetail();return
+ }
+ if(ticket!==versionCounter)return;
  if(username&&(username!==x.user||state.role!==x.role)){
   // Reinitialize every dialog, pending callback and preference binding together.
   ready=false;root.inert=true;cancelDetail();location.reload();throw Error('Session changed')
  }
- lastPoll=Date.now();
+ lastPoll=performance.now();
  if(!force&&(busy||!el('veil').hidden))return;
  serverDelta=x.serverTime-Math.floor(Date.now()/1000);
  const changed=force||x.config.revision!==state.revision;
@@ -281,7 +304,7 @@ async function loadSnapshot(force=false){
  if(changed){
  installConfig(x.config,x.role);
  }
- refreshAt=x.serverTime;syncError=x.error||'';
+ liveUnavailable=false;refreshAt=x.serverTime;syncError=x.error||'';
  snapshots=new Map(Object.entries(x.stats).map(([k,m])=>[+k,m]));
  ready=true;
  if(!changed)updateLiveDetail();
@@ -289,13 +312,13 @@ async function loadSnapshot(force=false){
  pills();
  if(!full){grid();if(!el('side').matches(':hover')&&!el('side').contains(document.activeElement))sidebar()}else updateBar(filtered().length);
  if(selected&&!fixedEnd&&!frozen&&!$('#pd-plot:active')){
-  if(tab==='Graph'&&(windowSec<=86400||now()-lastGraph>60)||
+  if(tab==='Graph'&&(windowSec<=86400||performance.now()-lastGraph>60000)||
      tab==='Statistics'&&windowSec<=86400||
      !rowPage&&el('content').scrollTop===0&&(tab==='Outages'||tab==='Ping history'&&!el('content').contains(document.activeElement)))requestDetail();
  }
  }finally{if(ticket===versionCounter)loading=false}
 }
-let versionCounter=0,lastGraph=0,lastPoll=0;
+let versionCounter=0,lastGraph=0,lastPoll=-Infinity;
 // Compare submitted values with the server's expanded record defaults.
 // Keep list order significant (device order and group priority both matter).
 function configurationKey(cfg){
@@ -320,7 +343,7 @@ async function commitConfig(message,mutate,after,remember=false){
  if(desired===configurationKey(old)){dismiss();after?.();render();toast('No changes needed');return}
  busy=true;root.inert=true;root.classList.add('pd-saving');
  // A poll started before this edit must not overwrite the acknowledgement.
- versionCounter++;loading=false;
+ versionCounter++;stateRequest?.abort();loading=false;
  if(el('error'))el('error').hidden=true;
  try{
   let saved;
@@ -350,7 +373,7 @@ async function commitConfig(message,mutate,after,remember=false){
    }
   }
   dismiss();installConfig(saved,state.role);after?.();render(true);toast(message);
-  lastPoll=0
+  lastPoll=-Infinity
  }finally{busy=false;root.inert=false;root.classList.remove('pd-saving')}
 }
 function refresh(){for(const d of state.devices)if(!snapshots.has(d.id))snapshots.set(d.id,{kind:'hold',bins:[],since:now(),sent:0})}
@@ -522,8 +545,8 @@ function updateLiveDetail(){
  if(!d)return;
  const m=snap(d),status=el('current'),progress=el('tracking');
  if(status){
-  const label=statusLabel(d,m);
-  status.innerHTML=metric('Status now','<span class="'+esc(m.kind)+' state">'+esc(label)+'</span>');
+  const label=liveUnavailable?'Stale · '+clock(refreshAt):statusLabel(d,m);
+  status.innerHTML=metric('Status now','<span class="'+(liveUnavailable?'stale':esc(m.kind))+' state">'+esc(label)+'</span>');
   status.title='Last dashboard snapshot · '+clock(refreshAt)
  }
  if(progress)progress.innerHTML=tracking(m)
@@ -577,7 +600,7 @@ function drawDetail(){cancelDetail();
  }
  requestDetail();
 }
-async function updateGraph(signal){lastGraph=now();
+async function updateGraph(signal){lastGraph=performance.now();
  const d=dev(selected);if(!d||!el('plot'))return;
  const [a,z]=bounds(),slots=Math.max(1,Math.min(600,Math.ceil((z-a+1)/interval(d)))),second=dev(compare); const [m,extra]=await Promise.all([series(d,a,z,slots,false,signal),second?series(second,a,z,slots,false,signal):null]);if(signal.aborted||!el("plot"))return;
  chart={a,z,m,slots,second:extra};
@@ -1281,7 +1304,7 @@ enter().catch(e=>{el('bar').textContent=e.message+' · Reload the page to retry.
 setInterval(()=>{
  if(!ready||document.hidden||dragging||loading||busy)return;
  const delay=Math.min(5,state.interval,...state.devices.map(interval));
- if(Date.now()-lastPoll>=delay*1000||syncError)loadSnapshot().catch(fail)
+ if(performance.now()-lastPoll>=delay*1000||syncError)loadSnapshot().catch(fail)
 },1000);
 })();
 </script>

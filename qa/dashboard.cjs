@@ -154,3 +154,22 @@ test('a same-revision switch applies viewer permissions and the new user prefere
   assert.equal(await page.locator('[data-id="2"] .star').count(),1);
   assert.equal(await page.locator('#pd').evaluate(root=>root.style.getPropertyValue('--tile')),'213px');
 });
+test('a hung live poll expires, marks stale status and retries without losing the period',async t=>{
+  const {page,model,action,metricValue,poll}=await fixture(t);
+  await action('back');
+  const last=metricValue('Last in period');
+  await last.waitFor();
+  const value=await last.textContent();
+  const held=page.waitForRequest(r=>r.url().endsWith('/api/state'));
+  await page.route('**/api/state',()=>{}, {times:1});
+  await page.clock.runFor(1000);
+  await held;
+  await page.clock.runFor(30000);
+  await metricValue('Status now').filter({hasText:'Stale'}).waitFor({timeout:2500});
+  assert.match(await page.locator('#pd-bar').textContent(),/timed out/i);
+  model.kind='off';
+  await poll();
+  await metricValue('Status now').filter({hasText:'Offline'}).waitFor({timeout:2500});
+  assert.equal(await last.textContent(),value);
+  assert.doesNotMatch(await page.locator('#pd-bar').textContent(),/timed out/i);
+});
