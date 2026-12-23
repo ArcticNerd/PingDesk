@@ -18,7 +18,8 @@ async function fixture(t, setup=()=>{}) {
   const config = {revision: 7, nextId: 3, devices: [1,2].map(id => ({
     id, ip: 'device' + id + '.invalid', name: 'Device ' + id, groups: [], paused: false
   })), groups: [], interval: 1, keep: 30, limit: 100};
-  const metric = {kind: 'on', bins: [], thresholds: [], value: 2, sent: 1, success: 1, lost: 0};
+  const metric = {kind: 'on', bins: [], thresholds: [], value: 2, sent: 1, success: 1, lost: 0,
+    checkErrors: 0, high: 0, criticalCount: 0, unverified: 0};
   const model = {user: 'first', role: 'Admin', kind: 'on', series: [], history: [], limits: 0, delayed: false};
   setup(config, model);
   await page.route('**/*', async route => {
@@ -50,7 +51,7 @@ async function fixture(t, setup=()=>{}) {
     if (url.pathname === '/api/series') {
       const value = model.series.length + 10;
       const bins = Array.from({length:Number(url.searchParams.get('slots'))},(_,i)=>model.bins?model.bins[i]??{}:{n:1,peak:value,sum:value});
-      const reply = () => route.fulfill({json: {m: {...metric, bins, value}, outages: []}});
+      const reply = () => route.fulfill({json: {m: {...metric, bins, value, collisions:model.collisions}, outages: []}});
       model.series.push({id: url.searchParams.get('id'), from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), value, reply});
       if (!model.delayed) await reply();
       return;
@@ -84,6 +85,91 @@ async function fixture(t, setup=()=>{}) {
   }
   return {page, model, config, action, metricValue, poll};
 }
+test('narrow PDF preview wraps through visible links in document order', async t => {
+  const {page,action}=await fixture(t);
+  await page.setViewportSize({width:390,height:720});
+  await page.route('**/api/reports',r=>r.fulfill({json:{id:'fixture'}}));
+  await page.route('**/api/reports/fixture',r=>r.fulfill({json:{state:'ready',name:'Fixture.pdf'}}));
+  await page.route('**/api/reports/fixture/file*',r=>r.fulfill({body:'Preview fixture'}));
+  await action('reports');
+  await page.getByRole('button',{name:'Preview PDF'}).click();
+  const dialog=page.getByRole('dialog',{name:'PDF preview'});
+  await dialog.waitFor();
+  const close=dialog.getByRole('button',{name:'Close dialog'});
+  const edit=dialog.getByRole('button',{name:'Edit options'});
+  const open=dialog.getByRole('link',{name:'Open / print'});
+  const download=dialog.getByRole('link',{name:'Download PDF'});
+  const focused=locator=>locator.evaluate(e=>document.activeElement===e);
+  await close.focus();
+  for(const [key,control] of [['Shift+Tab',download],['Shift+Tab',open],['Shift+Tab',edit],['Shift+Tab',close],['Tab',edit],['Tab',open],['Tab',download],['Tab',close]]){
+    await page.keyboard.press(key);
+    assert.equal(await focused(control),true,`${key} should reach ${await control.textContent()}`);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await focused(page.locator('[data-do=reports]')),true);
+});
+test('settings traversal skips collapsed fields and a nested health dialog restores its launcher', async t => {
+  const {page,action,metricValue}=await fixture(t,(_,model)=>{model.collisions=3;});
+  let collisionTracking;
+  const scheduler={attempts:0,completed:0,persisted:0,skipped:0,cancelled:0,discarded:0,backlog:0,stale:0,collisions:0};
+  await page.route('**/api/health',r=>r.fulfill({json:{scheduler:{...scheduler,collisionTracking},
+    exports:{storageReady:true,graphicsReady:true},version:'Fixture',schema:122,build:'Fixture',size:0,scheme:'http',folder:'fixture'}}));
+  const dialog=page.locator('#pd-dialog');
+  const focused=locator=>locator.evaluate(e=>document.activeElement===e);
+  await action('settings');
+  await dialog.locator('[name=keep]').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(dialog.locator('summary')),true);
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(dialog.locator('[data-do=accounts]')),true);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(dialog.locator('[name=rule_warn]')),true);
+  for(const tracking of [undefined,false,true]){
+    collisionTracking=tracking;
+    await dialog.locator('[data-do=health]').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog',{name:'Server health'}).waitFor();
+    assert.equal(await dialog.getByText('Timestamp collisions',{exact:true}).count(),tracking===true?1:0);
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(dialog.locator('summary')),true);
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(dialog.getByRole('button',{name:'Back'})),true);
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(dialog.locator('[data-do=health]')),true);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await focused(page.locator('#pd-top [data-do=settings]')),true);
+  await action('tab:Statistics');
+  assert.equal(await metricValue('Timestamp collisions').textContent(),'3');
+});
+test('focus returns to the rendered launcher after saving a device edit', async t => {
+  const {page}=await fixture(t);
+  const launcher=page.locator('#pd-drawer [data-do="edit:1"]');
+  const original=await launcher.elementHandle();
+  await launcher.focus();
+  await page.keyboard.press('Enter');
+  const form=page.locator('#pd-form');
+  await form.locator('[name=name]').fill('Keyboard rename');
+  await form.getByRole('button',{name:'Save changes'}).focus();
+  await page.keyboard.press('Enter');
+  await form.waitFor({state:'hidden'});
+  assert.equal(await original.evaluate(e=>e.isConnected),false);
+  assert.equal(await launcher.evaluate(e=>document.activeElement===e),true);
+});
+test('a custom history dialog inherits the original History launcher', async t => {
+  const {page,action}=await fixture(t);
+  await action('history');
+  const dialog=page.getByRole('dialog',{name:'Device history'});
+  await dialog.locator('[name=range]').selectOption('-1');
+  await dialog.getByRole('button',{name:'View history'}).focus();
+  await page.keyboard.press('Enter');
+  const custom=page.getByRole('dialog',{name:'Select history range'});
+  await custom.waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pd-top [data-do=history]').evaluate(e=>document.activeElement===e),true);
+});
 test('policy forms retain accepted nested interval and warning overrides', async t => {
   const {page,config,action} = await fixture(t, cfg => {
     Object.assign(cfg, {interval: 1, limit: 100, limits: {interval: 13, warn: 76, consecutive: 5},
