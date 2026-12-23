@@ -1,18 +1,17 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.6](releases/v1.3.6.md) keeps database schema 122. Priorities
+[PingDesk v1.3.7](releases/v1.3.7.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
-## Unreleased · Export time zones
+## v1.3.7 · Export time zones
 
 - Default to the browser zone and support UTC and custom output with unchanged
   UTC range membership. Keep direct and queued API defaults compatible.
-- Check daylight-saving changes, fractional offsets, identical totals, every
+- Windows QA verified daylight-saving changes, fractional offsets, identical totals, every
   CSV layout, PDF preview and PNG panels with [export QA](../qa/export_timezones.py).
-  Exercise browser selection separately in [dashboard QA](../qa/dashboard.cjs).
-- Recheck the Linux package and installed timezone database on a disposable
-  Linux host before release. The Windows tests and simulated installer checks
-  are independent of the running Phase 5 endurance study.
+  Browser selection passed separately in [dashboard QA](../qa/dashboard.cjs).
+- The Ubuntu installer checks for `tzdata`. Keep native package and service checks in the release workflow.
+- This release is separate from the ongoing Phase 5 endurance study. Use the next available version after qualification.
 
 ## v1.3.6 · Phase 4 build evidence and consistency
 

@@ -1,4 +1,4 @@
-PingDesk 1.3.6  |  Windows x64
+PingDesk 1.3.7  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -13,7 +13,7 @@ UPDATING FROM AN EARLIER RELEASE
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
 and network access settings again.
-Upgrades from v1.3.0 through v1.3.5 keep schema 122.
+Upgrades from v1.3.0 through v1.3.6 keep schema 122.
 Earlier supported databases migrate to schema 122 with accounts and history.
 Keep the previous package and verified database backup together for rollback.
 Refresh any open dashboards.
