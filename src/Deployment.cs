@@ -35,15 +35,9 @@ sealed class Deployment(string data){
   if(File.Exists(path)){
    using var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
    c.Open();
-   long v=Db.VersionOf(c);Db.ValidateLayout(c,v);
+   long v=Db.ValidateStore(c).Version;
    using var size=c.Cmd("select page_size*page_count from pragma_page_size(),pragma_page_count()");
    required+=checked((long)size.ExecuteScalar()!*(v==0?5:3));
-   using var conf=c.Cmd("select json from config where id=1");
-   if(conf.ExecuteScalar() is string json){
-    var cfg=JsonSerializer.Deserialize<Config>(json,Db.Json)??throw new Invalid("Unreadable configuration.");
-    cfg.ValidatePolicies();
-   }
-   using var users=c.Cmd("select name,role,salt,hash from users limit 0");users.ExecuteNonQuery();
   }else if(existing||parts.Any(x=>File.Exists(FileAt(x))))throw new Invalid("Existing database missing. Check the data path before updating.");
   var drive=new DriveInfo(OperatingSystem.IsLinux()?data:Path.GetPathRoot(data)!);
   if(drive.AvailableFreeSpace<required)throw new IOException($"Upgrade requires {required:N0} free bytes including recovery space.");
