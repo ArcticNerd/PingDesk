@@ -107,6 +107,7 @@ static class Reports {
     }
     if(jobs.Values.Count(x=>ReferenceEquals(x.Owner,user)&&x.State is "queued" or "running")>=2||jobs.Count>=32)throw new Invalid("Too many exports. Wait or cancel an export.");
     if(stopping.IsCancellationRequested)throw new Invalid("The server is stopping.");
+    jobs[id]=j;
     j.Work=Task.Run(async ()=>{
      string state="ready";
      try{
