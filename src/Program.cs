@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -15,6 +17,137 @@ string DataFolder()=>Path.GetFullPath(Option("--data")??Path.Combine(Environment
 static FileStream LockInstance(string data)=>new(Path.Combine(data,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
 static void CheckMaintenance(Deployment deployment){
  if(deployment.PendingId()!=null)throw new Invalid("Update in progress. Finish recovery before maintenance.");
+}
+static FileStream LockForAccountMaintenance(string data){
+ try{return LockInstance(data);}
+ catch(IOException e){throw new IOException("Cannot lock the database for account maintenance. Stop the PingDesk service or foreground process and try again. "+e.Message,e);}
+}
+static string TerminalSettings(string argument){
+ var start=new ProcessStartInfo("/bin/stty"){RedirectStandardOutput=true};
+ start.ArgumentList.Add(argument);
+ using var process=Process.Start(start)??throw new Invalid("Cannot configure terminal echo.");
+ var settings=process.StandardOutput.ReadToEnd().Trim();
+ process.WaitForExit();
+ if(process.ExitCode!=0)throw new Invalid("Cannot configure terminal echo.");
+ return settings;
+}
+static string PromptPassword(bool confirm){
+ string ReadPassword(string prompt,TextReader? terminal){
+  Console.Write(prompt);
+  string? value;
+  if(terminal!=null)value=terminal.ReadLine();
+  else{
+   var password=new StringBuilder();
+   int overflow=0;
+   for(;;){
+    var key=Console.ReadKey(true);
+    if(key.Key==ConsoleKey.Enter)break;
+    if(key.Key==ConsoleKey.Backspace){
+     if(overflow>0)overflow--;
+     else if(password.Length>0)password.Length--;
+    }else if(!char.IsControl(key.KeyChar)){
+     if(password.Length==256)overflow++;
+     else password.Append(key.KeyChar);
+    }
+   }
+   value=overflow==0?password.ToString():null;
+  }
+  Console.WriteLine();
+  Accounts.ValidatePassword(value);
+  return value!;
+ }
+ string ReadCredentials(TextReader? terminal){
+  var password=ReadPassword(confirm?"Administrator password: ":"New password: ",terminal);
+  if(confirm&&ReadPassword("Confirm password: ",terminal)!=password)
+   throw new Invalid("Passwords do not match.");
+  return password;
+ }
+ if(OperatingSystem.IsWindows()){
+  ConsoleCancelEventHandler cancel=(_,_)=>PasswordTerminal.DiscardWindowsInput();
+  Console.CancelKeyPress+=cancel;
+  try{return ReadCredentials(null);}
+  finally{
+   PasswordTerminal.DiscardWindowsInput();
+   Console.CancelKeyPress-=cancel;
+  }
+ }
+ if(!OperatingSystem.IsLinux())return ReadCredentials(null);
+ // Linux may echo keystrokes received before Console.ReadKey disables echo.
+ // Set the terminal state before displaying any password prompt.
+ var original=TerminalSettings("-g");
+ var terminalGate=new object();
+ bool restored=false;
+ void Restore(){
+  lock(terminalGate){
+   if(restored)return;
+   PasswordTerminal.DiscardLinuxInput();
+   TerminalSettings(original);
+   PasswordTerminal.DiscardLinuxInput();
+   restored=true;
+  }
+ }
+ void RestoreOnSignal(PosixSignalContext context){
+  try{Restore();}
+  catch(Exception){/* The terminal may have disconnected. */}
+  // Keep the default signal action after restoring the terminal.
+ }
+ using var interrupt=PosixSignalRegistration.Create(PosixSignal.SIGINT,RestoreOnSignal);
+ using var quit=PosixSignalRegistration.Create(PosixSignal.SIGQUIT,RestoreOnSignal);
+ using var hangup=PosixSignalRegistration.Create(PosixSignal.SIGHUP,RestoreOnSignal);
+ using var terminate=PosixSignalRegistration.Create(PosixSignal.SIGTERM,RestoreOnSignal);
+ try{
+  lock(terminalGate){
+   if(restored)throw new Invalid("Password entry was interrupted.");
+   TerminalSettings("-echo");
+  }
+  // Read the inherited terminal directly so the console reader cannot reset echo.
+  using var stdin=new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(0,ownsHandle:false),FileAccess.Read);
+  using var terminal=new StreamReader(stdin,Console.InputEncoding,detectEncodingFromByteOrderMarks:false);
+  return ReadCredentials(terminal);
+ }finally{Restore();}
+}
+bool setupInstall=args.Contains("--setup-admin-for-install");
+if(setupInstall||args.Contains("--setup-admin")){
+ try{
+  var mode=setupInstall?"--setup-admin-for-install":"--setup-admin";
+  var data=Option("--data");
+  var needed=setupInstall?2:1;
+  var updateId=setupInstall?Option(mode):null;
+  if(args.Count(a=>a==mode)!=1||
+    (args.Length!=needed&&(args.Length!=needed+2||args.Count(a=>a=="--data")!=1||
+    string.IsNullOrWhiteSpace(data)||data.StartsWith("--",StringComparison.Ordinal)))||
+    setupInstall&&(!linux||!Guid.TryParseExact(updateId,"N",out _)))
+   throw new Invalid("Usage: PingDesk [--data PATH] --setup-admin");
+  var setupFolder=DataFolder();
+  if(!File.Exists(Path.Combine(setupFolder,"PingDesk.db")))
+   throw new Invalid("No PingDesk database found. Run the installer first or check --data.");
+  using var setupLock=LockForAccountMaintenance(setupFolder);
+  var update=new Deployment(setupFolder);
+  if(setupInstall){
+   if(update.PendingId()!=updateId)throw new Invalid("Setup requires the matching pending installation.");
+  }else CheckMaintenance(update);
+  var setupAccounts=new Accounts(new Db(setupFolder,maintenanceOnly:true));
+  if(!setupAccounts.Empty()){
+   if(setupInstall)return;
+   throw new Invalid("First administrator setup is only available before any accounts exist.");
+  }
+  if(Console.IsInputRedirected||Console.IsOutputRedirected)
+   throw new Invalid("Run first administrator setup in an interactive terminal.");
+  Console.Write("Administrator username: ");
+  var name=Console.ReadLine();
+  Accounts.ValidateName(name);
+  var password=PromptPassword(confirm:true);
+  if(setupInstall){
+   if(update.PendingId()!=updateId)throw new Invalid("Setup requires the matching pending installation.");
+  }else CheckMaintenance(update);
+  if(!setupAccounts.CreateFirstAdministrator(name!,password))
+   throw new Invalid("An account already exists.");
+  Console.WriteLine(setupInstall?"Administrator created.":"Administrator created. Start PingDesk to sign in.");
+ }catch(Exception e){
+  Console.Error.WriteLine("Administrator setup failed. "+e.Message);
+  Environment.ExitCode=2;
+ }
+ return;
 }
 if(args.Contains("--reset-admin")){
  try{
@@ -29,28 +162,11 @@ if(args.Contains("--reset-admin")){
   if(!File.Exists(Path.Combine(resetFolder,"PingDesk.db")))
    throw new Invalid("No PingDesk database found. Run the installer first, then run this tool as administrator.");
 
-  using var resetLock=LockInstance(resetFolder);
+  using var resetLock=LockForAccountMaintenance(resetFolder);
   var update=new Deployment(resetFolder);
   CheckMaintenance(update);
   if(Console.IsInputRedirected)throw new Invalid("Run administrator reset in an interactive terminal.");
-  Console.Write("New password: ");
-  var password=new StringBuilder();
-  for(;;){
-   var key=Console.ReadKey(true);
-   if(key.Key==ConsoleKey.Enter)break;
-   if(key.Key==ConsoleKey.Backspace){
-    if(password.Length>0)password.Length--;
-   }else if(!char.IsControl(key.KeyChar)){
-    password.Append(key.KeyChar);
-    if(password.Length>256){
-     Console.WriteLine();
-     throw new Invalid("Use a password of 12–256 characters.");
-    }
-   }
-  }
-  Console.WriteLine();
-  var credential=password.ToString();
-  Accounts.ValidatePassword(credential);
+  var credential=PromptPassword(confirm:false);
   CheckMaintenance(update);
   new Accounts(new Db(resetFolder,maintenanceOnly:true)).ResetAdministrator(name,credential);
   Console.WriteLine("Administrator saved. Restart the service.");
@@ -303,3 +419,20 @@ var monitoring=app.Services.GetServices<IHostedService>().OfType<Monitoring>().S
 Console.WriteLine($"PingDesk {scheme}://localhost:{port}/");
 app.Run();
 if(monitoring.ExecuteTask?.IsFaulted==true)Environment.ExitCode=1;
+
+static class PasswordTerminal{
+ const int standardInput=0;
+ const int flushInput=0;
+ const int windowsStandardInput=-10;
+
+ [DllImport("libc",EntryPoint="tcflush")]
+ static extern int FlushLinux(int fd,int queue);
+ [DllImport("kernel32.dll")]
+ static extern IntPtr GetStdHandle(int handle);
+ [DllImport("kernel32.dll")]
+ [return:MarshalAs(UnmanagedType.Bool)]
+ static extern bool FlushConsoleInputBuffer(IntPtr console);
+
+ public static void DiscardLinuxInput()=>FlushLinux(standardInput,flushInput);
+ public static void DiscardWindowsInput()=>FlushConsoleInputBuffer(GetStdHandle(windowsStandardInput));
+}
