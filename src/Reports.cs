@@ -188,7 +188,7 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
      w.WriteLine("Device,Address,First missed UTC,Recovered UTC,Stopped UTC,Missed,Reason,Possible upstream,Incident_ID,Duration_ms,Estimated,Threshold_basis,Count_basis");
      foreach(var e in incidents){
       var d=devices.First(x=>x.Id==e.Id);
-      w.WriteLine($"{Readings.Cell(d.Name)},{Readings.Cell(d.Ip)},{Date(e.A)}{(e.StartMs.HasValue?"."+e.StartMs.Value.ToString("000"):"")},{(e.Z.HasValue?Date(e.Z.Value)+(e.EndMs.HasValue?"."+e.EndMs.Value.ToString("000"):""):"")},{(e.Ended.HasValue?Date(e.Ended.Value):"")},{e.Lost},{Readings.Cell(e.Why)},{Readings.Cell(e.Upstream)},{e.Key},{e.DurationMs},{e.Uncertain},{req.Basis},{(e.LegacyCount?"Legacy failed checks":"Network failures")}");
+      w.WriteLine($"{Readings.Cell(d.Name)},{Readings.Cell(d.Ip)},{Date(e.A)}{(e.StartMs.HasValue?"."+e.StartMs.Value.ToString("000"):"")},{(e.Z.HasValue?Date(e.Z.Value)+(e.EndMs.HasValue?"."+e.EndMs.Value.ToString("000"):""):"")},{(e.Ended.HasValue?Date(e.Ended.Value)+(e.EndMs.HasValue?"."+e.EndMs.Value.ToString("000"):""):"")},{e.Lost},{Readings.Cell(e.Why)},{Readings.Cell(e.Upstream)},{e.Key},{e.DurationMs},{e.Uncertain},{req.Basis},{(e.LegacyCount?"Legacy failed checks":"Network failures")}");
      }
     }else if(req.Csv=="comparison")Compare(w,c);
     else Raw(w,c,devices);

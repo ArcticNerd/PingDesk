@@ -18,9 +18,9 @@ static class IncidentChecks {
     if(rows.Count!=n||n>10000)throw new Exception("Incomplete outage report");
    }catch(Invalid e)when(n>10000&&e.Message.Contains("10,000")){}
   }
-  using(var q=db.Cmd("update incidents set a=100 where incident=2"))q.ExecuteNonQuery();
+  using(var q=db.Cmd("update incidents set a=100,uncertain=1 where incident=2"))q.ExecuteNonQuery();
   var ties=Readings.EventWindow(db,100,150,[1],default,e=>e.Key==1?null:e.DurationMs);
-  if(ties.Total!=2||ties.Rows[0].Key!=2||ties.LongestMs!=null)throw new Exception("Outage ties or unknown duration");
+  if(!ties.Estimated||ties.Total!=2||ties.Rows[0].Key!=2||ties.LongestMs!=null)throw new Exception("Outage ties or unknown duration");
   Console.WriteLine("PASS: outage aggregate, report ceiling, tie order and uncertainty");
  }
 }

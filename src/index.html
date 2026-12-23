@@ -386,7 +386,7 @@ function fail(e){
 }
 async function series(d,a,z,slots,stats=false,signal){
  const s=await api(`series?id=${d.id}&from=${a}&to=${z}&slots=${slots}&stats=${stats}&current=${useCurrent}`,undefined,signal);
- return {...s.m,from:s.from,to:s.to,outages:s.outages,outageCount:s.outageCount??s.outages.length,longestMs:s.longestMs}
+ return {...s.m,from:s.from,to:s.to,outages:s.outages,outageCount:s.outageCount??s.outages.length,longestMs:s.longestMs,estimated:s.estimated}
 }
 // A bounded browser snapshot keeps inserts, recoveries and retention from moving a page.
 let deviceOutages=null,groupOutages=null;
@@ -762,7 +762,7 @@ async function outageTable(signal){
  el('content').innerHTML=`<div class="pane"><div class="flex filters wrap"><span>${eventCount(view)} · ${rangeLabel(...range)}</span>${refresh}${pageButtons(rows.length-rowPage*50)}</div>${incidents(rows.slice(rowPage*50,rowPage*50+50))}</div>`;el('content').scrollTop=0
 }
 function statRows(m){
- return [[['Coverage',coverage(m)],['Known slots',count(m.scheduled||0)],['Skipped',count(m.skip||0)],['Timestamp collisions',count(m.collisions||0)],['Pings sent',count(m.sent)],['Replies',count(m.success)],['Network failures',count(m.lost)],['Check errors',count(m.checkErrors)],['Loss',pct(m.loss)],['Reply rate',pct(m.sent?100-m.loss:null)],['Jitter',avgMs(m.jitter)]],[['Minimum',ms(m.min)],['Minimum at',m.minAt?dateTime(m.minAt):'—'],['Average',avgMs(m.avg)],['Median',avgMs(m.median)],['95th percentile',ms(m.p95)],['Maximum',ms(m.max)],['Maximum at',m.maxAt?dateTime(m.maxAt):'—'],['High latency',count(m.high-m.criticalCount)],['Critical latency',count(m.criticalCount)],['Unverified thresholds',count(m.unverified)]],[['Interruptions',m.outageCount],['Estimated no-reply time',dur(m.downSecs)],['Longest interruption',incidentDuration(m.longestMs)],['Thresholds',useCurrent?'Current':'Historical']]]
+ return [[['Coverage',coverage(m)],['Known slots',count(m.scheduled||0)],['Skipped',count(m.skip||0)],['Timestamp collisions',count(m.collisions||0)],['Pings sent',count(m.sent)],['Replies',count(m.success)],['Network failures',count(m.lost)],['Check errors',count(m.checkErrors)],['Loss',pct(m.loss)],['Reply rate',pct(m.sent?100-m.loss:null)],['Jitter',avgMs(m.jitter)]],[['Minimum',ms(m.min)],['Minimum at',m.minAt?dateTime(m.minAt):'—'],['Average',avgMs(m.avg)],['Median',avgMs(m.median)],['95th percentile',ms(m.p95)],['Maximum',ms(m.max)],['Maximum at',m.maxAt?dateTime(m.maxAt):'—'],['High latency',count(m.high-m.criticalCount)],['Critical latency',count(m.criticalCount)],['Unverified thresholds',count(m.unverified)]],[['Interruptions',m.outageCount],['Estimated no-reply time',dur(m.downSecs)],['Longest interruption',(m.estimated&&m.longestMs!=null?'~':'')+incidentDuration(m.longestMs)],['Thresholds',useCurrent?'Current':'Historical']]]
 }
 function tracking(m){
  const p=m.tracking;

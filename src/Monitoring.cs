@@ -531,20 +531,21 @@ static class Readings {
  }
  // Call within the same read transaction as the chart or outage list.
  // Only overflow needs a second, unordered pass. Never retain the full history.
- public static (List<Incident> Rows,long Total,long? LongestMs) EventWindow(
+ public static (List<Incident> Rows,long Total,long? LongestMs,bool Estimated) EventWindow(
    SqliteConnection c,long a,long z,int[] ids,CancellationToken ct,Func<Incident,long?>? duration=null){
   var tick=Environment.TickCount64;
   var rows=EventRows(c,a,z,ids,EventLimit+1,tick,ct).ToList();
   var overflow=rows.Count>EventLimit;
   if(overflow)rows.RemoveAt(EventLimit);
   long count=0;
-  long? longest=0;
+  long? longest=0;bool estimated=false;
   foreach(var item in overflow?EventRows(c,a,z,ids,null,tick,ct):rows){
    count++;
+   estimated|=item.Uncertain;
    if(duration!=null&&longest.HasValue)
     longest=duration(item) is long ms?Math.Max(longest.Value,ms):null;
   }
-  return(rows,count,duration==null?null:longest);
+  return(rows,count,duration==null?null:longest,estimated);
  }
  public static List<Incident> ReportEvents(SqliteConnection c,long a,long z,int[] ids,long tick,CancellationToken ct){
   var rows=EventRows(c,a,z,ids,EventLimit+1,tick,ct).ToList();

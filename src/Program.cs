@@ -371,8 +371,8 @@ app.MapGet("/api/series",async (HttpContext ctx,int id,long from,long to,int slo
   long nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
   long? Duration(Incident e)=>e.OverlapMs(a,z,nowMs);
   var view=Readings.EventWindow(c,a,z,[id],ct,Duration);
-  return Results.Ok(new{m,from=a,to=z,outageCount=view.Total,longestMs=view.LongestMs,truncated=view.Total>view.Rows.Count,
-   outages=view.Rows.Select(e=>new{a=Math.Max(a,e.A),durationMs=Duration(e),end=Math.Max(Math.Max(a,e.A),Math.Min(z+1,e.Z??e.Ended??e.Last+1))})});
+  return Results.Ok(new{m,from=a,to=z,outageCount=view.Total,longestMs=view.LongestMs,estimated=view.Estimated,truncated=view.Total>view.Rows.Count,
+   outages=view.Rows.Select(e=>new{a=Math.Max(a,e.A),durationMs=Duration(e),uncertain=e.Uncertain,end=Math.Max(Math.Max(a,e.A),Math.Min(z+1,e.Z??e.Ended??e.Last+1))})});
  }finally{heavy.Release();}
 });
 app.MapGet("/api/history",(int id,long from,long to,string filter,double threshold,int page,string? through,bool? current,long? beforeTime,long? beforeId)=>{
