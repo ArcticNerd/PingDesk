@@ -244,7 +244,7 @@ function storePrefs(){
 function stored(){try{return JSON.parse(localStorage.getItem(prefsKey()))||{}}catch{return {}}}
 function config(){
  const {revision,nextId,devices,groups,interval,keep,limit}=state;
- return {revision,nextId,interval,keep,limit,limits:state.limits??null,devices:devices.map(({id,ip,name,groups,interval,paused,parent,limits,info})=>({id,ip,name,groups,info:info??null,interval,paused:!!paused,parent:parent||0,limits:limits??null})),groups}
+ return {revision,nextId,interval,keep,limit,automaticBackups:state.automaticBackups!==false,limits:state.limits??null,devices:devices.map(({id,ip,name,groups,interval,paused,parent,limits,info})=>({id,ip,name,groups,info:info??null,interval,paused:!!paused,parent:parent||0,limits:limits??null})),groups}
 }
 async function api(path,data){
  const res=await fetch('/api/'+path,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-PingDesk':'1'},body:JSON.stringify(data)});
@@ -357,8 +357,19 @@ async function enter(){
  const data=await api('who');
  if(data.logged){await loadSnapshot(true);return}
  const first=data.setup;
- if(first&&!data.local){modal('Set up PingDesk on the server','<div class="form">Open the dashboard on the server using localhost to create the first administrator account.</div>');el('dialog').querySelector('button').remove();return}
- form(first?'Create the first administrator':'Sign in to PingDesk',`<div class="brand flex">${icon('pulse')} PingDesk</div>${location.protocol==='http:'?'<small>HTTP is unencrypted. Sign in only on a trusted network.</small>':''}`+field('name','Username',first?'admin':'','text','autocomplete="username" required maxlength="48"')+field('password',first?'Password · at least 12 characters':'Password','','password',`required autocomplete="${first?'new-password':'current-password'}"`)+(first?field('again','Confirm password','','password','required autocomplete="new-password"'):''),first?'Create account':'Sign in',f=>{
+ if(first&&!data.local){
+  modal('Create your first administrator',`<div class="form">
+   <p>To protect this installation, create the account on the server or through an SSH tunnel.</p>
+   <details class="adv" open><summary>Headless Linux server</summary>
+    <p>Run this on your computer, replacing USER and SERVER with your SSH login and host.</p>
+    <code style="display:block;overflow-wrap:anywhere">ssh -N -L 127.0.0.1:18843:127.0.0.1:${location.port||(location.protocol==='https:'?'443':'80')} USER@SERVER</code>
+    <p>Keep the tunnel open and visit <a href="${location.protocol}//127.0.0.1:18843/" target="_blank" rel="noopener">${location.protocol}//127.0.0.1:18843/</a> to choose your administrator username and password.</p>
+   </details>
+   <small>Already created the account on the server? Reload to sign in.</small>
+   <a class="primary" href="/">Reload sign-in</a></div>`);
+  el('dialog').querySelector('button').remove();return
+ }
+ form(first?'Create the first administrator':'Sign in to PingDesk',`<div class="brand flex">${icon('pulse')} PingDesk</div>${location.protocol==='http:'?'<small>HTTP is unencrypted. Sign in only on a trusted network.</small>':''}`+field('name',first?'Administrator username':'Username','','text','autocomplete="username" required maxlength="48"'+(first?' pattern="[a-zA-Z0-9._\\-]{1,48}" title="Use letters, numbers, dots, underscores or hyphens."':''))+field('password',first?'Password · at least 12 characters':'Password','','password',`${first?'minlength="12" maxlength="256" ':''}required autocomplete="${first?'new-password':'current-password'}"`)+(first?field('again','Confirm password','','password','required autocomplete="new-password"'):''),first?'Create account':'Sign in',f=>{
   if(first&&f.again!==f.password)return 'Passwords do not match.';
   api(first?'setup':'login',{name:f.name.trim(),password:f.password,role:'Admin'}).then(()=>location.reload()).catch(e=>{el('error').hidden=false;el('error').textContent=e.message})
  });
@@ -375,7 +386,7 @@ function accountEdit(arg){
 }
 async function health(){
  const h=await api('health');
- modal('Server health',`<div class="form"><h3>Monitoring since startup</h3>${[['Started',h.scheduler.attempts],['Completed',h.scheduler.completed],['Results saved',h.scheduler.persisted],['Skipped slots',h.scheduler.skipped],['Cancelled',h.scheduler.cancelled],['Timestamp collisions',h.scheduler.collisions],['Discarded after removal',h.scheduler.discarded],['Pending writes',h.scheduler.backlog],['Stale devices',h.scheduler.stale]].map(([label,n])=>metric(label,count(n))).join('')}<h3>History cleanup</h3>${h.cleanup?metric('Last completed',dateTime(h.cleanup.finished))+metric('Readings removed',count(h.cleanup.samples))+metric('Incidents removed',count(h.cleanup.incidents))+(h.cleanup.preservedIds?'<p class="err">History preserved for '+count(h.cleanup.preservedIds)+' device IDs with inconsistent or missing removal records. Check the service log.</p>':''):'Pending'}<h3>Storage and service</h3>${metric('PingDesk version',esc(h.version))}${metric('Database schema',h.schema)}<details><summary>Build identity</summary><code style="overflow-wrap:anywhere">${esc(h.build)}</code></details>${metric('Database size',(h.size/1048576).toFixed(1)+' MB')}${metric('Last write',h.last?dateTime(h.last):'Waiting for a ping')}${metric('Daily backup',esc(h.backup||'Pending'))}${h.backupError?'<p class="err">'+esc(h.backupError)+'</p>':''}${metric('Connection',h.scheme==='http'?'HTTP (unencrypted)':'HTTPS')}${h.expires?metric('TLS certificate expires',h.expires):''}<p>Data directory</p><div style="overflow-wrap:anywhere" class="mono">${esc(h.folder)}</div>${b('settings','Back','','border')}</div>`)
+ modal('Server health',`<div class="form"><h3>Monitoring since startup</h3>${[['Started',h.scheduler.attempts],['Completed',h.scheduler.completed],['Results saved',h.scheduler.persisted],['Skipped slots',h.scheduler.skipped],['Cancelled',h.scheduler.cancelled],['Timestamp collisions',h.scheduler.collisions],['Discarded after removal',h.scheduler.discarded],['Pending writes',h.scheduler.backlog],['Stale devices',h.scheduler.stale]].map(([label,n])=>metric(label,count(n))).join('')}<h3>History cleanup</h3>${h.cleanup?metric('Last completed',dateTime(h.cleanup.finished))+metric('Readings removed',count(h.cleanup.samples))+metric('Incidents removed',count(h.cleanup.incidents))+(h.cleanup.preservedIds?'<p class="err">History preserved for '+count(h.cleanup.preservedIds)+' device IDs with inconsistent or missing removal records. Check the service log.</p>':''):'Pending'}<h3>Storage and service</h3>${metric('PingDesk version',esc(h.version))}${metric('Database schema',h.schema)}<details><summary>Build identity</summary><code style="overflow-wrap:anywhere">${esc(h.build)}</code></details>${metric('Database size',(h.size/1048576).toFixed(1)+' MB')}${metric('Last write',h.last?dateTime(h.last):'Waiting for a ping')}${metric('Automatic backups',h.automaticBackups===false?'Off':'On')}${metric('Daily backup',esc(h.backup||(h.automaticBackups===false?'None':'Pending')))}${metric('Weekly backup',esc(h.weeklyBackup||(h.automaticBackups===false?'None':'Pending')))}${h.backupError?'<p class="err">'+esc(h.backupError)+'</p>':''}${metric('Connection',h.scheme==='http'?'HTTP (unencrypted)':'HTTPS')}${h.expires?metric('TLS certificate expires',h.expires):''}<p>Data directory</p><div style="overflow-wrap:anywhere" class="mono">${esc(h.folder)}</div>${b('settings','Back','','border')}</div>`)
 }
 function settings(){
  const allowed=admin();
@@ -383,7 +394,7 @@ function settings(){
  if(allowed&&+f.keep<state.keep&&!confirm('Permanently remove records older than '+f.keep+' days?'))return 'Retention unchanged.';
  const local=()=>{state.typeIcons=!!f.typeIcons;state.layout=f.layout;selected=0;full=false};
  if(!allowed){local();dismiss();render();return}
- return commitConfig('Settings saved',cfg=>Object.assign(cfg,{interval:+f.interval,limit:+f.limit,keep:+f.keep,limits:limitsFrom(f)}),local)
+ return commitConfig('Settings saved',cfg=>Object.assign(cfg,{interval:+f.interval,limit:+f.limit,keep:+f.keep,automaticBackups:!!f.automaticBackups,limits:limitsFrom(f)}),local)
  },'<small class="grow">PingDesk v__PINGDESK_VERSION__</small>')
 }
 
@@ -705,7 +716,8 @@ function advanced(item={},kind='device'){
  '</div><small>'+(server?'Leave blank to use the defaults above.':'Blank values inherit from the first assigned group with a value, then the server.')+
  (device&&item.id?'<br>Effective now: '+p.warn+' / '+p.critical+' ms · '+p.loss+' / '+p.lossCritical+'% loss · '+p.misses+' misses · '+p.timeout+' ms timeout.'+
  (item.groups.length?'<br>Group priority: '+item.groups.map(i=>esc(groupTitle(i))).join(' → '):''):'')+
- '</small></details>'
+ '</small>'+(server?`<label class="flex" style="margin-top:12px"><input type="checkbox" name="automaticBackups" ${item.automaticBackups!==false?'checked':''} aria-describedby="pd-backup-note">Automatic database backups</label>
+ <small id="pd-backup-note">With devices configured, PingDesk keeps one daily and one weekly copy. Backups run after 02:00 server time. The week starts Monday. Turning this off keeps existing copies and still allows manual and upgrade backups.</small>`:'')+'</details>'
 }
 function limitsFrom(f){
  const vals=limitFields.filter(([k])=>+f['rule_'+k]>0).map(([k])=>[k,+f['rule_'+k]]);
