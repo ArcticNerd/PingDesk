@@ -1,3 +1,4 @@
+if(args is ["--backup-fault"]){await BackupFaultChecks.Run();return;}
 LiveChecks.Run(Path.Combine("work","qa","live-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 await ServiceChecks.Run();
 await ScheduleChecks.Run();

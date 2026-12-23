@@ -563,8 +563,16 @@ class Db {
   var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false,DefaultTimeout=timeout}.ToString());
   try{c.Open();return c;}catch{c.Dispose();throw;}
  }
- public static BackupInfo InspectBackup(string path){
-  using var c=OpenBackup(Path.GetFullPath(path),SqliteOpenMode.ReadOnly);
+ public static BackupInfo InspectBackup(string path)=>InspectBackup(path,default);
+ static BackupInfo InspectBackup(string path,CancellationToken stop){
+  stop.ThrowIfCancellationRequested();
+  using var c=OpenBackup(Path.GetFullPath(path),SqliteOpenMode.ReadOnly,stop.CanBeCanceled?1:30);
+  // This dedicated, unpooled connection owns the handler until it is closed.
+  if(stop.CanBeCanceled)SQLitePCL.raw.sqlite3_progress_handler(c.Handle!,4096,_=>stop.IsCancellationRequested?1:0,null);
+  try{return VerifyContents(c);}
+  catch(Exception)when(stop.IsCancellationRequested){throw new OperationCanceledException(stop);}
+ }
+ static BackupInfo VerifyContents(SqliteConnection c){
   using var test=c.Cmd("pragma quick_check");
   if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup failed SQLite quick_check.");
   long schema=ValidateStore(c,allowMinimalLegacy:true).Version;
@@ -592,8 +600,25 @@ class Db {
    throw new IOException("Cannot publish backup without overwriting: "+error.Message,error);
   }
  }
+ public sealed record BackupTiming(string Kind,long CopyMs,long VerifyMs);
+ public volatile BackupTiming? LastAutomaticCopy;
+ // A deferred read pins the WAL snapshot across steps, even on a busy monitor.
+ // Step only the scheduled copy. Manual and migration backups keep their existing path.
+ static void CopyScheduled(SqliteConnection source,SqliteConnection destination,CancellationToken stop){
+  stop.ThrowIfCancellationRequested();
+  using var snapshot=source.BeginTransaction(deferred:true);
+  using(var pin=source.Cmd("select high from ledger")){pin.Transaction=snapshot;pin.ExecuteScalar();}
+  using var handle=SQLitePCL.raw.sqlite3_backup_init(destination.Handle!,"main",source.Handle!,"main");
+  if(handle==null||handle.IsInvalid)throw new Invalid("Could not start the scheduled backup.");
+  while(true){
+   stop.ThrowIfCancellationRequested();
+   var code=SQLitePCL.raw.sqlite3_backup_step(handle,128);
+   if(code==SQLitePCL.raw.SQLITE_DONE)break;
+   if(code!=SQLitePCL.raw.SQLITE_OK)throw new IOException("Scheduled backup copy failed (SQLite "+code+").");
+  }
+ }
  public string Backup(string? dest=null,string kind="manual")=>Backup(dest,kind,null);
- string Backup(string? dest,string kind,long? created,Action<string,string,BackupInfo>? publish=null){
+ string Backup(string? dest,string kind,long? created,Action<string,string,BackupInfo>? publish=null,CancellationToken stop=default){
   if(publish==null&&dest!=null&&(File.Exists(dest)||Directory.Exists(dest)))throw new Invalid("Choose a new backup filename.");
   if(dest==null)Directory.CreateDirectory(BackupDir);
   var dir=dest==null?BackupDir:Path.GetDirectoryName(Path.GetFullPath(dest))!;
@@ -603,8 +628,17 @@ class Db {
   using(File.Open(temp,options)){}
   try{
    BackupInfo info;
+   var timer=System.Diagnostics.Stopwatch.StartNew();
    using(var to=OpenBackup(temp,SqliteOpenMode.ReadWrite)){
-    using(var source=Open())source.BackupDatabase(to);
+    if(publish==null){
+     using var source=Open();
+     source.BackupDatabase(to);
+    }else{
+     // Use a short busy timeout on this unpooled reader only.
+     using var source=OpenBackup(Path.Combine(Folder,"PingDesk.db"),SqliteOpenMode.ReadOnly,timeout:1);
+     CopyScheduled(source,to,stop);
+    }
+    stop.ThrowIfCancellationRequested();
     // Publish a self-contained file. A WAL or SHM cannot travel with a rename.
     using var mode=to.Cmd("pragma journal_mode=DELETE");
     if(!string.Equals((string?)mode.ExecuteScalar(),"delete",StringComparison.OrdinalIgnoreCase))throw new Invalid("Cannot make a standalone backup.");
@@ -620,7 +654,10 @@ class Db {
      insert or replace into pingdesk_backup values(1,$s,$o,$b,$k,$t)",("$s",schema),("$o",origin),("$b",Build),("$k",kind),("$t",info.CreatedUtc));
     stamp.ExecuteNonQuery();
    }
-   if(InspectBackup(temp)!=info)throw new Invalid("Backup verification failed.");
+   long copied=timer.ElapsedMilliseconds;
+   if(InspectBackup(temp,stop)!=info)throw new Invalid("Backup verification failed.");
+   stop.ThrowIfCancellationRequested();
+   if(publish!=null)LastAutomaticCopy=new(kind,copied,timer.ElapsedMilliseconds-copied);
    string prefix=kind=="upgrade"?$"Before-{SchemaVersion}":"Manual";
    var final=Path.GetFullPath(dest??Path.Combine(dir,$"{prefix}-schema{info.Schema}-by-v{AppVersion}-{DateTime.UtcNow:yyyyMMdd-HHmmss}Z-{Guid.NewGuid():N}.db"));
    if(publish==null){
@@ -667,12 +704,12 @@ class Db {
   using var c=OpenBackup(path,SqliteOpenMode.ReadOnly,timeout:1);
   return BackupMetadata(c,VersionOf(c));
  }
- static RollingBackup? ReadSlot(string path,BackupSlot slot,bool verify=false){
+ static RollingBackup? ReadSlot(string path,BackupSlot slot,bool verify=false,CancellationToken stop=default){
   var file=IdentifySlot(path);
   if(file==null)return null;
   BackupInfo stamp;
   try{
-   stamp=verify?InspectBackup(path):ReadBackupStamp(path);
+   stamp=verify?InspectBackup(path,stop):ReadBackupStamp(path);
    if(stamp.Kind!=slot.Kind||stamp.CreatedUtc<=0||file!=IdentifySlot(path))throw new BackupCollision(path);
    _=DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc);
   }catch(Exception e)when(e is Invalid or SqliteException or InvalidCastException or InvalidOperationException
@@ -719,7 +756,7 @@ class Db {
   RollingBackup? previous;
   try{
    var identity=IdentifySlot(path);
-   previous=identity==cached?.File?cached:ReadSlot(path,slot,verify:true);
+   previous=identity==cached?.File?cached:ReadSlot(path,slot,verify:true,stop:stop);
    if(previous!=null){
     var saved=DateTimeOffset.FromUnixTimeSeconds(previous.Stamp.CreatedUtc).LocalDateTime;
     if(slot.Period(saved)>slot.Period(now.LocalDateTime))throw new FutureBackup(path);
@@ -734,7 +771,7 @@ class Db {
    var saved=DateTimeOffset.FromUnixTimeSeconds(previous.Stamp.CreatedUtc).LocalDateTime;
    if(slot.Period(saved)==slot.Period(now.LocalDateTime))return;
    slot.Verified=null;
-   if(ReadSlot(path,slot,verify:true)!=previous)throw new BackupCollision(path);
+   if(ReadSlot(path,slot,verify:true,stop:stop)!=previous)throw new BackupCollision(path);
    slot.Verified=previous;
   }
   var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
@@ -742,7 +779,8 @@ class Db {
   Directory.CreateDirectory(BackupDir);
   Backup(path,slot.Kind,now.ToUnixTimeSeconds(),(temp,final,stamp)=>{
    if(ReadSlot(final,slot)!=previous)throw new BackupCollision(final);
-   lock(Gate){
+   while(!Monitor.TryEnter(Gate,100))stop.ThrowIfCancellationRequested();
+   try{
     stop.ThrowIfCancellationRequested();
     if(!State.AutomaticBackupsEnabled||State.Devices.Length==0)return;
     if(IdentifySlot(final)!=previous?.File)throw new BackupCollision(final);
@@ -752,8 +790,8 @@ class Db {
     else File.Move(temp,final,overwrite:true);
     var published=IdentifySlot(final);
     slot.Verified=published==null?null:new(published,stamp);
-   }
-  });
+   }finally{Monitor.Exit(Gate);}
+  },stop);
  }
  public void OnStart(){
   using var db=Open();

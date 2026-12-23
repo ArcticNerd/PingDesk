@@ -356,7 +356,7 @@ app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
 app.MapPost("/api/users",(AccountChange change,HttpContext c)=>accounts.Change(c,Actor(c),change));
-app.MapGet("/api/health",async ()=>new{exports=await Reports.Health(db),version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,retention=db.RetentionStatus(),size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),weeklyBackup=db.LatestWeeklyBackup(),automaticBackups=db.State.AutomaticBackupsEnabled,backupError=db.BackupError});
+app.MapGet("/api/health",async ()=>new{exports=await Reports.Health(db),version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,retention=db.RetentionStatus(),size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),weeklyBackup=db.LatestWeeklyBackup(),automaticBackups=db.State.AutomaticBackupsEnabled,backupError=db.BackupError,lastAutomaticCopy=db.LastAutomaticCopy});
 using var dashboards=new SemaphoreSlim(2);
 app.MapGet("/api/state",async (HttpContext c)=>{
  await dashboards.WaitAsync(c.RequestAborted);

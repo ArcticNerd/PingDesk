@@ -49,6 +49,7 @@ static class RotationChecks {
    if(day is 5 or 13)weeklyRun=now;
    var config=db.Save(db.State,admin);
    db.AutomaticBackup(now);
+   if(db.LastAutomaticCopy is not {CopyMs:>=0,VerifyMs:>=0})throw new Exception("Automatic copy timing missing");
    AssertStamp(daily,"daily",now);
    AssertStamp(weekly,"weekly",weeklyRun);
    if(ReadRevision(daily)!=config.Revision)throw new Exception("Daily backup did not capture current configuration");
