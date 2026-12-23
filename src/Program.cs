@@ -423,8 +423,10 @@ app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,strin
  string name=Regex.Replace(string.Join("_vs_",names),@"[^\p{L}\p{N}.-]+","_");
  name=name[..Math.Min(135,name.Length)];
  await heavy.WaitAsync(c.RequestAborted);
- try{await Readings.Csv(db,s,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv",current==true);}
- finally{heavy.Release();}
+ try{
+  Reports.RequireStorage(db);
+  await Readings.Csv(db,s,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv",current==true);
+ }finally{heavy.Release();}
 });
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
 app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});

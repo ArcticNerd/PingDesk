@@ -30,6 +30,9 @@ static class Reports {
    return "Check free space and service write permissions on the Exports directory.";
   }
  }
+ public static void RequireStorage(Db db){
+  if(Storage(Path.Combine(db.Folder,"Exports")) is string error)throw new Invalid(error);
+ }
  public static async Task<object> Health(Db db){
   var graphics=await ExportGraphics.Status;
   var error=Storage(Path.Combine(db.Folder,"Exports"));
@@ -54,7 +57,7 @@ static class Reports {
    if(devices.Length!=req.Ids.Length)throw new Invalid("Refresh the device list.");
    if(req.Format is "pdf" or "both" && !req.Sections.Intersect(["summary","graphs","comparison","loss","outages","raw"]).Any())throw new Invalid("Choose PDF content.");
    if(req.Format!="csv"&&await ExportGraphics.Status is {GraphicsReady:false} graphics)throw new Invalid(graphics.GraphicsMessage);
-   if(Storage(folder) is string error)throw new Invalid(error);
+   RequireStorage(db);
    var id=Guid.NewGuid().ToString("N");
    var j=new ReportJob(db,cfg,user,devices,req,Path.Combine(folder,id+".tmp"));
    lock(gate){
