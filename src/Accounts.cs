@@ -9,13 +9,31 @@ record AccountChange(string Name,string? Role=null,string? Password=null,string?
 record FirstAdministrator(string Name,string? Password);
 record SignInState(bool Setup,bool Local,bool Logged);
 
-class Accounts(Db db,bool allowRemoteSetup=false){
+class Accounts(Db db,bool allowRemoteSetup=false,TimeProvider? clock=null){
  public SignInState Who(HttpContext ctx){
   lock(db.Gate)return new(Empty(),Local(ctx),Current(ctx)!=null);
  }
 
  readonly ConcurrentDictionary<string,Session> tickets=new();
- readonly Dictionary<string,(int Count,long Until)> tries=new();
+ readonly Dictionary<string,(int Count,DateTime Until)> tries=new();
+ // Each live key has one deadline. Logout, revocation and successful login
+ // remove the deadline immediately, even after repeated logins from one origin.
+ readonly SortedSet<(DateTime Until,string Key)> ticketExpiry=new(),tryExpiry=new();
+ DateTime Now=>(clock??TimeProvider.System).GetUtcNow().UtcDateTime;
+ void RemoveTicket(string key){
+  if(tickets.TryRemove(key,out var session))ticketExpiry.Remove((session.Until,key));
+ }
+ void ForgetAttempts(string key){
+  if(tries.Remove(key,out var entry))tryExpiry.Remove((entry.Until,key));
+ }
+ internal (int Tickets,int Origins) Prune(){
+  lock(db.Gate){
+   var now=Now;
+   for(int i=0;i<64&&ticketExpiry.Count>0&&ticketExpiry.Min.Until<=now;i++)RemoveTicket(ticketExpiry.Min.Key);
+   for(int i=0;i<64&&tryExpiry.Count>0&&tryExpiry.Min.Until<=now;i++)ForgetAttempts(tryExpiry.Min.Key);
+   return (ticketExpiry.Count,tryExpiry.Count);
+  }
+ }
  static string Cookie(HttpContext ctx)=>ctx.Request.IsHttps?"__Host-pingdesk":"pingdesk-http";
  public bool Empty(){
   using var c=db.Open();using var q=c.Cmd("select count(*) from users");
@@ -23,12 +41,12 @@ class Accounts(Db db,bool allowRemoteSetup=false){
  }
  public static bool Local(HttpContext ctx)=>ctx.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6?ip.MapToIPv4():ip);
  public Session? Current(HttpContext ctx){
-  if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key)&&tickets.TryGetValue(key,out var sess)&&sess.Until>DateTime.UtcNow)return sess;
+  if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key)&&tickets.TryGetValue(key,out var sess)&&sess.Until>Now)return sess;
   return null;
  }
  public void Logout(HttpContext ctx){
   lock(db.Gate){
-   if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key))tickets.TryRemove(key,out _);
+   if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key))RemoveTicket(key);
   }
   ctx.Response.Cookies.Delete(Cookie(ctx),new(){Secure=ctx.Request.IsHttps,Path="/"});
  }
@@ -52,7 +70,7 @@ class Accounts(Db db,bool allowRemoteSetup=false){
  }
  void Revoke(string name){
   foreach(var pair in tickets.Where(p=>string.Equals(p.Value.Name,name,StringComparison.OrdinalIgnoreCase)))
-   tickets.TryRemove(pair.Key,out _);
+   RemoveTicket(pair.Key);
  }
  static bool Role(string? role)=>role is "Admin" or "Operator" or "Viewer";
  static void Insert(SqliteConnection connection,SqliteTransaction tx,string name,string role,(byte[] Salt,byte[] Hash) credentials){
@@ -158,32 +176,119 @@ class Accounts(Db db,bool allowRemoteSetup=false){
   }
  }
 
- public IResult Login(HttpContext ctx,User u,bool initial){
-  if(initial){
-   if(ctx.Connection.RemoteIpAddress==null||(!allowRemoteSetup&&!Local(ctx)))return Results.StatusCode(403);
-   lock(db.Gate)if(!Empty())return Results.StatusCode(403);
-   ValidateName(u.Name);
-  }
-  var credentials=initial?Credentials(u.Password):default;
+ record Credential(string Name,string Role,byte[] Salt,byte[] Digest);
+ Credential? Lookup(string name){
+  using var c=db.Open();
+  using var q=c.Cmd("select name,role,salt,hash from users where name=$n",("$n",name));
+  using var r=q.ExecuteReader();
+  return r.Read()?new(r.GetString(0),r.GetString(1),(byte[])r[2],(byte[])r[3]):null;
+ }
+ public IResult Login(HttpContext ctx,User u,bool initial,Action? afterVerification=null){
+  if(ctx.Connection.RemoteIpAddress is not {} address||initial&&!allowRemoteSetup&&!Local(ctx))return Results.StatusCode(403);
+  var key=address.ToString();
+  Credential? saved;
   lock(db.Gate){
-   var key=ctx.Connection.RemoteIpAddress!.ToString();
+   Prune();
+   if(initial){
+    if(!Empty())return Results.StatusCode(403);
+    ValidateName(u.Name);
+    ValidatePassword(u.Password);
+   }
    var entry=tries.GetValueOrDefault(key);
-   if(entry.Until<=Db.Time)entry=(0,Db.Time+60);
+   if(entry.Until<=Now){
+    ForgetAttempts(key);
+    entry=(0,Now.AddMinutes(1));
+    tryExpiry.Add((entry.Until,key));
+   }
    if(entry.Count>=8)throw new Invalid("Too many attempts. Wait one minute.");
-   if(initial&&!CreateFirstAdministrator(u.Name,credentials))return Results.StatusCode(403);
    tries[key]=(entry.Count+1,entry.Until);
    if(u.Password==null||u.Password.Length>256||u.Name==null)throw new Invalid("Check your login.");
-   using var c=db.Open();using var q=c.Cmd("select salt,hash,role,name from users where name=$n",("$n",u.Name));using var r=q.ExecuteReader();
-   bool found=r.Read();
-   var derived=Hash(u.Password,found?(byte[])r[0]:new byte[16]);
-   if(!found||!CryptographicOperations.FixedTimeEquals(derived,(byte[])r[1]))throw new Invalid("Check the username and password.");
-   tries.Remove(key);Logout(ctx);
-   foreach(var p in tickets.Where(p=>p.Value.Until<=DateTime.UtcNow))tickets.TryRemove(p.Key,out _);
+   saved=initial?null:Lookup(u.Name);
+  }
+  // No writer gate, SQLite connection or read snapshot during PBKDF2.
+  var salt=saved?.Salt??RandomNumberGenerator.GetBytes(16);
+  var derived=Hash(u.Password,salt);
+  if(!initial&&(!CryptographicOperations.FixedTimeEquals(derived,saved?.Digest??new byte[32])||saved==null))
+   throw new Invalid("Check the username and password.");
+  afterVerification?.Invoke();
+  lock(db.Gate){
+   if(initial){
+    if(!CreateFirstAdministrator(u.Name,(salt,derived)))return Results.StatusCode(403);
+   }else{
+    var current=Lookup(u.Name);
+    if(current==null||current.Name!=saved!.Name||current.Role!=saved.Role||
+       !CryptographicOperations.FixedTimeEquals(current.Salt,salt)||
+       !CryptographicOperations.FixedTimeEquals(current.Digest,derived))
+     throw new Invalid("Check the username and password.");
+   }
+   ForgetAttempts(key);
+   Logout(ctx);
    var token=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-   var session=new Session(r.GetString(3),r.GetString(2),DateTime.UtcNow.AddHours(12));
+   var session=new Session(saved?.Name??u.Name,saved?.Role??"Admin",Now.AddHours(12));
    tickets[token]=session;
+   ticketExpiry.Add((session.Until,token));
    ctx.Response.Cookies.Append(Cookie(ctx),token,new(){HttpOnly=true,Secure=ctx.Request.IsHttps,SameSite=SameSiteMode.Strict,Path="/",Expires=session.Until});
    return Results.Ok(new{ok=true});
   }
+ }
+}
+
+sealed class AccountCleanup(Accounts accounts):BackgroundService{
+ protected override async Task ExecuteAsync(CancellationToken stop){
+  using var timer=new PeriodicTimer(TimeSpan.FromMinutes(1));
+  while(await timer.WaitForNextTickAsync(stop))accounts.Prune();
+ }
+}
+
+static class RouteAccess{
+ // During upgrade acceptance the host exposes only the loopback readiness check.
+ public static bool UpgradeProbe(HttpContext context)=>
+  HttpMethods.IsGet(context.Request.Method)&&context.Request.Path=="/api/upgrade-ready"&&Accounts.Local(context);
+ enum Level{Public,Viewer,Operator,Admin}
+ static readonly Dictionary<(string Method,string Path),Level> rules=new(){
+  [("GET","/")]=Level.Public,
+  [("GET","/api/who")]=Level.Public,
+  [("POST","/api/setup")]=Level.Public,
+  [("POST","/api/login")]=Level.Public,
+  [("POST","/api/logout")]=Level.Public,
+  [("GET","/favicon.ico")]=Level.Viewer,
+  [("GET","/api/state")]=Level.Viewer,
+  [("GET","/api/series")]=Level.Viewer,
+  [("GET","/api/history")]=Level.Viewer,
+  [("GET","/api/history-limit")]=Level.Viewer,
+  [("GET","/api/events")]=Level.Viewer,
+  [("GET","/api/export")]=Level.Viewer,
+  [("GET","/api/activity")]=Level.Viewer,
+  [("POST","/api/reports")]=Level.Viewer,
+  [("GET","/api/reports/{id}")]=Level.Viewer,
+  [("GET","/api/reports/{id}/file")]=Level.Viewer,
+  [("POST","/api/reports/{id}/cancel")]=Level.Viewer,
+  [("POST","/api/config")]=Level.Operator,
+  [("POST","/api/activity")]=Level.Operator,
+  [("GET","/api/users")]=Level.Admin,
+  [("POST","/api/users")]=Level.Admin,
+  [("GET","/api/health")]=Level.Admin
+ };
+ public static void Validate(IEndpointRouteBuilder app){
+  var remaining=rules.Keys.ToHashSet();
+  foreach(var endpoint in app.DataSources.SelectMany(source=>source.Endpoints)){
+   if(endpoint is not RouteEndpoint route||route.RoutePattern.RawText is not string path||
+      endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is not {Count:>0} methods)
+    throw new InvalidOperationException($"Missing route or verb for {endpoint.DisplayName}");
+   foreach(var method in methods)if(!remaining.Remove((method,path)))
+    throw new InvalidOperationException($"Unclassified or duplicate route {method} {path}");
+  }
+  if(remaining.Count>0)throw new InvalidOperationException($"Unmapped route policies {string.Join(", ",remaining)}");
+ }
+ public static int Check(string method,string? path,Session? user){
+  if(path==null||!rules.TryGetValue((method,path),out var level))return user==null?401:403;
+  if(level==Level.Public)return 200;
+  if(user==null)return 401;
+  return user.Role switch{
+   "Admin"=>200,
+   "Operator" when level!=Level.Admin=>200,
+   "Viewer" when level==Level.Viewer=>200,
+   _=>403
+  };
  }
 }
