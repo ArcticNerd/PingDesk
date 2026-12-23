@@ -9,6 +9,57 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 string? Option(string name)=>Array.IndexOf(args,name) is int i && i>=0&&i+1<args.Length?args[i+1]:null;
+bool linux=OperatingSystem.IsLinux();
+var dataRoot=linux?Environment.SpecialFolder.LocalApplicationData:Environment.SpecialFolder.CommonApplicationData;
+string DataFolder()=>Path.GetFullPath(Option("--data")??Path.Combine(Environment.GetFolderPath(dataRoot),"PingDesk"));
+static FileStream LockInstance(string data)=>new(Path.Combine(data,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+static void CheckMaintenance(Deployment deployment){
+ if(deployment.PendingId()!=null)throw new Invalid("Update in progress. Finish recovery before maintenance.");
+}
+if(args.Contains("--reset-admin")){
+ try{
+  var name=Option("--reset-admin");
+  var data=Option("--data");
+  if(name==null||name.StartsWith("--",StringComparison.Ordinal)||args.Count(a=>a=="--reset-admin")!=1||
+    (args.Length!=2&&(args.Length!=4||args.Count(a=>a=="--data")!=1||
+    string.IsNullOrWhiteSpace(data)||data.StartsWith("--",StringComparison.Ordinal))))
+   throw new Invalid("Usage: PingDesk [--data PATH] --reset-admin USERNAME");
+  Accounts.ValidateName(name);
+  string resetFolder=DataFolder();
+  if(!File.Exists(Path.Combine(resetFolder,"PingDesk.db")))
+   throw new Invalid("No PingDesk database found. Run the installer first, then run this tool as administrator.");
+
+  using var resetLock=LockInstance(resetFolder);
+  var update=new Deployment(resetFolder);
+  CheckMaintenance(update);
+  if(Console.IsInputRedirected)throw new Invalid("Run administrator reset in an interactive terminal.");
+  Console.Write("New password: ");
+  var password=new StringBuilder();
+  for(;;){
+   var key=Console.ReadKey(true);
+   if(key.Key==ConsoleKey.Enter)break;
+   if(key.Key==ConsoleKey.Backspace){
+    if(password.Length>0)password.Length--;
+   }else if(!char.IsControl(key.KeyChar)){
+    password.Append(key.KeyChar);
+    if(password.Length>256){
+     Console.WriteLine();
+     throw new Invalid("Use a password of 12–256 characters.");
+    }
+   }
+  }
+  Console.WriteLine();
+  var credential=password.ToString();
+  Accounts.ValidatePassword(credential);
+  CheckMaintenance(update);
+  new Accounts(new Db(resetFolder,maintenanceOnly:true)).ResetAdministrator(name,credential);
+  Console.WriteLine("Administrator saved. Restart the service.");
+ }catch(Exception e){
+  Console.Error.WriteLine("Administrator reset failed. "+e.Message);
+  Environment.ExitCode=2;
+ }
+ return;
+}
 if(args.Contains("--version")){
  Console.WriteLine($"PingDesk {Db.Build} (schema {Db.SchemaVersion})");return;
 }
@@ -29,20 +80,18 @@ if(args.Contains("--install")||args.Contains("--remove-service")){
  }
  Environment.ExitCode=Installer.Run(args.Contains("--remove-service"));return;
 }
-bool linux=OperatingSystem.IsLinux();
-var dataRoot=linux?Environment.SpecialFolder.LocalApplicationData:Environment.SpecialFolder.CommonApplicationData;
-string folder=Path.GetFullPath(Option("--data")??Path.Combine(Environment.GetFolderPath(dataRoot),"PingDesk"));
-if((args.Contains("--backup")||args.Contains("--backup-now")||args.Contains("--reset-admin"))&&!File.Exists(Path.Combine(folder,"PingDesk.db"))){
+string folder=DataFolder();
+if((args.Contains("--backup")||args.Contains("--backup-now"))&&!File.Exists(Path.Combine(folder,"PingDesk.db"))){
  Console.Error.WriteLine("No PingDesk database found. Run the installer first, then run this tool as administrator.");
  Environment.ExitCode=2;return;
 }
 if(linux)Directory.CreateDirectory(folder,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
 var deployment=new Deployment(folder);
-bool maintenance=Option("--backup")!=null||args.Contains("--backup-now")||Option("--reset-admin")!=null;
+bool maintenance=Option("--backup")!=null||args.Contains("--backup-now");
 Directory.CreateDirectory(folder);
 bool preflight=args.Contains("--preflight");
 bool check=args.Contains("--check-update")||args.Contains("--check-previous");
-using var instanceLock=maintenance||preflight||check?null:new FileStream(Path.Combine(folder,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+using var instanceLock=maintenance||preflight||check?null:LockInstance(folder);
 Db db;
 try{
  bool tls=!args.Contains("--http");
@@ -58,7 +107,7 @@ try{
   if(id!=null)deployment.Accept(id,tls);
   return;
  }
- if(maintenance&&deployment.PendingId()!=null)throw new Invalid("Update in progress. Finish recovery before maintenance.");
+ if(maintenance)CheckMaintenance(deployment);
  db=new Db(folder,maintenance);
  if(deployment.PendingId() is string waiting)db.AcceptancePath=deployment.Accepted(waiting);
  if(args.Contains("--backup")||args.Contains("--backup-now")){
@@ -70,11 +119,6 @@ try{
  Console.Error.WriteLine($"PingDesk {Db.AppVersion}: {e.Message}");Environment.ExitCode=2;return;
 }
 var accounts=new Accounts(db);
-if(Option("--reset-admin") is string admin){
- Console.Write("New password: ");string pw="";
- for(;;){var k=Console.ReadKey(true);if(k.Key==ConsoleKey.Enter)break;if(k.Key==ConsoleKey.Backspace){if(pw.Length>0)pw=pw[..^1];}else if(!char.IsControl(k.KeyChar))pw+=k.KeyChar;}
- accounts.Set(new(admin,"Admin",pw),null);Console.WriteLine("\nAdministrator saved. Restart the service.");return;
-}
 bool plainHttp=args.Contains("--http");
 if((plainHttp&&args.Contains("--https"))||(args.Contains("--local")&&args.Contains("--lan"))){
  Console.Error.WriteLine("Choose one protocol (--http or --https) and one access mode (--local or --lan).");
@@ -163,7 +207,7 @@ app.MapPost("/api/login",(HttpContext c,User u)=>accounts.Login(c,u,false));
 app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok(new{ok=true});});
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
-app.MapPost("/api/users",(User u,HttpContext c)=>{accounts.Set(u,Actor(c).Name);return Results.Ok(new{ok=true});});
+app.MapPost("/api/users",(AccountChange change,HttpContext c)=>accounts.Change(c,Actor(c),change));
 app.MapGet("/api/health",()=>new{version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),backupError=db.BackupError});
 using var dashboards=new SemaphoreSlim(2);
 app.MapGet("/api/state",async (HttpContext c)=>{
