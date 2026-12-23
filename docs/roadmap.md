@@ -35,6 +35,18 @@ reflect impact on an unattended monitor.
   existing automatic backups, and a retry completed. All 14 Edge fixtures
   passed. PNG and PDF pixel checks verified that report traces broke at
   interruptions.
+- On `9cd7d8e`, the full storage suite passed, including simulated concurrent
+  writes near the export reserve, cancellation of in-flight reads, and
+  preservation of an unmarked nonempty scratch directory. The Windows and
+  Ubuntu WSL x64 archives passed `qa/smoke.py` over HTTP and HTTPS, including
+  report ownership across accounts and separate sessions, downloads and
+  restart. All 14 Edge fixtures passed. A separate two-tab Edge test against
+  the packaged Windows build checked administrator health metrics, saving a
+  consecutive alert count of five, and promptly clearing administrator
+  controls in the first tab after changing accounts in the second.
+
+Native interrupted-upgrade and reboot tests and sustained-load measurements
+remain open.
 
 ## v1.3.4 · Phase 2 monitoring and evidence
 

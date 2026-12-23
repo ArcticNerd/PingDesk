@@ -373,5 +373,7 @@ Account for direct CSV and report files together in the server-owned
 `Exports/.pingdesk-tmp` directory. Charge bytes until the file is removed and
 check the shared budget and 256 MiB free-space reserve while growing files.
 Keep active downloads valid during retirement. Reconcile owned orphan files on
-startup and retry pending deletions. Health exposes current use, cleanup
+startup and retry pending deletions. Validate the scratch ownership marker
+before adopting existing files. Preserve unmarked nonempty directories and
+report that export storage is unavailable. Health exposes current use, cleanup
 failures and read counters.
