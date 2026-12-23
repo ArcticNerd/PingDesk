@@ -21,9 +21,9 @@ history, rolling aggregate metrics and exports. Exclude them from live status
 classification, last value, per-device completion and save progress, and
 incident transitions. Ordinary threshold changes preserve in-flight checks.
 
-The cutoff lives in memory, bounded by configured devices. It adds no schema
-or wire-format change. Restart clears status and interrupts open incidents.
-Recent historical samples can contribute to classification after restart.
+The original implementation through v1.3.3 kept the cutoff in memory. Decision
+017 extends its lifetime through restart. Startup still clears status and
+interrupts open incidents. Wait for a new result before classifying the device.
 
 ## 003 · Drain completed results through one bounded queue
 
@@ -205,3 +205,37 @@ Replace the prompt in 012 with a noninteractive APT step on Ubuntu 22.04,
 when all packages are present. Support `--no-install-deps` for managed hosts
 and keep `--install-deps` compatible. Stop before staging if a dependency
 is missing after installation. Service rollback cannot undo APT changes.
+
+## 017 · Preserve activation and schedule boundaries
+
+Record the reservation high watermark on resume in the optional
+`resume_boundaries` table. The same SQLite transaction publishes configuration,
+policy and ledger changes. Validate the stored sequence against the ledger
+during startup and backup checks. Delete the row on device removal. Existing
+schema 122 databases remain readable. Older releases never recorded the
+cutoff, so the first upgrade cannot reconstruct past resumes from UTC times.
+
+A schedule owns deadlines up to, but excluding, its monotonic retirement
+timestamp. Pause, removal or a change of effective interval ends that
+schedule. A threshold-only change leaves the schedule in place. A completed
+reading still enters the same FIFO, even under backpressure. A paused or
+resumed device cannot inherit its old worker's progress. Per-device incident
+transitions rely on ordered delivery from a single worker per device.
+
+## 018 · Keep current status separate from the selected period
+
+Read the dashboard's samples, gaps, status and incidents through one WAL
+snapshot. Capture control state at the same boundary and release the write
+gate before scanning history. The ordinary time-ordered scan also tracks the
+latest successful sequence. If sequence order diverges from UTC, recount only
+network failures acquired after that reply for the live streak. DNS and
+local failures remain check errors. Rolling alerts still use the configured
+thresholds and the active readings in the current window.
+
+Let a slow detail read finish for an unchanged selection, with at most one
+refresh queued. Discard superseded views and time out detail reads after
+120 seconds. A live poll times out after 30 seconds, marks the detail stale
+and permits a retry. Poll intervals use a monotonic browser clock. A failed
+read after an ambiguous configuration save must leave editing disabled
+until reload. On an identity or role change, reload even at the same
+configuration revision to discard dialogs, requests and cached preferences.

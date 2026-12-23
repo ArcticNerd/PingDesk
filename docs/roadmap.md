@@ -3,6 +3,48 @@
 [PingDesk v1.3.3](releases/v1.3.3.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## Phase 2 · Unreleased monitoring corrections
+
+The following work is in the source checkout after v1.3.3. The published
+v1.3.3 packages predate it.
+
+| Audit task | Change and checks |
+| --- | --- |
+| T05 · M06 | Preserve the resume sequence through restart and verified backup restore. Test continuous devices, same-second pauses and late results in [ProbeTests](../qa/ProbeTests.cs). |
+| T05 · M07 | Pin one read snapshot per poll. Force a pause and a writer commit during an open read in [LiveChecks](../qa/LiveChecks.cs). |
+| T05 · M08 | Preserve completed probes in FIFO order and count only pre-retirement deadlines. Check blocked writes, activation counters and cadence changes in [ScheduleChecks](../qa/ScheduleChecks.cs). |
+| T06 · M10 | On a backward UTC jump, a later reply ends consecutive loss without changing historical bins. Test ties, forward time, check errors and subthreshold rolling loss. |
+| T07 · H08, H09, M05 | Check fixed-date status, delayed replies, navigation, session changes, timeout recovery and uncertain saves with the [browser fixtures](../qa/dashboard.cjs). |
+
+### Evidence for this batch
+
+On the v1.3.3 baseline, QA saw a mixture of two committed batches in 34 of
+38 state polls. After the fix, a run of 500 paired appends had zero mixed
+results in 487 polls. A capacity-one queue preserved both completed readings,
+reported one missed deadline before pause and charged none to the resumed
+device. A synthetic clock trace with 10,000 observations on 100 devices
+produced no incorrect live streaks. Long-running capacity testing remains open.
+
+The combined source candidate `1e2617e` passed eight Edge dashboard checks
+and Windows and Linux package smoke tests. In a separate Edge test against
+the Windows package, loopback monitoring recovered after pause without
+moving the selected period. A second tab signed in as a Viewer and the first
+tab dropped its Admin controls. These checks used local packages and synthetic accounts.
+
+### Remaining Phase 2 acceptance criteria
+
+1. **T06 · Coverage and timing (M09, M11, M20, M21).** Match skipped slots
+   and pauses to the affected intervals. Test timestamp jitter, unrelated
+   pauses, short incidents clipped to 100 ms, clock reversals and legacy
+   records. Distinguish network loss, local errors and estimated no-reply time.
+2. **T08 · Export fidelity (H10, M14).** Keep a displayed seven-day period
+   unchanged after a 59-second delay. Verify filter support per format and
+   reject invalid selections explicitly. Agree on duplicate-second pairing
+   and late-commit behavior before changing comparison CSV compatibility.
+3. **T09 · Outage totals and paging (M12, M13).** Test 9,999, 10,000 and
+   10,001 events with the oldest incident longest. Keep totals accurate
+   and page membership stable across inserts, closures and refresh.
+
 ## v1.3.3 · Headless first visit and Ubuntu prerequisites
 
 | Scope | Acceptance criteria |
@@ -174,13 +216,9 @@ the fixture. This was a process interruption on working storage.
    no stranded backlog after recovery and a clean integrity check. Sample CPU,
    memory, handles, WAL size, throughput and start-delay percentiles hourly.
    Investigate sustained growth or lateness before claiming capacity.
-3. **P1 · Resume, restart and clock boundaries — Backend and QA.** Reproduce a
-   snapshot overlapping a configuration save, a retired worker reporting skipped
-   slots after resume, and a restart within the rolling window. Require one
-   coherent device state per poll. Keep prior sessions out of current progress
-   and preserve historical rows. Exercise UTC jumps in both directions and
-   same-second replies. Compare latest sequence, gap bins, incident duration and
-   threshold basis against a deterministic trace.
+3. **P1 · Time, coverage and historical evidence — Backend and QA.** Complete
+   T06, T08 and T09 above. Exercise the new activation and read boundaries
+   under sustained load, writer pressure and both directions of UTC adjustment.
 4. **P1 · Real probe outcomes — Backend and Reliability.** Use an authorized
    isolated lab for IPv4 and IPv6, DNS timeout, permissions failure, dropped
    replies, unreachable responses and cancellation. Reconcile recorded samples
@@ -192,9 +230,9 @@ the fixture. This was a process interruption on working storage.
    sequence IDs, round-trip latency, quoting and labels under two locales. Test
    late commits, cancellation and low space. A failed export must release the
    read transaction and temporary file.
-6. **P2 · Dashboard and test automation — Frontend and Release.** Verify
-   immediate pause and resume feedback with delayed polling, keyboard controls
-   and narrow layouts. Keep status and historical labels distinct. Run the
+6. **P2 · Dashboard and test automation — Frontend and Release.** Extend
+   the browser checks to keyboard traversal, additional browser engines
+   and automated multi-tab tests against the packaged server. Run the
    offline suite for proposed changes on both platforms. Keep service tests and
    publishing separate from routine validation.
 

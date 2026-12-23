@@ -37,7 +37,30 @@ worker cancels pending probes. Shutdown drains completed observations, and a
 terminal writer failure releases producers waiting for capacity. A per-device
 sequence cutoff protects live status, last reading and incidents after resume.
 The dashboard's rolling metrics and history still include pre-pause readings.
-The cutoff lasts until removal or process restart. See [decisions](decisions.md).
+Resume writes the cutoff with configuration and the sequence ledger. Restart
+and backup restore recover it. Stores without this optional metadata have no
+exact boundary for past resumes. See [decisions 002 and 017](decisions.md).
+
+Each worker owns its cadence and a reference to the progress counters for
+its activation. Pause, removal and effective interval changes retire the old
+schedule at publication, even between scheduler polls. A delayed worker can
+record missed deadlines strictly before that boundary. It cannot reserve a
+new probe on the retired schedule or charge skips to a resumed activation.
+
+## Live dashboard
+
+A state request pins a deferred SQLite read transaction while capturing the
+configuration, resume cutoffs and a copy of process counters. The writer gate
+is released before the per-device scans. The read transaction ends before
+HTTP serialization. Scheduler progress is sampled telemetry. A completed
+check can still be waiting in the writer queue.
+
+Live status uses reservation order for the last reading and failure streak,
+including when UTC moves backward inside the rolling window. Historical
+bins remain in UTC. The browser updates current status and scheduler details
+even when the selected chart dates are fixed. A change of signed-in user or
+role reloads the dashboard and user preferences. Detail requests share one
+pending refresh and are cancelled on navigation. See [decision 018](decisions.md).
 
 ## Policy sequence and time
 
@@ -140,7 +163,9 @@ publishes the release separately. [Build](../Build.ps1),
 
 Storage QA covers retention, statistics, incidents, dependency handling,
 [probe outcomes and resume](../qa/ProbeTests.cs), [task failure and writer
-shutdown](../qa/ServiceChecks.cs), and simulated scheduler isolation. Package
+shutdown](../qa/ServiceChecks.cs), [retired schedules](../qa/ScheduleChecks.cs),
+[live consistency](../qa/LiveChecks.cs) and simulated scheduler isolation.
+The [dashboard fixtures](../qa/dashboard.cjs) run separately with Playwright. Package
 smoke tests exercise loopback HTTP and HTTPS, roles, readings, exports, restart,
 and backup. Hosted service checks exercise fresh installation and startup. The
 [roadmap](roadmap.md) tracks interrupted upgrades and sustained load. [Storage QA](../qa/Program.cs),

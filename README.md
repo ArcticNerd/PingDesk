@@ -195,6 +195,8 @@ Use PowerShell 7.4+, the x64 .NET 10 SDK (tested with 10.0.405), and access to N
     pwsh -File ./Build.ps1
     dotnet run --project qa/Storage.csproj
 
+The separate [dashboard tests](qa/dashboard.cjs) use Node.js, Playwright and Chromium with intercepted requests. In a development environment with Playwright available to Node, run `node --test qa/dashboard.cjs`. To use installed Edge, set `BROWSER_CHANNEL=msedge`. The local test environment used Node 24 and Playwright 1.62.1. These tools are only needed for browser tests.
+
 The build uses locked restore and creates self-contained archives and SHA-256 files in `dist/`. Use `-Target linux-x64` or `-Target win-x64` to build one package. Use `-DotNetRoot` to specify a portable SDK. Each publish uses a new staging folder under `work/build/`.
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
