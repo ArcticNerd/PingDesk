@@ -260,3 +260,41 @@ test('device and group outage pages keep their membership until refreshed', asyn
   await dialog.getByText(/#104$/).waitFor();
   assert.equal(fetches,4);
 });
+test('consecutive alert setting defaults to three and supports device override and inheritance', async t => {
+  const {page,action} = await fixture(t);
+  const dialog=page.locator('#pd-dialog');
+  const field=dialog.locator('[name=rule_consecutive]');
+  async function edit(cmd){
+    await action(cmd);
+    await dialog.getByText('Advanced settings',{exact:true}).click();
+    assert.equal(await field.count(),1);
+  }
+  async function save(){
+    const pending=page.waitForRequest('**/api/config');
+    await dialog.getByRole('button',{name:'Save changes'}).click();
+    const config=(await pending).postDataJSON();
+    await field.waitFor({state:'detached'});
+    return config;
+  }
+  await edit('settings');
+  assert.equal(await field.getAttribute('placeholder'),'3');
+  for(const invalid of ['0','101','2.5']){
+    await field.fill(invalid);
+    assert.equal(await field.evaluate(el=>el.checkValidity()),false);
+  }
+  await field.fill('4');
+  await dialog.locator('[name=limit]').fill('50');
+  const cfg=await save();
+  assert.equal(cfg.limits.consecutive,4);
+  assert.equal(cfg.limit,50);
+  await action('device:1');
+  await edit('edit:1');
+  assert.equal(await field.inputValue(),'');
+  assert.match(await dialog.innerText(),/4 consecutive/);
+  await field.fill('2');
+  assert.equal((await save()).devices[0].limits.consecutive,2);
+  await edit('edit:1');
+  assert.equal(await field.inputValue(),'2');
+  await field.fill('');
+  assert.equal((await save()).devices[0].limits?.consecutive,undefined);
+});
