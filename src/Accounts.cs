@@ -3,10 +3,71 @@ using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Net;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 record AccountChange(string Name,string? Role=null,string? Password=null,string? Action=null);
 
-class Accounts(Db db){
+record FirstAdministrator(string Name,string? Password,string? SetupCode=null);
+record SignInState(bool Setup,bool Local,bool Logged,bool SetupCodeRequired,bool SetupCodeAvailable);
+
+class Accounts(Db db,bool allowRemoteSetup=false,TimeProvider? timeProvider=null){
+ readonly TimeProvider clock=timeProvider??TimeProvider.System;
+ string CodePath=>Path.Combine(db.Folder,"first-admin.code");
+ byte[]? codeDigest;
+ long issuedAt;
+ bool CodeValid=>codeDigest!=null&&clock.GetElapsedTime(issuedAt)<TimeSpan.FromMinutes(10);
+ bool RemoteSetup(HttpContext ctx)=>allowRemoteSetup&&ctx.Request.IsHttps&&ctx.Connection.RemoteIpAddress!=null&&!Local(ctx);
+
+ static FileStream CreateCodeFile(string path){
+  if(!OperatingSystem.IsWindows())return new FileStream(path,new FileStreamOptions{
+   Mode=FileMode.CreateNew,Access=FileAccess.Write,Share=FileShare.None,
+   UnixCreateMode=UnixFileMode.UserRead|UnixFileMode.UserWrite
+  });
+  // Standalone servers can use a directory with inherited read access.
+  using var identity=WindowsIdentity.GetCurrent();
+  var acl=new FileSecurity();
+  acl.SetAccessRuleProtection(true,false);
+  foreach(var sid in new[]{identity.User!,new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null),
+    new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null)})
+   acl.AddAccessRule(new FileSystemAccessRule(sid,FileSystemRights.FullControl,AccessControlType.Allow));
+  return new FileInfo(path).Create(FileMode.CreateNew,FileSystemRights.Write,FileShare.None,4096,FileOptions.None,acl);
+ }
+ // Only this process can validate its own unexpired code.
+ // A file left behind by an earlier process grants no access.
+ bool OfferCode(){
+  if(CodeValid&&File.Exists(CodePath))return true;
+  codeDigest=null;
+  var code=Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
+  var temp=CodePath+"."+Guid.NewGuid().ToString("N");
+  try{
+   using(var file=CreateCodeFile(temp))file.Write(System.Text.Encoding.ASCII.GetBytes(code+"\n"));
+   File.Move(temp,CodePath,true);
+   codeDigest=Digest(code);
+   issuedAt=clock.GetTimestamp();
+   return true;
+  }catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+   RemoveCodeFile(temp);
+   return false;
+  }
+ }
+ static void RemoveCodeFile(string path){
+  try{File.Delete(path);}
+  catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+   Console.Error.WriteLine("Could not remove the first administrator code file. Check data directory permissions.");
+  }
+ }
+ static byte[] Digest(string code)=>SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code));
+ bool AuthorizedForSetup(HttpContext ctx,string? code)=>Local(ctx)||
+  (RemoteSetup(ctx)&&CodeValid&&File.Exists(CodePath)&&code is {Length:24}&&CryptographicOperations.FixedTimeEquals(codeDigest!,Digest(code.ToUpperInvariant())));
+ public SignInState Who(HttpContext ctx){
+  lock(db.Gate){
+   bool setup=Empty();
+   bool required=setup&&RemoteSetup(ctx);
+   return new(setup,Local(ctx),Current(ctx)!=null,required,required&&OfferCode());
+  }
+ }
+
  readonly ConcurrentDictionary<string,Session> tickets=new();
  readonly Dictionary<string,(int Count,long Until)> tries=new();
  static string Cookie(HttpContext ctx)=>ctx.Request.IsHttps?"__Host-pingdesk":"pingdesk-http";
@@ -14,7 +75,7 @@ class Accounts(Db db){
   using var c=db.Open();using var q=c.Cmd("select count(*) from users");
   return (long)q.ExecuteScalar()! == 0;
  }
- public static bool Local(HttpContext ctx)=>ctx.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip);
+ public static bool Local(HttpContext ctx)=>ctx.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6?ip.MapToIPv4():ip);
  public Session? Current(HttpContext ctx){
   if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key)&&tickets.TryGetValue(key,out var sess)&&sess.Until>DateTime.UtcNow)return sess;
   return null;
@@ -72,6 +133,10 @@ class Accounts(Db db){
   if((long)empty.ExecuteScalar()! == 0)return false;
   Insert(c,tx,name,"Admin",credentials);
   tx.Commit();
+  if(codeDigest!=null){
+   codeDigest=null;
+   RemoveCodeFile(CodePath);
+  }
   return true;
  }
  public void ResetAdministrator(string name,string password){
@@ -151,18 +216,21 @@ class Accounts(Db db){
   }
  }
 
- public IResult Login(HttpContext ctx,User u,bool initial){
+ public IResult Login(HttpContext ctx,User u,bool initial,string? setupCode=null){
   if(initial){
-   if(!Local(ctx)||!Empty())return Results.StatusCode(403);
+   lock(db.Gate){
+    if(!Empty())return Results.StatusCode(403);
+    if(!AuthorizedForSetup(ctx,setupCode))return Results.Json(new{error="Invalid or expired setup code. Reload and read the current code on the server."},statusCode:403);
+   }
    ValidateName(u.Name);
   }
   var credentials=initial?Credentials(u.Password):default;
   lock(db.Gate){
-   if(initial&&!CreateFirstAdministrator(u.Name,credentials))return Results.StatusCode(403);
    var key=ctx.Connection.RemoteIpAddress!.ToString();
    var entry=tries.GetValueOrDefault(key);
    if(entry.Until<=Db.Time)entry=(0,Db.Time+60);
    if(entry.Count>=8)throw new Invalid("Too many attempts. Wait one minute.");
+   if(initial&&(!AuthorizedForSetup(ctx,setupCode)||!CreateFirstAdministrator(u.Name,credentials)))return Results.StatusCode(403);
    tries[key]=(entry.Count+1,entry.Until);
    if(u.Password==null||u.Password.Length>256||u.Name==null)throw new Invalid("Check your login.");
    using var c=db.Open();using var q=c.Cmd("select salt,hash,role,name from users where name=$n",("$n",u.Name));using var r=q.ExecuteReader();

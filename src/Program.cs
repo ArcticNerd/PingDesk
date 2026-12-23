@@ -248,7 +248,6 @@ try{
 }catch(Exception e){
  Console.Error.WriteLine($"PingDesk {Db.AppVersion}: {e.Message}");Environment.ExitCode=2;return;
 }
-var accounts=new Accounts(db);
 bool plainHttp=args.Contains("--http");
 if((plainHttp&&args.Contains("--https"))||(args.Contains("--local")&&args.Contains("--lan"))){
  Console.Error.WriteLine("Choose one protocol (--http or --https) and one access mode (--local or --lan).");
@@ -258,6 +257,7 @@ string scheme=plainHttp?"http":"https";
 if(plainHttp)Console.WriteLine("Warning: HTTP sends passwords and session cookies without encryption.");
 var port=int.Parse(Option("--port")??"8843",CultureInfo.InvariantCulture);
 bool local=!args.Contains("--lan");
+var accounts=new Accounts(db,allowRemoteSetup:!local);
 
 static X509Certificate2 LoadCertificate(string folder){
  var certFile=Path.Combine(folder,"server.pfx");
@@ -335,8 +335,8 @@ app.Use(async (ctx,next)=>{
 });
 app.MapGet("/",()=>Results.Content(page,"text/html; charset=utf-8"));
 app.MapGet("/favicon.ico",()=>Results.NoContent());
-app.MapGet("/api/who",(HttpContext c)=>new{setup=accounts.Empty(),local=Accounts.Local(c),logged=accounts.Current(c)!=null});
-app.MapPost("/api/setup",(HttpContext c,User u)=>accounts.Login(c,u,true));
+app.MapGet("/api/who",(HttpContext c)=>accounts.Who(c));
+app.MapPost("/api/setup",(HttpContext c,FirstAdministrator u)=>accounts.Login(c,new User(u.Name,"Admin",u.Password),true,u.SetupCode));
 app.MapPost("/api/login",(HttpContext c,User u)=>accounts.Login(c,u,false));
 app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok(new{ok=true});});
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
