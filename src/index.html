@@ -157,7 +157,11 @@
 & canvas{position:absolute;width:100%;height:100%;inset:0}
 & .legend{justify-content:center;color:var(--sub);font-size:.92em;gap:14px}
 & .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;background:currentColor;margin-right:5px}
+& .legend .compare-key{max-width:min(100%,210px);white-space:nowrap}
 & .tooltip{position:absolute;z-index:4;border:1px solid var(--edge);background:#11151c;pointer-events:none;padding:8px 11px;border-radius:7px;box-shadow:0 4px 12px #0004;max-width:96%}
+& .tooltip .compare-reading{padding-top:3px;overflow-wrap:anywhere}
+& .plot.comparing{overflow:visible}
+& .tooltip .compare-reading small{color:var(--sub)}
 & .guide{position:absolute;top:12px;bottom:27px;border-left:1px dashed #8b9bb4;background:#5fc6bc30;pointer-events:none}
 & .pane{padding:12px 16px}
 & .filters{padding:9px 0}
@@ -261,8 +265,8 @@ function installConfig(cfg,role){
  state={...initial(),...prefs,...cfg,role};
  state.devices.forEach(d=>d.fav=(prefs.favs||[]).includes(d.id));
  if(group>0&&!grp(group))group=0;
- if(!dev(selected)){selected=0;full=false}
- if(!dev(compare))compare=0
+ if(!dev(selected)){selected=0;full=false;compareIds=[]}
+ else compareIds=compareIds.filter(id=>dev(id))
 }
 let stateRequest=null,liveUnavailable=false;
 async function readSnapshot(){
@@ -460,7 +464,7 @@ function settings(){
 
 let useCurrent=false,showLimits=true;
 const bases=[['historical','Historical thresholds'],['current','Current thresholds']];
-let state=initial(), group=0, status='', query='', side=root.clientWidth>920, selected=0, tab='Graph', windowSec=300, fixedEnd=0, compare=0, full=false, rowFilter='All pings', rowPage=0, historyView=null, minLatency=100, chart=null, snapshots=new Map(), dragging=0, folded=[], height=0, refreshAt=0, frozen=0, pinRange=null;
+let state=initial(), group=0, status='', query='', side=root.clientWidth>920, selected=0, tab='Graph', windowSec=300, fixedEnd=0, compareIds=[], full=false, rowFilter='All pings', rowPage=0, historyView=null, minLatency=100, chart=null, snapshots=new Map(), dragging=0, folded=[], height=0, refreshAt=0, frozen=0, pinRange=null;
 const dev=id=>state.devices.find(d=>d.id===+id), grp=id=>state.groups.find(g=>g.id===+id), byName=n=>state.groups.find(g=>g.name.toLowerCase()===n.toLowerCase()), interval=d=>d.interval||policy(d).interval, writable=()=>state.role!=='Viewer', admin=()=>state.role==='Admin', isSmall=()=>root.clientWidth<=920;
 let toastTime;
 function toast(s){el('toast').textContent=s;el('toast').hidden=false;clearTimeout(toastTime);toastTime=setTimeout(()=>el('toast').hidden=true,3000)}
@@ -558,10 +562,10 @@ function showPeriod(from,to,current){
 function setRange(len,end=0){deviceOutages=historyView=null;windowSec=Math.max(1,Math.min(state.keep*day,len));fixedEnd=end;frozen=0;rowPage=0;drawDetail()}
 function setTab(next){deviceOutages=historyView=null;tab=next;rowPage=0;rowFilter='All pings';frozen=next==='Ping history'?now():0;drawDetail()}
 function showDevice(id,next='Graph',range=null){
- if(!dev(id))return;selected=+id;compare=0;windowSec=range?range[1]-range[0]+1:next==='Graph'?300:day;fixedEnd=range?range[1]:0;full=root.clientWidth<=620||next!=='Graph'||!!range;side=isSmall()?false:side;sidebar();setTab(next);grid()
+ if(!dev(id))return;selected=+id;compareIds=[];windowSec=range?range[1]-range[0]+1:next==='Graph'?300:day;fixedEnd=range?range[1]:0;full=root.clientWidth<=620||next!=='Graph'||!!range;side=isSmall()?false:side;sidebar();setTab(next);grid()
 }
 function closeDevice(){
- selected=0;full=false;compare=0;chart=null;drawDetail();grid()
+ selected=0;full=false;compareIds=[];chart=null;drawDetail();grid()
 }
 function metric(name,value){return `<div class="metric"><span>${name}</span><strong>${value}</strong></div>`}
 function coverage(m){return m.unknown||m.kind==='stale'?'Unknown':m.coverage>99.99&&m.coverage<100?'&gt;99.99%':pct(m.coverage)}
@@ -584,14 +588,14 @@ function cancelDetail(){
  detailRequest?.controller.abort();
  detailRequest=null
 }
-async function requestDetail(){
+async function requestDetail(graphRange){
  if(detailRequest){detailRequest.again=true;return}
  const controller=new AbortController(),job={controller,again:false};
  detailRequest=job;
  const timer=setTimeout(()=>controller.abort(),120000);
  const note=el('detail-freshness');
  try{
-  await ({Graph:updateGraph,'Ping history':pingTable,Outages:outageTable,Statistics:showStats})[tab](controller.signal);
+  await ({Graph:updateGraph,'Ping history':pingTable,Outages:outageTable,Statistics:showStats})[tab](controller.signal,graphRange);
   controller.signal.throwIfAborted();
   if(detailRequest===job)note.textContent='Period updated '+clock(now())
  }catch(error){
@@ -604,7 +608,7 @@ async function requestDetail(){
   }
  }
 }
-function drawDetail(){cancelDetail();
+function drawDetail(graphRange){cancelDetail();
  const pane=el('drawer'),d=dev(selected);chart=null;shownPeriod=null;
  el('shell').hidden=!!(d&&full);pane.hidden=!d;
  if(!d)return;
@@ -613,7 +617,7 @@ function drawDetail(){cancelDetail();
  pane.innerHTML=`${full?'':'<div class="handle" id="pd-grip" title="Drag to resize"></div>'}<div class="flex dtop">
  <div class="dname"><div class="cut"><b>${esc(d.name)}</b></div><div class="addr cut">${esc(d.ip)} · ${interval(d)} s</div></div>
  <div class="segment">${presets.filter(([n])=>n<=state.keep*day).map(([v,l])=>b('range:'+v,l,'',v===windowSec&&!fixedEnd?'active':'')).join('')}${b('custom','Custom','calendar',fixedEnd?'active':'')}</div>
- <div class="flex auto nav">${g?b('image','PNG','','','Export graph as PNG')+b('compare',compare?'Comparing':'Compare','compare',compare?'active':''):''}${ib('edit:'+d.id,'edit','Device settings')}${writable()?ib('pause:'+d.id,paused(d)?'play':'pause',paused(d)?'Resume monitoring':'Pause monitoring'):''}${b('csv','<span class="optional">Export</span>','csv','','Export report')}${ib('expand',full?'shrink':'expand',full?'Restore panel':'Maximize panel')}${ib('close','close','Close details')}</div></div>
+ <div class="flex auto nav">${g?b('image','PNG','','','Export graph as PNG')+b('compare',compareIds.length?'Compare ('+(compareIds.length+1)+')':'Compare','compare',compareIds.length?'active':'','',state.devices.length<2?'disabled':'')+(compareIds.length?ib('nocompare','close','Stop comparing'):''):''}${ib('edit:'+d.id,'edit','Device settings')}${writable()?ib('pause:'+d.id,paused(d)?'play':'pause',paused(d)?'Resume monitoring':'Pause monitoring'):''}${b('csv','<span class="optional">Export</span>','csv','','Export report')}${ib('expand',full?'shrink':'expand',full?'Restore panel':'Maximize panel')}${ib('close','close','Close details')}</div></div>
  <div class="flex dnav">${['Graph','Ping history','Outages','Statistics'].map(x=>b('tab:'+x,x,'','tab'+(x===tab?' active':''))).join('')}
  ${tab==='Outages'?'':'<select id="pd-basis" aria-label="Thresholds for this view">'+choices(bases,useCurrent?'current':'historical')+'</select>'}
  <div class="range flex">${ib('back','left','Previous period')}${b('custom',rangeLabel(a,z),'','icon','Select date and time')}${ib('forward','right','Next period')}${b('live',fixedEnd||frozen?'Go live':'● Live','',fixedEnd||frozen?'border teal':'teal')}</div></div><small id="pd-detail-freshness" class="muted">Loading period…</small><div id="pd-content" class="content"></div>`;
@@ -621,30 +625,55 @@ function drawDetail(){cancelDetail();
  const h=el('grip');
  if(h)h.onpointerdown=e=>{const y=e.clientY,v=pane.clientHeight;h.setPointerCapture(e.pointerId);h.onpointermove=p=>{height=Math.max(270,Math.min(root.offsetHeight*.76,v+y-p.clientY));pane.style.height=height+'px';plotDraw()};h.onpointerup=h.onpointercancel=()=>h.onpointermove=null};
  if(g){
- el('content').innerHTML=`<div class="chartrow"><div class="metrics"><div id="pd-current"></div><div id="pd-metrics"></div></div><div class="plotwrap"><div id="pd-plot" class="plot" role="img" aria-label="Latency graph. Drag over a period to zoom or use Custom."><canvas id="pd-canvas"></canvas><div class="guide" hidden></div><div class="tooltip" hidden></div></div><div class="legend flex wrap" id="pd-legend"></div></div></div>`;
+ el('content').innerHTML=`<div class="chartrow"><div class="metrics"><strong id="pd-metric-device" class="cut" hidden></strong><div id="pd-current"></div><div id="pd-metrics"></div></div><div class="plotwrap"><div id="pd-plot" class="plot" role="img" aria-label="Latency graph. Drag over a period to zoom or use Custom."><canvas id="pd-canvas"></canvas><div class="guide" hidden></div><div class="tooltip" hidden></div></div><div class="legend flex wrap" id="pd-legend"></div></div></div>`;
  wireChart();updateLiveDetail()
  }
- requestDetail();
+ requestDetail(graphRange);
 }
 const graphGaps=[['l','Network failures','#fc6d5a'],['p','Paused','#b6a9d5'],['skipped','Skipped','#bac8de'],['errors','Check errors','#7fb8ff'],['unknown','Unknown','#ecac4b']];
-async function updateGraph(signal){lastGraph=performance.now();
+const graphColors=['#62cabe','#b39afa','#6dbdff','#fda874','#f185b7','#c6d876','#e4ca71','#adc1d8'];
+const graphDeviceLimit=graphColors.length;
+async function updateGraph(signal,graphRange){lastGraph=performance.now();
  const d=dev(selected);if(!d||!el('plot'))return;
- const [a,z]=bounds(),slots=Math.max(1,Math.min(600,Math.ceil((z-a+1)/interval(d)))),second=dev(compare),current=useCurrent; const [m,extra]=await Promise.all([series(d,a,z,slots,false,signal),second?series(second,a,z,slots,false,signal):null]);if(signal.aborted||!el("plot"))return;
+ const devices=[d,...compareIds.map(dev)],current=useCurrent,[a,z]=graphRange??bounds();
+ const step=Math.min(...devices.map(interval)),resolution=devices.length>1?700:600,slots=Math.max(1,Math.min(resolution,Math.ceil((z-a+1)/step)));
+ const readings=[];
+ for(let i=0;i<devices.length;i+=2){
+  signal.throwIfAborted();
+  const batch=await Promise.all(devices.slice(i,i+2).map(async device=>{
+   try{return await series(device,a,z,slots,false,signal)}
+   catch(e){signal.throwIfAborted();throw Error(device.name+' · '+e.message)}
+  }));
+  readings.push(...batch)
+ }
+ if(signal.aborted||!el('plot'))return;
+ const m=readings[0],tracks=readings.map((data,i)=>{
+  const {name,ip}=devices[i];
+  const duplicate=devices.some((device,j)=>j!==i&&device.name.toLowerCase()===name.toLowerCase());
+  return {label:duplicate?name+' · '+ip:name,title:name+' · '+ip,data,color:graphColors[i]}
+ });
  const from=m.from??a,to=m.to??z;
- chart={a:from,z:to,m,slots,second:extra};
+ if(readings.some(data=>(data.from??a)!==from||(data.to??z)!==to))throw Error('Comparison devices returned different periods. Refresh the graph or choose a shorter period.');
+ chart={a:from,z:to,m,slots,tracks};
  showPeriod(from,to,current);
- if(extra&&((extra.from??a)!==from||(extra.to??z)!==to))shownPeriod=null;
+ const comparing=tracks.length>1;
+ el('plot').classList.toggle('comparing',comparing);
+ el('metric-device').hidden=!comparing;
+ el('metric-device').textContent=comparing?d.name+' · Primary device':'';
  el('metrics').innerHTML=metric('Last in period',ms(m.value))+metrics(m)+metric('Outages',m.outageCount)+metric('Estimated no-reply time',dur(m.downSecs));
- const markers=graphGaps.filter(([key])=>m.bins.some(b=>b[key])||extra?.bins.some(b=>b[key]));
- el('legend').innerHTML=`<span><i style="color:var(--teal)"></i>${second?esc(d.name):'Latency'}</span>${second?`<span><i style="color:#af9bff"></i>${esc(second.name)}</span>${ib('nocompare','close','Stop comparing')}`:''}${markers.map(([,label,color])=>`<span><i style="color:${color}"></i>${label}</span>`).join('')}<label class="flex"><input type="checkbox" id="pd-lines" ${showLimits?'checked':''}>Dashed warning · dotted critical</label>${m.unverified?'<span>Legacy thresholds unverified</span>':''}<span class="hideSm">${windowSec/interval(d)>600?'Mean & peak · ':''}Drag to zoom</span>`;el('lines').onchange=e=>{showLimits=e.target.checked;plotDraw()};plotDraw()
+ const markers=graphGaps.filter(([key])=>readings.some(data=>data.bins.some(bin=>bin[key])));
+ const keys=tracks.map(({label,color,title},i)=>`<span class="compare-key cut" title="${esc(title)}"><i style="color:${color}"></i>${esc(comparing?label:'Latency')}${comparing&&i===0?' (primary)':''}</span>`).join('');
+ el('legend').innerHTML=`${keys}${markers.map(([,label,color])=>`<span><i style="color:${color}"></i>${label}</span>`).join('')}<label class="flex"><input type="checkbox" id="pd-lines" ${showLimits?'checked':''}>Dashed warning · dotted critical</label>${readings.some(data=>data.unverified)?'<span>Legacy thresholds unverified</span>':''}<span class="hideSm">${(to-from+1)/step>resolution?'Mean & peak · ':''}Drag to zoom</span>`;el('lines').onchange=e=>{showLimits=e.target.checked;plotDraw()};plotDraw()
 }
 root.addEventListener('contextmenu',e=>{if(e.target===el('canvas')){e.preventDefault();reportDialog({format:'png'})}});
 function plotDraw(){
  if(!chart||!el('plot'))return;
- const {a,z,m,slots,second}=chart,c=el('canvas'),W=c.clientWidth,H=c.clientHeight;if(W<100||H<60)return;
+ const {a,z,m,slots,tracks}=chart,c=el('canvas'),W=c.clientWidth,H=c.clientHeight;if(W<100||H<60)return;
  const ratio=Math.min(devicePixelRatio||1,2);c.width=W*ratio;c.height=H*ratio;
  const ctx=c.getContext('2d');ctx.scale(ratio,ratio);
- const L=44,R=W-14,T=17,B=H-28,w=R-L,h=B-T,peak=Math.max(m.max||0,second?.max||0,0.1,showLimits?[m,second].reduce((v,s)=>s?s.thresholds.reduce((n,p)=>Math.max(n,p.limits.critical*1.05),v):v,0):0),unit=peak<0.5?0.1:peak<1?0.2:peak<3?0.5:peak<20?2:peak<55?10:peak<110?20:50,top=Math.ceil(peak/unit)*unit;
+ const L=44,R=W-14,T=17,B=H-28,w=R-L,h=B-T,comparing=tracks.length>1;
+ const peak=Math.max(0.1,...tracks.map(({data})=>showLimits?data.thresholds.reduce((n,p)=>Math.max(n,p.limits.critical*1.05),data.max||0):data.max||0));
+ const unit=peak<0.5?0.1:peak<1?0.2:peak<3?0.5:peak<20?2:peak<55?10:peak<110?20:50,top=Math.ceil(peak/unit)*unit;
  
  let ticks=Math.min(6,Math.max(3,Math.floor(h/40)));
  const y=v=>B-h*v/top,x=i=>L+w*(i+.5)/slots;
@@ -664,38 +693,41 @@ function plotDraw(){
  line(px,T,px,B,'#ecac4b',2);ctx.fillStyle='#ecac4b';ctx.textAlign=px>W/2?'right':'left';ctx.fillText('Clock '+(delta>0?'+':'')+(delta/1000)+'s',px,T-4)
  }
  if(showLimits){
- for(const [seriesIndex,data] of [m,second].entries()){
- if(!data)continue;
+ for(const {data,color:trackColor} of tracks){
  const rules=data.thresholds,at=p=>Math.max(L,Math.min(R,L+w*(p.at/1000-a)/(z-a+1)));
  for(const [key,color,dash] of [['warn','#e7b448',[6,4]],['critical','#ff865c',[2,3]]]){
  ctx.setLineDash(dash);
  rules.forEach((p,i)=>{
- const x0=at(p),yy=y(p.limits[key]),col=second?(seriesIndex?'#b39afa':'#62cabe'):color;
+ const x0=at(p),yy=y(p.limits[key]),col=comparing?trackColor:color;
  line(x0,yy,rules[i+1]?at(rules[i+1]):R,yy,col);
  if(i)line(x0,y(rules[i-1].limits[key]),x0,yy,col)
  });ctx.setLineDash([])
  }
  }
  }
- function series(s,col,fill){
- let prev=null;
- s.bins.forEach((v,i)=>{
- const px=x(i),bw=w/slots;
- let gap=false;
- for(const [j,[key,,color]] of graphGaps.entries())if(v[key]){
-  line(px-bw/2,T+2+j*3,px+bw/2,T+2+j*3,color,2);gap=true
+ for(const [j,[key,,color]] of graphGaps.entries()){
+  for(let i=0;i<slots;i++)if(tracks.some(({data})=>data.bins[i][key])){
+   const px=x(i),bw=w/slots;line(px-bw/2,T+2+j*3,px+bw/2,T+2+j*3,color,2)
+  }
  }
+ function drawTrack({data,color}){
+ let prev=null;
+ data.bins.forEach((v,i)=>{
+ const px=x(i),gap=graphGaps.some(([key])=>v[key]);
  if(gap)prev=null;
  if(!v.n){prev=null;return}
  const py=y(v.sum/v.n);
- if(v.n>1)line(px,y(v.low),px,y(v.peak),col+'91',1.25);
- if(prev){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(prev[0],B);ctx.lineTo(...prev);ctx.lineTo(px,py);ctx.lineTo(px,B);ctx.fill();line(...prev,px,py,col,1.45)}
- else {ctx.fillStyle=col;ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fill()}
+ if(v.n>1)line(px,y(v.low),px,y(v.peak),color+'91',1.25);
+ if(prev){
+  if(!comparing){ctx.fillStyle='#56b9af19';ctx.beginPath();ctx.moveTo(prev[0],B);ctx.lineTo(...prev);ctx.lineTo(px,py);ctx.lineTo(px,B);ctx.fill()}
+  line(...prev,px,py,color,1.45)
+ }else{ctx.fillStyle=color;ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fill()}
  prev=gap?null:[px,py]
  })
  }
- series(m,'#62cabe','#56b9af19');if(second)series(second,'#b39afa','#ab8eff12');
- if(!m.success&&!second?.success){ctx.textAlign='center';ctx.font='14px Segoe UI';ctx.fillStyle='#d8e3f3';ctx.fillText(m.sent?'No successful replies':m.checkErrors?'Check errors · see ping history':m.skip?'Scheduled checks skipped':m.unknown?'Unknown coverage':'No readings · empty areas indicate gaps',L+w/2,T+h/2)}
+ for(let i=tracks.length-1;i>=0;i--)drawTrack(tracks[i]);
+ const has=key=>tracks.some(({data})=>data[key]);
+ if(!has('success')){ctx.textAlign='center';ctx.font='14px Segoe UI';ctx.fillStyle='#d8e3f3';ctx.fillText(has('sent')?'No successful replies':has('checkErrors')?'Check errors · see ping history':has('skip')?'Scheduled checks skipped':has('unknown')?'Unknown coverage':'No readings · empty areas indicate gaps',L+w/2,T+h/2)}
 }
 function wireChart(){
  const box=el('plot'),guide=box.querySelector('.guide'),tip=box.querySelector('.tooltip');let down=null;
@@ -704,22 +736,23 @@ function wireChart(){
  function hide(){guide.hidden=true;tip.hidden=true}
  box.onpointermove=e=>{
  if(!chart?.map)return;
- const {slots,a,z,m,second}=chart,p=px(e),i=Math.min(slots-1,Math.floor(ratio(p)*slots));
+ const {slots,a,z,m,tracks}=chart,p=px(e),i=Math.min(slots-1,Math.floor(ratio(p)*slots));
  guide.hidden=false;guide.style.left=(down==null?p:Math.min(p,down))+'px';guide.style.width=(down==null?0:Math.abs(down-p))+'px';
  if(down!=null)return;
  const info=v=>[
   v.n?(v.n===1?ms(v.peak):avgMs(v.sum/v.n)+' · Peak '+ms(v.peak)):'',v.l?v.l+' network failure(s)':'',
   v.p?'Paused':'',v.skipped?v.skipped+' skipped':'',v.errors?v.errors+' check error(s)':'',v.unknown?'Unknown interval':''
  ].filter(Boolean).join(' · ')||'No data';
- const ts=a+Math.ceil(i*(z-a+1)/slots),actual=m.bins[i].ts??ts;
- tip.innerHTML=`<small>${dateTime(Math.min(z,actual))}</small><div class="teal">${info(m.bins[i])}</div>${second?`<div style="color:#baa8ff">${info(second.bins[i])}</div>`:''}`;
- for(const data of [m,second]){
- if(!data)continue;
- const time=(a+ratio(p)*(z-a+1))*1000;
- const rules=data.thresholds,idx=rules.findLastIndex(v=>v.at<=time),rule=rules[idx],prior=rules[idx-1];
- if(rule)tip.innerHTML+='<div>'+ (prior?prior.limits.warn+' / '+prior.limits.critical+' → ':'')+rule.limits.warn+' / '+rule.limits.critical+' ms</div><small>'+ (rule.at?dateTime(rule.at/1000)+' · ':'')+esc(rule.source)+'</small>';
- else tip.innerHTML+='<div>Unverified historical thresholds</div>'
- }
+ const ts=a+Math.ceil(i*(z-a+1)/slots),comparing=tracks.length>1,actual=comparing?ts:m.bins[i].ts??ts;
+ const time=Math.min((z+1)*1000-1,(a+ratio(p)*(z-a+1))*1000);
+ const details=tracks.map(({label,data,color})=>{
+  const rules=data.thresholds,idx=rules.findLastIndex(v=>v.at<=time),rule=rules[idx],prior=rules[idx-1];
+  const limits=rule?(prior?prior.limits.warn+' / '+prior.limits.critical+' → ':'')+rule.limits.warn+' / '+rule.limits.critical+' ms':'Unverified historical thresholds';
+  const reading=`<span style="color:${color}">${comparing?'<b>'+esc(label)+'</b> · ':''}${info(data.bins[i])}</span>`;
+  const provenance=rule&&!comparing?[rule.at?dateTime(rule.at/1000):'',esc(rule.source)].filter(Boolean).join(' · '):'';
+  return `<div class="compare-reading">${reading}${comparing?' · ':'<br>'}<small>${limits}${provenance?' · '+provenance:''}</small></div>`
+ });
+ tip.innerHTML=`<small>${comparing?'Bucket start · ':''}${dateTime(Math.min(z,actual))}</small>`+details.join('');
  tip.hidden=false;tip.style.top='12px';tip.style.left=Math.max(0,p+tip.offsetWidth+18>box.clientWidth?p-12-tip.offsetWidth:p+12)+'px'
  };
  box.onpointerleave=()=>{if(down==null)hide()};
@@ -868,6 +901,42 @@ function form(title,content,ok,action,extra=''){
 }
 const field=(name,title,value='',type='text',attrs='')=>`<label>${title}<input type="${type}" name="${name}" value="${esc(value)}" ${attrs}></label>`;
 const select=(name,title,list,c)=>`<label>${title}<select name="${name}">${choices(list,c)}</select></label>`;
+function changeComparison(ids){
+ const range=shownPeriod?[shownPeriod.from,shownPeriod.to]:undefined;
+ const previous=compareIds;
+ compareIds=ids;
+ dismiss();
+ if(ids.length!==previous.length||ids.some((id,i)=>id!==previous[i]))drawDetail(range)
+}
+function compareDialog(){
+ const primary=dev(selected);if(!primary)return;
+ const options=state.devices.filter(d=>d.id!==primary.id);
+ form('Compare devices',`<p>Primary device · <strong>${esc(primary.name)}</strong></p>`+
+  field('search','Find devices','','search','id="pd-compare-search" placeholder="Name or address"')+
+  '<div class="flex wrap"><strong id="pd-compare-count" role="status"></strong><button type="button" id="pd-compare-clear" class="border auto">Clear overlays</button></div>'+
+  '<div class="reportlist" id="pd-compare-options" role="group" aria-label="Overlay devices">'+options.map(d=>`<label class="flex"><input name="compareIds" type="checkbox" value="${d.id}" ${compareIds.includes(d.id)?'checked':''}><span class="cut" title="${esc(d.name+' · '+d.ip)}">${esc(d.name)} <small>${esc(d.ip)}</small></span></label>`).join('')+'</div><small id="pd-compare-empty" hidden>No matching devices</small>',
+  'Compare',(_,fd)=>{
+   const ids=fd.getAll('compareIds').map(Number);
+   if(ids.length>=graphDeviceLimit)return 'Choose at most '+(graphDeviceLimit-1)+' overlay devices.';
+   changeComparison(ids)
+  });
+ const picker=el('form'),search=el('compare-search'),boxes=Array.from(picker.querySelectorAll('[name=compareIds]'));
+ function sync(){
+  const overlays=boxes.filter(box=>box.checked).length;
+  for(const box of boxes)box.disabled=!box.checked&&overlays+1>=graphDeviceLimit;
+  el('compare-clear').disabled=overlays===0;
+  el('compare-count').textContent=(overlays+1)+' of '+graphDeviceLimit+' selected including primary'
+ }
+ search.oninput=()=>{
+  const query=search.value.trim().toLowerCase();
+  boxes.forEach(box=>box.parentElement.hidden=!box.parentElement.textContent.toLowerCase().includes(query));
+  const empty=boxes.every(box=>box.parentElement.hidden);
+  el('compare-options').hidden=empty;el('compare-empty').hidden=!empty
+ };
+ picker.onchange=sync;
+ el('compare-clear').onclick=()=>{boxes.forEach(box=>box.checked=false);search.focus();sync()};
+ sync()
+}
 const groupOpts=()=>state.groups.map(g=>[g.id,(g.parent?groupTitle(g.parent)+' / ':'')+g.name]);
 const deviceOpts=(skip=0)=>state.devices.filter(d=>d.id!==skip).map(d=>[d.id,d.name+' · '+d.ip]);
 const limitFields=[
@@ -1102,17 +1171,17 @@ let activeExport=null;
 function reportDialog(opts={}){
  if(activeExport){watchReport(activeExport);return}
  if(!state.devices.length){toast('Add a device first.');return}
- const current=dev(opts.scope==='one'&&opts.ids?opts.ids[0]:selected),pair=current&&tab==='Graph'&&dev(compare);
+ const current=dev(opts.scope==='one'&&opts.ids?opts.ids[0]:selected),comparing=current&&tab==='Graph'&&compareIds.length>0;
  const opened=now(),[outageFrom,outageTo]=tab==='Outages'&&current?bounds():[];
  const shown=opts.range==='shown'&&opts.from!=null?opts:outageFrom!=null?{from:outageFrom,to:outageTo,current:useCurrent}:shownPeriod;
  const custom=[opts.from??shown?.from??opened-day+1,opts.to??shown?.to??opened];
- const picked=opts.ids|| (pair?[selected,compare]:current?[selected]:filtered().map(x=>x.id));
+ const picked=opts.ids|| (comparing?[selected,...compareIds]:current?[selected]:filtered().map(x=>x.id));
  const scopes=[...(current?[['one','Current device · '+current.name]]:[]),['selected','Selected devices'],['group','Group'],['all','All devices']];
  const initialGroup=opts.group??group;
  const groups=[[0,'All devices'],[-1,'Favourites'],[-2,'Ungrouped'],...groupOpts(),...(initialGroup>0&&!grp(initialGroup)?[[initialGroup,'Unavailable group']]:[])];
  const sections=[['summary','Summary statistics'],['graphs','Individual latency graphs'],['comparison','Combined comparison graph'],['loss','Packet loss graphs'],['outages','Outage history'],['raw','Individual pings · latest 100 per device']];
  const tick=(key,label,on)=>'<label class="flex"><input type="checkbox" name="sections" value="'+key+'" '+(on?'checked':'')+'>'+label+'</label>';
- const scope=opts.scope==='one'&&!current?'selected':opts.scope||(pair?'selected':current?'one':group>0?'group':'selected');
+ const scope=opts.scope==='one'&&!current?'selected':opts.scope||(comparing?'selected':current?'one':group>0?'group':'selected');
  const range=opts.range||(current?'shown':String(day));
  const periods=[[3600,'Last hour'],[day,'Last 24 hours'],[7*day,'Last 7 days'],[30*day,'Last 30 days']].filter(([n])=>n<=state.keep*day||String(n)===range);
  const formats=[['pdf','PDF report'],['csv','CSV data'],['both','PDF + CSV (ZIP)'],['png','PNG graph']];
@@ -1337,7 +1406,7 @@ function action(cmd){if(!ready||busy)return;
   selecting=false;selection.clear();anchorId=0;
   const {layout,cols,sort,closed,grouped}=initial();
   Object.assign(state,{layout,cols,sort,closed,grouped});
-  group=selected=compare=fixedEnd=frozen=rowPage=height=0;query=status='';full=false;
+  group=selected=fixedEnd=frozen=rowPage=height=0;compareIds=[];query=status='';full=false;
   folded=[];side=!isSmall();tab='Graph';windowSec=300;rowFilter='All pings';minLatency=100;
   el('shell').hidden=false;el('drawer').hidden=true;render(true);el('side').scrollTop=0;
   break
@@ -1413,10 +1482,10 @@ function action(cmd){if(!ready||busy)return;
   }
   break
  }
- case 'compare':form('Compare devices',select('other','Overlay a second device',deviceOpts(selected),compare),'Compare',f=>{compare=+f.other;dismiss();drawDetail()});break;
- case 'nocompare':compare=0;drawDetail();break;
+ case 'compare':compareDialog();break;
+ case 'nocompare':changeComparison([]);el('drawer').querySelector('[data-do=compare]')?.focus({preventScroll:true});break;
  case 'image':reportDialog({format:'png'});break;
- case 'reports':case 'csv':reportDialog(selecting&&selection.size?{ids:[...selection],scope:'selected'}:{});break;
+ case 'reports':case 'csv':reportDialog(selecting&&selection.size&&!(tab==='Graph'&&compareIds.length)?{ids:[...selection],scope:'selected'}:{});break;
  case 'ecsv':if(!groupOutages||outdated(groupOutages)){toast('Refresh the outage list first.');break}reportDialog({scope:'group',group:outGroup,ids:groupOutages.ds.map(d=>d.id),range:'custom',from:groupOutages.range[0],to:groupOutages.range[1],csv:'outages',format:'csv'});break;
  }
 }

@@ -50,9 +50,12 @@ async function fixture(t, setup=()=>{}) {
     }
     if (url.pathname === '/api/series') {
       const value = model.series.length + 10;
-      const bins = Array.from({length:Number(url.searchParams.get('slots'))},(_,i)=>model.bins?model.bins[i]??{}:{n:1,peak:value,sum:value});
-      const reply = () => route.fulfill({json: {m: {...metric, bins, value, collisions:model.collisions}, outages: []}});
-      model.series.push({id: url.searchParams.get('id'), from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), value, reply});
+      const slots=Number(url.searchParams.get('slots')),from=Number(url.searchParams.get('from')),to=Number(url.searchParams.get('to'));
+      const bins = Array.from({length:slots},(_,i)=>model.bins?model.bins[i]??{}:{n:1,peak:value,sum:value});
+      const reply = (status=200,shift=0) => status===200
+        ?route.fulfill({json: {m: {...metric, bins, value, max:value, collisions:model.collisions}, from:from+shift,to,outages: []}})
+        :route.fulfill({status,json:{error:'Synthetic series failure'}});
+      model.series.push({id:url.searchParams.get('id'),from,to,slots,current:url.searchParams.get('current'),value,reply});
       if (!model.delayed) await reply();
       return;
     }
@@ -85,6 +88,133 @@ async function fixture(t, setup=()=>{}) {
   }
   return {page, model, config, action, metricValue, poll};
 }
+async function waitForSeries(model,length){
+  for(let i=0;i<150&&model.series.length<length;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(model.series.length,length);
+}
+test('eight-device comparison preserves the displayed period, bounds reader fan-out, and exports all tracks',async t=>{
+  const {page,model,action,metricValue}=await fixture(t,cfg=>{
+    for(let id=3;id<=9;id++)cfg.devices.push({id,ip:`device${id}.invalid`,name:`Device ${id}`,groups:[],paused:false});
+    cfg.devices[1].name=cfg.devices[2].name='Repeated <rack>';
+  });
+  await page.setViewportSize({width:390,height:720});
+  await action('range:604800');
+  await metricValue('Last in period').waitFor();
+  const initial=model.series.at(-1),start=model.series.length;
+  assert.equal(initial.slots,600);
+  await page.clock.setSystemTime(new Date((initial.to+59)*1000));
+  model.delayed=true;
+  await action('compare');
+  const dialog=page.getByRole('dialog',{name:'Compare devices'});
+  const search=dialog.getByRole('searchbox',{name:'Find devices'});
+  const box=id=>dialog.locator(`input[name=compareIds][value="${id}"]`);
+  await search.fill('device2.invalid');
+  assert.equal(await box(3).isVisible(),false);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  assert.equal(await box(2).isChecked(),true);
+  await search.fill('');
+  for(let id=3;id<=8;id++)await box(id).check();
+  assert.equal(await box(9).isDisabled(),true);
+  assert.equal(await dialog.locator('#pd-compare-count').textContent(),'8 of 8 selected including primary');
+  await dialog.getByRole('button',{name:'Compare',exact:true}).click();
+  for(let offset=0;offset<8;offset+=2){
+    await waitForSeries(model,start+offset+2);
+    const batch=model.series.slice(start+offset);
+    assert.deepEqual(batch.map(r=>[r.id,r.from,r.to,r.slots]),[offset+1,offset+2].map(id=>[String(id),initial.from,initial.to,700]));
+    await batch[0].reply();
+    assert.equal(model.series.length,start+offset+2);
+    assert.equal(await page.locator('#pd-legend .compare-key').count(),0);
+    await batch[1].reply();
+  }
+  await page.locator('#pd-legend .compare-key').nth(7).waitFor();
+  assert.equal(await page.locator('#pd-legend .compare-key').count(),8);
+  assert.match(await page.locator('#pd-metric-device').textContent(),/Device 1.*Primary device/);
+  assert.match(await metricValue('Last in period').textContent(),new RegExp('^'+model.series[start].value+' ms$'));
+  const plot=page.locator('#pd-plot');
+  await plot.hover({position:{x:65,y:40}});
+  const tooltip=plot.locator('.tooltip');
+  assert.equal(await tooltip.locator('.compare-reading').count(),8);
+  const hover=await tooltip.textContent();
+  assert.match(hover,/Repeated <rack> · device2\.invalid/);
+  assert.match(hover,/Repeated <rack> · device3\.invalid/);
+  assert.equal(await tooltip.locator('rack').count(),0);
+  for(const [button,format] of [['image','png'],['csv','pdf']]){
+    await action(button);
+    const form=page.locator('#pd-export');
+    assert.equal(await form.locator('[name=ids]:checked').count(),8);
+    const request=page.waitForRequest('**/api/reports');
+    await form.getByRole('button',{name:'Export report',exact:true}).click();
+    const payload=(await request).postDataJSON();
+    assert.deepEqual([payload.from,payload.to,payload.format,payload.ids],[initial.from,initial.to,format,[1,2,3,4,5,6,7,8]]);
+    await form.locator('#pd-rerror').waitFor();
+    await page.keyboard.press('Escape');
+  }
+});
+test('two-device comparison rejects mismatched or failing reads and can stop',async t=>{
+  const {page,model,action,poll,metricValue}=await fixture(t);
+  const compare=async()=>{
+    const start=model.series.length;
+    await action('compare');
+    const dialog=page.getByRole('dialog',{name:'Compare devices'});
+    await dialog.locator('input[value="2"]').check();
+    await dialog.getByRole('button',{name:'Compare',exact:true}).click();
+    await waitForSeries(model,start+2);
+    return model.series.slice(start);
+  };
+  model.delayed=true;
+  let batch=await compare();
+  await batch[0].reply();await batch[1].reply(200,1);
+  await page.getByText(/different periods/).waitFor();
+  assert.equal(await page.locator('#pd-legend .compare-key').count(),0);
+  let start=model.series.length;
+  await action('range:300');
+  await waitForSeries(model,start+2);
+  batch=model.series.slice(start);
+  await batch[0].reply();await batch[1].reply(503);
+  await page.getByText(/Device 2 · Synthetic series failure/).waitFor();
+  assert.equal(await page.locator('#pd-legend .compare-key').count(),0);
+  start=model.series.length;
+  await action('range:300');
+  await waitForSeries(model,start+2);
+  batch=model.series.slice(start);
+  await batch[0].reply();await batch[1].reply();
+  await page.locator('#pd-legend .compare-key').nth(1).waitFor();
+  const previous=await metricValue('Last in period').textContent();
+  start=model.series.length;
+  await poll();
+  await waitForSeries(model,start+2);
+  batch=model.series.slice(start);
+  await batch[0].reply();await batch[1].reply(503);
+  await page.getByText(/Device 2 · Synthetic series failure/).waitFor();
+  assert.equal(await page.locator('#pd-legend .compare-key').count(),2);
+  assert.equal(await metricValue('Last in period').textContent(),previous);
+  model.delayed=false;
+  await action('nocompare');
+  await page.getByText('Latency',{exact:true}).waitFor();
+  assert.equal(await page.locator('#pd-legend .compare-key').count(),1);
+});
+test('removing a device retires pending comparison batches and refreshes the remaining tracks',async t=>{
+  const {page,model,config,action,poll}=await fixture(t,cfg=>{
+    for(let id=3;id<=4;id++)cfg.devices.push({id,ip:`device${id}.invalid`,name:`Device ${id}`,groups:[],paused:false});
+  });
+  model.delayed=true;
+  const start=model.series.length;
+  await action('compare');
+  const dialog=page.getByRole('dialog',{name:'Compare devices'});
+  for(let id=2;id<=4;id++)await dialog.locator(`input[name=compareIds][value="${id}"]`).check();
+  await dialog.getByRole('button',{name:'Compare',exact:true}).click();
+  await waitForSeries(model,start+2);
+  const obsolete=model.series.slice(start);
+  config.devices=config.devices.filter(d=>d.id!==2);
+  config.revision++;
+  model.delayed=false;
+  await poll();
+  await page.locator('#pd-legend .compare-key').nth(2).waitFor();
+  await Promise.allSettled(obsolete.map(read=>read.reply()));
+  assert.deepEqual(await page.locator('#pd-legend .compare-key').allTextContents(),['Device 1 (primary)','Device 3','Device 4']);
+  assert.deepEqual(model.series.slice(start+2).map(read=>read.id),['1','3','4']);
+});
 test('narrow PDF preview wraps through visible links in document order', async t => {
   const {page,action}=await fixture(t);
   await page.setViewportSize({width:390,height:720});
