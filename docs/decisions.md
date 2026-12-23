@@ -23,7 +23,9 @@ incident transitions. Ordinary threshold changes preserve in-flight checks.
 
 The original implementation through v1.3.3 kept the cutoff in memory. Decision
 017 extends its lifetime through restart. Startup still clears status and
-interrupts open incidents. Wait for a new result before classifying the device.
+interrupts open incidents. A new network outcome restores reachability status.
+A recent DNS or local check error can remain visible until it ages out or
+another result arrives.
 
 ## 003 · Drain completed results through one bounded queue
 
