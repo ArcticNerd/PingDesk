@@ -396,3 +396,11 @@ synthetic probes. Keep the legacy numeric collisions field for API clients
 and signal that live collision tracking is unavailable. Continue reading
 historical collision records. Share raw CSV traversal across transports
 while retaining their separate resource lifetimes and comparison layout.
+
+## 031 · Match interactive comparison to a single report panel
+
+Keep the original device as the primary series and include up to seven
+additional devices. This matches the number of traces in one PNG or PDF
+comparison panel. Use the same time bounds and bins for each series.
+Limit simultaneous reads to two so one dashboard does not take all three
+shared history permits. Export selection can still include more devices.

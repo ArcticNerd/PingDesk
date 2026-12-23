@@ -19,6 +19,15 @@ reflect impact on an unattended monitor.
 - On `bd98607`, 18 Edge fixtures and three independent keyboard and health
   checks passed. QA confirmed forward and reverse access to PDF actions
   and focus restoration. Historical collision counts remain visible.
+- On `7ff6f41`, Windows and Ubuntu WSL package tests verified both HTTP
+  and HTTPS, schema 122, runtime and backup identity, and archive checksums.
+  Independent QA checked 26 input hashes, 12 resolved packages and eight
+  notices per target. A changed nested source file changed the fingerprint.
+  The expanded [export fixtures](../qa/smoke.py) also passed against those
+  archives, including sparse comparison CSV cells and eight devices in
+  one PNG and a comparison PDF.
+
+### Next qualification work
 
 Phase 5 (T15 · I02) still requires controlled probe comparisons and two
 72-hour synthetic workloads at 100 and 500 devices. Keep probe evidence
