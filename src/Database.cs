@@ -424,11 +424,15 @@ class Db {
   if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup failed SQLite quick_check.");
   long schema=VersionOf(c);ValidateLayout(c,schema);
   CheckBackupSettings(c,schema);
+  return BackupMetadata(c,schema);
+ }
+ static BackupInfo BackupMetadata(SqliteConnection c,long schema){
   using var exists=c.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_backup'");
   if((long)exists.ExecuteScalar()! == 0)return new(schema,"unknown","unknown","unmarked",0);
   using var q=c.Cmd("select schema_id,source_build,created_by,kind,created_utc from pingdesk_backup where id=1");
   using var r=q.ExecuteReader();
-  if(!r.Read()||r.GetInt64(0)!=schema)throw new Invalid("Backup metadata does not match the database schema.");
+  if(!r.Read()||Enumerable.Range(0,5).Any(r.IsDBNull)||r.GetInt64(0)!=schema)
+   throw new Invalid("Incomplete or inconsistent backup metadata.");
   return new(schema,r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4));
  }
  // File.Move(overwrite:false) can race on Linux. Ask the kernel to test
@@ -444,7 +448,8 @@ class Db {
    throw new IOException("Cannot publish backup without overwriting: "+error.Message,error);
   }
  }
- public string Backup(string? dest=null,string kind="manual"){
+ public string Backup(string? dest=null,string kind="manual")=>Backup(dest,kind,null);
+ string Backup(string? dest,string kind,long? created){
   if(dest!=null&&(File.Exists(dest)||Directory.Exists(dest)))throw new Invalid("Choose a new backup filename.");
   if(dest==null)Directory.CreateDirectory(BackupDir);
   var dir=dest==null?BackupDir:Path.GetDirectoryName(Path.GetFullPath(dest))!;
@@ -466,7 +471,7 @@ class Db {
      using var get=to.Cmd("select build from pingdesk_build where id=1 and schema_id=$s",("$s",schema));
      origin=get.ExecuteScalar() as string??"unknown";
     }
-    info=new(schema,origin,Build,kind,Time);
+    info=new(schema,origin,Build,kind,created??Time);
     using var stamp=to.Cmd(@"create table if not exists pingdesk_backup(id integer primary key,schema_id integer,source_build text,created_by text,kind text,created_utc integer);
      insert or replace into pingdesk_backup values(1,$s,$o,$b,$k,$t)",("$s",schema),("$o",origin),("$b",Build),("$k",kind),("$t",info.CreatedUtc));
     stamp.ExecuteNonQuery();
@@ -484,18 +489,66 @@ class Db {
   }
  }
  string BackupDir=>Path.Combine(Folder,"Backups");
- public string? LatestBackup()=>Directory.Exists(BackupDir)?Directory.EnumerateFiles(BackupDir,"Daily-????????.db").Select(Path.GetFileName).OrderDescending().FirstOrDefault():null;
- public void DailyBackup(){
-  if(DateTime.Now.Hour<2||!State.Devices.Any())return;
-  var name="Daily-"+DateTime.Now.ToString("yyyyMMdd")+".db";
-  if(string.CompareOrdinal(name,LatestBackup())<=0)return;
-  var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
-  if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
-  Directory.CreateDirectory(BackupDir);
-  var file=Path.Combine(BackupDir,name);
-  Backup(file,"daily");
+ // Custom backup destinations can look exactly like automatic backups. Require
+ // a verified standalone daily copy for that local day before counting it.
+ sealed record DailyFile(string Path,long Length,DateTime Written);
+ volatile DailyFile? latest;
+ DailyFile? rotated;
+ static BackupInfo CachedMetadata(string path){
+  using var c=OpenBackup(path,SqliteOpenMode.ReadOnly);
+  return BackupMetadata(c,VersionOf(c));
+ }
+ static DailyFile? Identify(string path){
+  var file=new FileInfo(path);
+  if(!file.Exists||file.Attributes.HasFlag(FileAttributes.ReparsePoint)
+   ||File.Exists(path+"-wal")||File.Exists(path+"-shm")||File.Exists(path+"-journal"))return null;
+  return new(path,file.Length,file.LastWriteTimeUtc);
+ }
+ IEnumerable<DailyFile> DailyCopies(DateTime today,bool useCache){
+  if(!Directory.Exists(BackupDir))yield break;
+  foreach(string path in Directory.EnumerateFiles(BackupDir,"Daily-????????.db").OrderDescending(StringComparer.Ordinal)){
+   var name=Path.GetFileName(path);
+   if(name.Length!=17||!DateTime.TryParseExact(name.Substring(6,8),"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)
+    ||day>today||name!="Daily-"+day.ToString("yyyyMMdd",CultureInfo.InvariantCulture)+".db")continue;
+   DailyFile? file;
+   try{
+    file=Identify(path);
+    if(file==null)continue;
+    var stamp=useCache&&file==latest?CachedMetadata(path):InspectBackup(path);
+    if(stamp.Kind!="daily"||DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc).LocalDateTime.Date!=day||file!=Identify(path))continue;
+   }catch(Exception e)when(e is Invalid or SqliteException or IOException or UnauthorizedAccessException
+    or InvalidCastException or InvalidOperationException or ArgumentOutOfRangeException or FormatException or OverflowException){
+    continue; // An unreadable or unrecognized file is never eligible for deletion.
+   }
+   yield return file;
+  }
+ }
+ public string? LatestBackup(){
+  var newest=DailyCopies(DateTime.Today,true).FirstOrDefault();
+  latest=newest;
+  return newest==null?null:Path.GetFileName(newest.Path);
+ }
+ public void DailyBackup()=>DailyBackup(DateTimeOffset.Now);
+ internal void DailyBackup(DateTimeOffset now){
+  var local=now.LocalDateTime;
+  if(local.Hour<2||!State.Devices.Any())return;
+  var path=Path.Combine(BackupDir,"Daily-"+local.ToString("yyyyMMdd",CultureInfo.InvariantCulture)+".db");
+  if(rotated?.Path==path&&rotated==DailyCopies(local.Date,true).FirstOrDefault())return;
+  if(!File.Exists(path)){
+   var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
+   if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
+   Directory.CreateDirectory(BackupDir);
+   Backup(path,"daily",now.ToUnixTimeSeconds());
+   latest=Identify(path); // Backup already inspected the staged copy.
+  }
+  var copies=DailyCopies(local.Date,false).ToArray();
+  if(copies.FirstOrDefault()?.Path!=path)throw new IOException("Daily backup destination is occupied by an unverified file. Preserve it and check Backups.");
+  latest=copies[0];
+  foreach(var older in copies.Skip(3)){
+   if(Identify(older.Path)==older)File.Delete(older.Path);
+  }
+  rotated=copies[0];
   BackupError=null;
-  foreach(var older in Directory.EnumerateFiles(BackupDir,"Daily-????????.db").Where(p=>Regex.IsMatch(Path.GetFileName(p),@"^Daily-[0-9]{8}\.db$")).OrderDescending().Skip(3))File.Delete(older);
  }
  public void OnStart(){
   using var db=Open();
