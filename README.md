@@ -2,7 +2,17 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
+## First visit in the development build
+
+On Ubuntu 22.04, 24.04 or 26.04 x64 with systemd, run `sudo ./install.sh` from the extracted development package. APT installs missing runtime packages automatically. Use `--no-install-deps` to manage packages yourself.
+
+A new Linux service listens on all interfaces over HTTP. Restrict TCP 8843 to trusted clients before installation. Open **`http://SERVER:8843/`** from your browser, enter an administrator username, choose a password of 12–256 characters and confirm it. PingDesk signs you in. The first person to submit valid credentials claims the account. HTTP sends passwords and session cookies in clear text. Use `--https` for encryption or `--local` for server-only access.
+
+The same form works over HTTP and HTTPS on both platforms. Linux upgrades preserve existing access settings. To change an older local-only installation to LAN HTTP, run `sudo ./install.sh --lan --http` from the new package. Existing accounts continue to use ordinary sign-in. See the [Linux guide](packaging/linux/README.md) and [Windows guide](packaging/START%20HERE.txt).
+
 ## Download PingDesk v1.3.2
+
+The stable downloads below still use the v1.3.2 setup flow. Follow the linked release guides for those packages.
 
 **Upgrading from v1.3.0 or v1.3.1?** The database stays on schema 122. Save a verified backup before upgrading and refresh open dashboards afterward.
 
@@ -55,16 +65,8 @@ Choose the devices, time range and report sections. Here, four access points sha
 
 ![Export options for four devices over the last hour with Preview PDF and Export report buttons](docs/screenshots/export.png)
 
-## What’s new in v1.3.2
+## Other features
 
-Create your first administrator in the browser after installation. The Linux installer no longer asks for credentials, even in an interactive terminal. Existing users sign in as usual.
-
-- **On the server or through an SSH tunnel**, enter a username, password and confirmation. PingDesk signs you in automatically after setup.
-- **Over a direct LAN connection**, use HTTPS and enter the one-time code from the server as well. Open the page first to generate it. See [First setup over the LAN](#first-setup-over-the-lan).
-
-## Features introduced in v1.3.1
-
-- **Linux prerequisites.** On Ubuntu 24.04, setup lists missing packages and asks before installing them. Press Enter to decline. Use `--install-deps` to authorize installation in advance.
 - **PDF and PNG checks.** Both installers test rendering before stopping a running service. Administrators can check storage, rendering and CSV in **Settings → Server health → Export readiness**. To test rendering alone, run `.\App\PingDesk.exe --check-exports` on Windows or `./App/PingDesk --check-exports` on Linux from the extracted folder.
 - **Database and account safeguards.** Installed services refuse to start if their database is missing. Startup and backup checks catch more invalid settings and storage layouts. Creating an account in the dashboard rejects a duplicate username. Password replacement is a separate action.
 - **Offline setup.** The optional `--setup-admin` command creates the first administrator with the service stopped. See the [Linux guide](packaging/linux/README.md#optional-offline-setup).
@@ -120,28 +122,11 @@ HTTPS is the default. You can opt into HTTP for an internal server. Both use por
 
 ## Install on Linux
 
-On Ubuntu 24.04 x64 with systemd, download the archive and checksum above. Run these commands from the download folder.
-
-```sh
-sha256sum -c PingDesk-v1.3.2-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.2-Linux-x64.tar.gz
-cd PingDesk
-sudo ./install.sh --local --https
-```
-
-If packages are missing, review the list and enter **Y** to install them with APT. For unattended setup, preinstall the [prerequisites](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/linux/README.md#prerequisites) or add `--install-deps` on Ubuntu 24.04.
-
-Open `https://127.0.0.1:8843/` on the server. For a headless server, run this command on your workstation with your SSH login and host. Keep it running and open `https://127.0.0.1:18843/` on the workstation.
-
-```sh
-ssh -N -L 127.0.0.1:18843:127.0.0.1:8843 USER@SERVER
-```
-
-Verify the certificate fingerprint printed by setup. Create the first administrator promptly with a password of 12–256 characters. Anyone who can reach the server's loopback port can complete setup without a code.
-
-Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restrict port 8843 to trusted clients yourself. The Linux installer leaves firewall rules unchanged. See the [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/linux/README.md) for first login over SSH, backups, upgrades and Windows migration.
+For the published v1.3.2 archive, use the [v1.3.2 Linux instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/linux/README.md). For packages built from this checkout, follow [First visit](#first-visit-in-the-development-build).
 
 ## Install on Windows Server
+
+These steps cover both builds on the server. For remote setup with the published ZIP, see the [v1.3.2 Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/START%20HERE.txt).
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
@@ -152,15 +137,6 @@ Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, a
 5. Create the first administrator with a password of 12–256 characters and confirm it. Select **Add**, enter `127.0.0.1`, and choose **Start monitoring**. The first readings should appear within a few seconds.
 
 For shared access, create accounts under **Settings → User accounts** and share the server address printed by setup. The loopback address above works only on the server.
-
-## First setup over the LAN
-
-With HTTPS and LAN access enabled (`--lan --https` on Linux), open `https://SERVER:8843/` using the server's name and verify the certificate fingerprint. If there are no accounts, opening the page generates a one-time code. Read it on the server and enter it with the new administrator credentials.
-
-- Linux — `sudo cat /var/lib/pingdesk/first-admin.code`
-- Windows, elevated PowerShell — `Get-Content "$env:ProgramData\PingDesk\first-admin.code"`
-
-Keep the code private. It expires after 10 minutes, a service restart or account creation. After expiry or restart, refresh the page and read the file again. For HTTP, use a browser on the server or the SSH tunnel above with `http://` for initial setup.
 
 ## User roles
 
@@ -222,8 +198,8 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.3.2-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.3.2-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.3-dev.1-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.3-dev.1-Linux-x64.tar.gz
 
 Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.2`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
 

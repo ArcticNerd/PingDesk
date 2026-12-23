@@ -144,7 +144,7 @@ ownership conflicts. Record the prior valid rule for rollback and the chosen
 access mode for recovery after acceptance. Native service, reboot and firewall
 tests remain necessary.
 
-## 012 · Ask before installing system packages
+## 012 · Ask before installing system packages (superseded by 016)
 
 On Ubuntu 24.04, compare installed packages with the explicit prerequisite
 list before staging a new installation or upgrade. Run APT only when packages
@@ -165,7 +165,7 @@ failures. Storage availability can change at any time, so check it separately
 for each report request and administrator health check. A graphics failure
 blocks graphical reports while leaving CSV available when storage permits.
 
-## 014 · Create the first administrator in the browser
+## 014 · Create the first administrator in the browser (revised by 015)
 
 Decouple Linux installation from account creation so interactive and unattended
 installs both start the service without requesting PingDesk credentials. Retain
@@ -183,3 +183,25 @@ Loopback remains trusted for first setup. An SSH tunnel to loopback therefore
 works without a code. Complete setup before exposing any local proxy that
 would let remote users appear to connect from loopback. Keep the empty-table
 check in the creation transaction so only one request can claim the account.
+
+## 015 · Let the first browser create the administrator
+
+Headless setup should work without console access. Accept the credentials on
+any configured HTTP or HTTPS listener while there are no accounts. Keep the
+transactional empty-table check, password validation, sign-in and throttling.
+This replaces the proof of server access in 014. The first valid submission
+wins, so restrict network access before the service starts.
+
+Default new Linux service installations to LAN HTTP. This exposes credentials
+and sessions to anyone who can observe the traffic. Keep HTTPS and loopback
+available explicitly. Retain saved settings on upgrades and the service unit's
+local HTTPS fallback for missing settings. Standalone and Windows listener
+choices are unchanged.
+
+## 016 · Install missing Ubuntu runtime packages automatically
+
+Replace the prompt in 012 with a noninteractive APT step on Ubuntu 22.04,
+24.04 and 26.04. Match ICU and OpenSSL packages to the release. Skip APT
+when all packages are present. Support `--no-install-deps` for managed hosts
+and keep `--install-deps` compatible. Stop before staging if a dependency
+is missing after installation. Service rollback cannot undo APT changes.

@@ -3,21 +3,20 @@
 [PingDesk v1.3.2](releases/v1.3.2.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
-## v1.3.2 first administrator acceptance checks
+## Next build · Headless first visit and Ubuntu prerequisites
 
-| Scope | Expected result |
+| Scope | Acceptance criteria |
 | --- | --- |
-| Linux installer | Interactive and unattended installs skip administrator prompts. Ubuntu package consent still applies. Local HTTPS remains the fresh default. |
-| Browser | Local and SSH-forwarded loopback setup sign in the new administrator without a code. Existing users see sign-in. Check both desktop and narrow layouts. |
-| Direct LAN | Require HTTPS and a valid server code. Reject missing, incorrect, expired, pre-restart and reused codes. Confirm refresh after expiry permits setup with the new code. |
-| Account integrity | Concurrent submissions create one administrator. Offline setup still needs a stopped service and an empty account table. Existing accounts survive upgrades. |
+| Ubuntu 22.04, 24.04 and 26.04 x64 | Install missing dependencies unattended, skip APT when complete and stop early with a package list if opted out. Test PDF and PNG rendering as the service account. |
+| Fresh Linux service | Listen on LAN HTTP unless overridden. Create the first administrator directly in a browser with credentials only. Check HTTP and HTTPS. |
+| Existing installations | Keep accounts and Linux access settings. With a missing configuration, use the service unit's local HTTPS fallback. |
+| Integrity | Allow one concurrent winner and refuse repeat setup after restart. Keep offline setup restricted to a stopped service with no accounts. |
 
-Repeat direct HTTPS setup with installed service permissions on Windows Server
-2022 and 2025 and Ubuntu 24.04, and verify a real SSH session. Loopback and
-simulated browser fixtures alone cannot establish these results. The checks
-below describe [v1.3.1](releases/v1.3.1.md) and earlier builds.
+The earlier [v1.3.2 setup policy](releases/v1.3.2.md) applies to the released
+packages only. Recheck the new workflow on native Ubuntu and Windows Server
+2022 and 2025 before expanding the platform verification claims.
 
-## v1.3.1 installation and export checks
+## v1.3.1 installation## v1.3.1 installation and export checks
 
 | Scope | Acceptance checks |
 | --- | --- |

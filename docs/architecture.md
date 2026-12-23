@@ -13,12 +13,12 @@ policy revisions, and activity. Report jobs generate files on the server.
 ## First administrator
 
 When the account table is empty the dashboard offers first-account setup.
-Loopback connections, including an SSH tunnel to loopback, need no extra code.
-Direct LAN connections require HTTPS and a one-time code from the server data
-directory. The running process validates the code. A restart invalidates it.
+Any client on the configured listener can submit a username and password over
+HTTP or HTTPS. No setup code is generated. Limit access until enrollment
+finishes. HTTP transmits credentials and session cookies in clear text.
 The database transaction checks for existing accounts before inserting the
 administrator. Browser setup starts a session on success. The optional
-`--setup-admin` command works offline. See [decision 014](decisions.md).
+`--setup-admin` command works offline. See [decision 015](decisions.md).
 
 ## Scheduling and persistence
 
@@ -110,8 +110,10 @@ enabled if absent. See [decisions 009–011 and 014](decisions.md) for replaceme
 first-account creation and Windows service policy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 
-On Ubuntu 24.04 the Linux installer checks required packages before staging.
-It requests permission before using APT unless `--install-deps` was supplied.
+The Linux installer defaults fresh services to LAN HTTP. Existing services
+keep saved settings, with local HTTPS as the unit fallback. On Ubuntu 22.04,
+24.04 and 26.04 the installer checks packages before staging and automatically
+installs any missing prerequisites unless `--no-install-deps` was supplied.
 Windows and Linux installers stage and preflight the candidate. The readiness
 gate holds probes and edits until acceptance. An interrupted update can resume
 recovery from its journal. Before acceptance, failed startup can trigger recovery
