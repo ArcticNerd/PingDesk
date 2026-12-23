@@ -1,12 +1,11 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.3](releases/v1.3.3.md) keeps database schema 122. Priorities
+[PingDesk v1.3.4](releases/v1.3.4.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
-## Phase 2 · Unreleased monitoring corrections
+## v1.3.4 · Phase 2 monitoring and evidence
 
-The following work is in the source checkout after v1.3.3. The published
-v1.3.3 packages predate it.
+The v1.3.4 source includes the following changes after v1.3.3.
 
 | Audit task | Change and checks |
 | --- | --- |
@@ -14,9 +13,12 @@ v1.3.3 packages predate it.
 | T05 · M07 | Pin one read snapshot per poll. Force a pause and a writer commit during an open read in [LiveChecks](../qa/LiveChecks.cs). |
 | T05 · M08 | Preserve completed probes in FIFO order and count only pre-retirement deadlines. Check blocked writes, activation counters and cadence changes in [ScheduleChecks](../qa/ScheduleChecks.cs). |
 | T06 · M10 | On a backward UTC jump, a later reply ends consecutive loss without changing historical bins. Test ties, forward time, check errors and subthreshold rolling loss. |
+| T06 · M09, M11, M20, M21 | Associate gaps with nearby slots, tolerate ordinary jitter, clip incidents by the selected period and label uncertainty and legacy evidence. Exercise both directions of UTC change and subsecond overlap. |
 | T07 · H08, H09, M05 | Check fixed-date status, delayed replies, navigation, session changes, timeout recovery and uncertain saves with the [browser fixtures](../qa/dashboard.cjs). |
+| T08 · H10, M14 | Preserve displayed dates, device selection and threshold basis in exports. Check format-specific filters, repeated timestamps, late commits and invalid selections. |
+| T09 · M12, M13 | Compute outage totals over all matches, hold pages stable and reject oversized reports. Check 9,999, 10,000 and 10,001 incidents, an oldest-longest incident, inserts, closure, expiry and refresh. |
 
-### Evidence for this batch
+### Evidence for the first Phase 2 candidate
 
 On the v1.3.3 baseline, QA saw a mixture of two committed batches in 34 of
 38 state polls. After the fix, a run of 500 paired appends had zero mixed
@@ -31,19 +33,20 @@ the Windows package, loopback monitoring recovered after pause without
 moving the selected period. A second tab signed in as a Viewer and the first
 tab dropped its Admin controls. These checks used local packages and synthetic accounts.
 
-### Remaining Phase 2 acceptance criteria
+### v1.3.4 release verification
 
-1. **T06 · Coverage and timing (M09, M11, M20, M21).** Match skipped slots
-   and pauses to the affected intervals. Test timestamp jitter, unrelated
-   pauses, short incidents clipped to 100 ms, clock reversals and legacy
-   records. Distinguish network loss, local errors and estimated no-reply time.
-2. **T08 · Export fidelity (H10, M14).** Keep a displayed seven-day period
-   unchanged after a 59-second delay. Verify filter support per format and
-   reject invalid selections explicitly. Agree on duplicate-second pairing
-   and late-commit behavior before changing comparison CSV compatibility.
-3. **T09 · Outage totals and paging (M12, M13).** Test 9,999, 10,000 and
-   10,001 events with the oldest incident longest. Keep totals accurate
-   and page membership stable across inserts, closures and refresh.
+Independent QA on the interim candidate `1058516` used Ubuntu WSL and .NET
+SDK 10.0.405. Locked application restore, Release build and
+`dotnet run --project qa/Storage.csproj` passed. Targeted fixtures checked
+gap association, subsecond incident clipping, legacy timing, endpoint
+incident counts at 9,999, 10,000 and 10,001 and oversized CSV and PDF
+rejection. Nine Edge tests passed with `node --test qa/dashboard.cjs`,
+including outage navigation and expiry. This was an interim source build.
+
+The release workflow is configured to build and smoke-test Windows x64 and
+Ubuntu 24.04 x64 packages and check fresh service startup. Native Windows
+Server 2022 and 2025 and native Ubuntu interrupted-upgrade and reboot tests
+remain open.
 
 ## v1.3.3 · Headless first visit and Ubuntu prerequisites
 
@@ -216,9 +219,9 @@ the fixture. This was a process interruption on working storage.
    no stranded backlog after recovery and a clean integrity check. Sample CPU,
    memory, handles, WAL size, throughput and start-delay percentiles hourly.
    Investigate sustained growth or lateness before claiming capacity.
-3. **P1 · Time, coverage and historical evidence — Backend and QA.** Complete
-   T06, T08 and T09 above. Exercise the new activation and read boundaries
-   under sustained load, writer pressure and both directions of UTC adjustment.
+3. **P1 · Time, coverage and historical evidence — Backend and QA.** Exercise
+   activation and read boundaries under sustained load, writer pressure and
+   both directions of UTC adjustment.
 4. **P1 · Real probe outcomes — Backend and Reliability.** Use an authorized
    isolated lab for IPv4 and IPv6, DNS timeout, permissions failure, dropped
    replies, unreachable responses and cancellation. Reconcile recorded samples

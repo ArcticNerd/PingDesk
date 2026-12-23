@@ -80,12 +80,19 @@ apply the selected configuration's limits. [Policy storage](../src/Database.cs),
 Loss uses replies and recorded network failures as its denominator. DNS and local
 ping errors are counted separately. Skipped deadlines are compressed runs of
 scheduled slots. Paused periods, service gaps, and clock adjustments are tracked
-separately from readings. Legacy or unexplained gaps can make coverage unknown.
+separately from readings. The coverage reader associates pauses and skipped
+slots with the affected interval. It estimates missing slots by nearest cadence
+and allows an extra 999 ms when a timestamp lacks a fraction.
+Legacy or unexplained gaps and recorded clock shifts can make coverage unknown.
 Known coverage equals 100 × (replies + network failures) / (replies + network
-failures + check errors + skipped slots + collisions). Each network failure contributes its interval to estimated
-no-reply time. Incidents track failed checks and recovery, using monotonic elapsed
-time for newly recorded durations. [Statistics](../src/Monitoring.cs),
-[Gap and incident storage](../src/Database.cs).
+failures + check errors + skipped slots + collisions). Each network failure
+contributes its recorded interval to estimated no-reply time, which can exceed
+the selected period. New incidents
+count network failures and use monotonic elapsed duration. UTC places readings
+and incident endpoints in selected periods. A partial incident can be clipped
+when its recorded endpoints support it. Legacy or clock-adjusted records can
+leave the selected overlap unknown. See [decision 019](decisions.md).
+[Statistics](../src/Monitoring.cs), [Gap and incident storage](../src/Database.cs).
 
 ## History and CSV
 
@@ -95,13 +102,28 @@ views. Each page reads from a short SQLite snapshot and orders by timestamp and
 sequence. Views expire after at most 30 minutes or earlier when invalidated.
 [History API](../src/Program.cs), [View lifecycle](../src/Database.cs).
 
-Direct CSV uses the requested range, filters, and threshold basis with its own
-read snapshot. It exports UTC timestamps, reading IDs, result labels, and policy
+Direct CSV uses the requested range, filters and threshold basis with its own
+read snapshot. It exports UTC timestamps, reading IDs, result labels and policy
 provenance. The server writes a temporary file before sending the response so
-download speed cannot hold the database snapshot open. An export job captures
-configuration at submission and uses one database snapshot when generation
-starts. File generation has a two-minute budget and a 256 MiB free-space floor.
+download speed cannot hold the database snapshot open. A report captures the
+submitted selection, UTC bounds, filters and configuration, then opens one
+database snapshot when generation starts. Explicit bounds must still fall
+within retention at generation. The full-history option resolves the retained
+span when generation begins. The snapshot can include late commits whose
+timestamps are within the selected range. Comparison CSV aligns readings within
+UTC seconds by per-device sequence order. See [decision 020](decisions.md).
+File generation has a two-minute budget and a 256 MiB free-space floor.
 [CSV and snapshots](../src/Monitoring.cs), [Export jobs](../src/Reports.cs).
+
+An outage read returns recent rows and an exact count from one SQLite snapshot.
+The browser retains those rows while paging, using the selected range and
+device list from that read. The browser view expires after 15 minutes or a
+change in configuration revision. The
+server limits display rows to 10,000 and computes the longest selected
+interruption across all matching incidents when timing is known. An outage
+report rejects a selection with more than 10,000 matching incidents. See
+[decision 021](decisions.md). [Outage API](../src/Program.cs),
+[Incident queries](../src/Monitoring.cs).
 
 ## Export readiness
 
@@ -122,7 +144,9 @@ in a SQLite transaction and checks integrity before commit. Legacy schema 0
 rebuilds and checks readings and incidents when present. Schema 122 adds policy
 history. Backups are written to a temporary file beside the destination. Checks
 cover SQLite integrity, required keys, sequence and device counters, settings
-and account shape before publication with schema and build metadata. Inspection
+and account shape before publication with schema and build metadata. For schema 122,
+inspection also checks the optional `resume_boundaries` table and the sequence
+cutoffs stored in it. Verified restores preserve the table when present. Inspection
 of an unconfigured legacy copy permits missing settings tables. Startup and
 installer preflight require them.
 

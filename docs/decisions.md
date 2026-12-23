@@ -241,3 +241,57 @@ and permits a retry. Poll intervals use a monotonic browser clock. A failed
 read after an ambiguous configuration save must leave editing disabled
 until reload. On an identity or role change, reload even at the same
 configuration revision to discard dialogs, requests and cached preferences.
+
+## 019 · Distinguish schedule coverage and outage timing
+
+Associate each possible missing slot with pause intervals and skipped runs
+that overlap its own cadence. Infer missing slots by nearest cadence, with
+an extra 999 ms tolerance when either timestamp lacks a fraction.
+Mark remaining gaps and clock discontinuities as unknown. Check errors, skips
+and collisions reduce known coverage. Replies and network failures alone
+determine loss. Summing each failure's recorded interval estimates no-reply
+time, which can exceed the selected period.
+
+Use the acquisition sequence for live streaks, UTC for range membership and
+monotonic time for new incident durations. Keep elapsed duration for an
+incident fully within a selection. Clip a partial incident when precise
+endpoints support the overlap. Return unknown for an ambiguous partial
+duration. Preserve available legacy evidence and label approximate durations
+and legacy failed-check counts.
+
+## 020 · Carry the submitted export selection through generation
+
+Capture displayed UTC bounds when opening an export from a displayed
+period. Send the selected device IDs, bounds, threshold basis, ping filter
+and any numeric cutoff with the request. Reject invalid dates, missing or
+duplicate devices and unsupported filter combinations before generation.
+A ping filter applies to raw CSV rows and PDF individual ping tables. Summary
+statistics and charts in the same PDF describe the full period.
+
+A queued report captures configuration at submission and shares one database
+snapshot taken when generation starts. Resolve the full-history option from
+the retained span at generation and reject explicit ranges that age out before
+that snapshot. Separate jobs, direct CSV and an
+already paged browser view can therefore contain different late commits.
+Combined, per-device and direct CSV preserve reading identity, available UTC
+fractions and policy provenance. Comparison CSV groups by UTC second and
+pairs repeated readings by per-device sequence within each second. Missing
+counterparts produce empty cells. Raw layouts preserve evidence for
+cross-device analysis that needs the original timestamps and reading IDs.
+
+## 021 · Keep outage totals and browsing independent of the row cap
+
+Read the exact count and the longest selected interruption across the whole
+matching set. Mark the longest duration approximate when an estimate enters
+the result. Show unknown when a required duration cannot be determined.
+Return up to 10,000 recent rows, ordered by start and incident ID, with a
+truncation indication. Hold that response and its scope while paging in the
+browser for up to 15 minutes or until the configuration revision changes.
+Refresh opens a new snapshot with current
+closures, new incidents and updated upstream context.
+
+An outage report reuses the selected period and devices and reads its own
+snapshot at generation. Reject more than 10,000 matches with a request for
+a shorter period or fewer devices so the resulting file can be complete.
+Possible upstream attribution uses the configured dependency tree and
+overlapping intervals.
