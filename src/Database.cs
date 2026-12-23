@@ -210,8 +210,15 @@ class Db {
  public void WatchHealth(){
   lock(ordering)Health.Watch(State,Time);
  }
- public (Config Config,Dictionary<int,long> ResumedAfter) LiveSettings(){
-  lock(ordering)return (State,new(resumedAfter));
+ public (Config Config,Dictionary<int,long> ResumedAfter,Dictionary<int,SchedulerHealth.Progress> Progress,long At) LiveSettings(SqliteTransaction tx){
+  // BEGIN DEFERRED alone does not acquire a WAL snapshot. Pin it while settings,
+  // committed samples and their per-device progress still describe the same run.
+  lock(Gate){
+   using var pin=tx.Connection!.Cmd("select high from ledger where key=1");
+   pin.Transaction=tx;
+   pin.ExecuteScalar();
+   lock(ordering)return (State,new(resumedAfter),Health.Devices.ToDictionary(p=>p.Key,p=>p.Value.Copy()),Time);
+  }
  }
  void RecordPolicies(SqliteConnection c,SqliteTransaction tx,Config? old,Config next,Session actor){
   var prior=old?.Devices.ToDictionary(d=>d.Id);

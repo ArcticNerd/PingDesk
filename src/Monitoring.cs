@@ -12,6 +12,7 @@ sealed class SchedulerHealth {
  public sealed class Progress {
   public long Since=Db.Time,Due,Started,Completed,Saved,DelayMs,Skipped;
   public long LastTick=Environment.TickCount64;
+  public Progress Copy()=>(Progress)MemberwiseClone();
   public bool Stale(long now,int step,int timeout)=>(Environment.TickCount64-Interlocked.Read(ref LastTick))/1000.0>step+Math.Max(8,timeout/1000+3);
  }
  public readonly System.Collections.Concurrent.ConcurrentDictionary<int,Progress> Devices=new();
@@ -461,6 +462,8 @@ static class Readings {
   using var snapshot=stats&&check!.Transaction==null?c.BeginTransaction(deferred:true):null;
   Summary m=new(a,z,slots,stats);
   (long Seq,long At,double? Value,string Why) latest=(long.MinValue,0,null,""),activeLatest=latest;
+  long lastSuccess=0;
+  bool reordered=false;
   using var q=Query(c,d.Id,a,z);using var rd=q.ExecuteReader();
   var history=new PolicyHistory(c,cfg,d,current,live);
   if(!live)m.Thresholds=history.Range(a,z);
@@ -470,6 +473,8 @@ static class Readings {
    var point=history.At(sequence);
    m.Add(at,value,why,step,point);
    if(sequence>latest.Seq)latest=(sequence,at,value,why);
+   else reordered=true;
+   if(value.HasValue)lastSuccess=Math.Max(lastSuccess,sequence);
    if(active!=null&&sequence>resumedAfter){
     active.Add(at,value,why,step,point);
     if(sequence>activeLatest.Seq)activeLatest=(sequence,at,value,why);
@@ -478,14 +483,34 @@ static class Readings {
   rd.Close();
   (m.Last,m.Value,m.Why)=(latest.At,latest.Value,latest.Why);
   if(active!=null)(active.Last,active.Value,active.Why)=(activeLatest.At,activeLatest.Value,activeLatest.Why);
+  if(live){
+   // The indexed UTC scan keeps the bins chronological. Only a clock reversal
+   // needs a second pass for failures acquired after the last active reply.
+   var run=active??m;
+   if(reordered&&run.Lost>0&&run.Success>0){
+    using var losses=Query(c,d.Id,a,z,tail:"and seq>$after and r is null");
+    losses.Parameters.AddWithValue("$after",lastSuccess);
+    using var rows=losses.ExecuteReader();
+    run.Miss=0;
+    while(rows.Read()){
+     ct.ThrowIfCancellationRequested();
+     if(!Sample.IsCheckError(rows.GetString(2)))run.Miss++;
+    }
+   }
+   m.Miss=run.Miss;
+  }
   m.ReadGaps(c,d.Id,a,z);
   if(stats)m.FinishStats(c,d.Id,a,z,ct);
   return m;
  }
  public static object Snapshot(Db db,Session user,CancellationToken ct){
-  var (s,resumedAfter)=db.LiveSettings();var t=Db.Time;var stats=new Dictionary<int,Summary>();
+  ct.ThrowIfCancellationRequested();
   using var c=db.Open();
+  using var tx=c.BeginTransaction(deferred:true);
+  var (s,resumedAfter,tracking,t)=db.LiveSettings(tx);
+  var stats=new Dictionary<int,Summary>();
   foreach(var d in s.Devices){
+   ct.ThrowIfCancellationRequested();
    var policy=s.Policy(d);
    var step=d.Interval==0?policy.Interval:d.Interval;
    long start=t-Math.Max(300,step+5)+1,cutoff=resumedAfter.GetValueOrDefault(d.Id);
@@ -505,7 +530,7 @@ static class Readings {
      current.Miss>0||current.High>0||current.Loss>=policy.Loss?"warn":"on";
    }
    if(checkError)m.Kind="error";
-   if(!d.Paused&&db.Health.Devices.TryGetValue(d.Id,out var progress)){
+   if(!d.Paused&&tracking.TryGetValue(d.Id,out var progress)){
     m.Tracking=new{due=progress.Due,started=progress.Started,completed=progress.Completed,saved=progress.Saved,delayMs=progress.DelayMs,skipped=progress.Skipped};
     if(progress.Stale(t,step,policy.Timeout))m.Kind="stale";
    }
