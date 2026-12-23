@@ -245,16 +245,6 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
             assert exports["storageReady"] and exports["graphicsReady"] == (not missing_graphics), exports
             if missing_graphics:
                 assert "skia" in exports["graphicsMessage"].lower()
-                directory = data / "Exports"
-                saved = directory.rename(data / "saved-exports")
-                try:
-                    directory.touch()
-                    error = request("/api/health")["exports"]
-                    assert not error["storageReady"] and "Exports" in error["storageMessage"]
-                finally:
-                    directory.unlink(missing_ok=True)
-                    saved.rename(directory)
-                assert request("/api/health")["exports"]["storageReady"]
             assert health["scheme"] == scheme and bool(health["expires"]) == secure
             assert (data / "server.pfx").exists() == secure
             cfg = request("/api/state")["config"]
@@ -310,6 +300,20 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
             else:
                 raise RuntimeError("Loopback failed: " + metrics["why"])
             now = state["serverTime"]
+            if missing_graphics:
+                directory = data / "Exports"
+                saved = directory.rename(data / "saved-exports")
+                try:
+                    directory.touch()
+                    error = request("/api/health")["exports"]
+                    assert not error["storageReady"] and "Exports" in error["storageMessage"]
+                    response = request(f"/api/export?ids={device}&from={now-90}&to={now}&filter=all&threshold=0",
+                                       expected=400)
+                    assert json.loads(response)["error"] == error["storageMessage"]
+                finally:
+                    directory.unlink(missing_ok=True)
+                    saved.rename(directory)
+                assert request("/api/health")["exports"]["storageReady"]
             csv = request(f"/api/export?ids={device}&from={now-90}&to={now}&filter=all&threshold=0")
             assert b"Success" in csv
             if missing_graphics:
