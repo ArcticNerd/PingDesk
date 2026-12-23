@@ -11,7 +11,21 @@ reflect impact on an unattended monitor.
 | Windows and Linux rendering | Test `--check-exports` on extracted archives with working and missing graphics dependencies. A failed staged check must leave a running service online. |
 | Export readiness | Compare administrator health with real downloads. With broken graphics, allow CSV when storage works. With unwritable storage, report a storage error. Repair, restart and repeat on both platforms. |
 
-These are acceptance criteria. The historical runs below predate these checks.
+Local v1.3.1 testing used synthetic data and loopback connections. On a
+disposable Ubuntu 24.04 WSL2 systemd guest, removing `fonts-dejavu-core`
+caused unattended setup to stop before creating the service data directory.
+With `--install-deps`, APT restored the font and the service started. Both
+that guest and a network-disabled Windows 11 Sandbox reported working
+storage and graphics from the installed service. Removing the native SkiaSharp
+library from the candidate package blocked an upgrade on each platform.
+The previous process stayed online with its original PID.
+
+The [Linux harness](../qa/linux_dependencies.sh) exercises consent, refusal,
+failed package installation and recovery without modifying host packages.
+The [archive tests](../qa/smoke.py) cover disabled graphics, blocked storage,
+CSV fallback, role checks and normal PDF and PNG output. Edge also displayed
+the correct readiness status on desktop and narrow layouts. These checks
+do not cover every distribution or Windows Server configuration.
 
 ## Fixes included in v1.3.0
 
