@@ -1,4 +1,5 @@
 await ServiceChecks.Run();
+await ScheduleChecks.Run();
 await WindowsChecks.Run();
 var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","data-"+Guid.NewGuid()));
 await AccountChecks.Run(Path.Combine(db.Folder,"account-checks"));
@@ -45,11 +46,11 @@ if(correlated.Single().Upstream!="Router")throw new Exception("Incident correlat
 // Drive the real scheduler while the parent is down. Only the probe is simulated.
 using(var childDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(5))){
  var observed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
- var run=DeviceScheduler.Run(()=>db.State,(_,target,step,due,lag,ct)=>{
+ var run=DeviceScheduler.Run(()=>db.State,(_,target,scheduleRun,due,lag,ct)=>{
   if(target.Id==leaf.Id){
    var reservation=db.BeginProbe(target.Id,due,lag)??throw new Exception("Child not active");
    db.FinishProbe(target.Id,reservation.Sequence);
-   db.Append([new(leaf.Id,t+1,4,"",step){Sequence=reservation.Sequence}]);
+   db.Append([new(leaf.Id,t+1,4,"",scheduleRun.Step){Sequence=reservation.Sequence}]);
    observed.SetResult();
   }
   return Task.CompletedTask;

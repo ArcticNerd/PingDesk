@@ -193,12 +193,20 @@ class Db {
  public readonly HistoryViews History=new(0);
  readonly object ordering=new();
  readonly Dictionary<int,long> resumedAfter=[];
+ readonly Dictionary<int,ProbeSchedule> schedules=[];
+ public ProbeSchedule? StartSchedule(Config cfg,Target d,int step){
+  lock(ordering){
+   // Reconciliation may have read an older configuration before this save.
+   if(!ReferenceEquals(State,cfg))return null;
+   return schedules[d.Id]=new(step,Health.Devices.GetOrAdd(d.Id,_=>new()));
+  }
+ }
  public (Config Config,long Sequence,DateTimeOffset Stamp) BeginProbe(){
   lock(ordering)return (State,checked(++high),DateTimeOffset.UtcNow);
  }
- public (Config Config,long Sequence,DateTimeOffset Stamp)? BeginProbe(int id,long due=0,long lag=0){
+ public (Config Config,long Sequence,DateTimeOffset Stamp)? BeginProbe(int id,long due=0,long lag=0,ProbeSchedule? schedule=null){
   lock(ordering){
-   if(!State.Devices.Any(d=>d.Id==id&&!d.Paused))return null;
+   if(schedule?.Retired==true||!State.Devices.Any(d=>d.Id==id&&!d.Paused))return null;
    var probe=(State,checked(++high),DateTimeOffset.UtcNow);
    Health.Started(id,due,lag);
    return probe;
@@ -815,10 +823,18 @@ class Db {
     }
    }
    TrackChanges(db,tx,old,result,actor);
+   var intervals=result.Devices.Where(d=>!d.Paused).ToDictionary(d=>d.Id,d=>result.Policy(d).Interval);
    // A probe cannot cross the configuration boundary while reserving its sequence.
    lock(ordering){
     RecordPolicies(db,tx,old,result,actor);
     tx.Commit();
+    // Retire at publication, even if a pause and resume both fit between scheduler polls.
+    long boundary=System.Diagnostics.Stopwatch.GetTimestamp();
+    foreach(var (id,schedule) in schedules){
+     if(intervals.GetValueOrDefault(id)==schedule.Step)continue;
+     schedule.Retire(boundary);
+     schedules.Remove(id);
+    }
     foreach(var d in stopped){
      Health.Devices.TryRemove(d.Id,out _);
      var current=result.Devices.FirstOrDefault(n=>n.Id==d.Id);

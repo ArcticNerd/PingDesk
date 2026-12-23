@@ -27,8 +27,8 @@ sealed class SchedulerHealth {
   if(live&&Devices.TryGetValue(id,out var p))p.Completed=Db.Time;
   Interlocked.Increment(ref Completed);
  }
- public void Missed(int id,long slots){
-  if(Devices.TryGetValue(id,out var p))Interlocked.Add(ref p.Skipped,slots);
+ public void Missed(Progress? p,long slots){
+  if(p!=null)Interlocked.Add(ref p.Skipped,slots);
   Interlocked.Add(ref Skipped,slots);
  }
  public void Saved(Sample p){
@@ -46,18 +46,34 @@ sealed class SchedulerHealth {
  }
 }
 
+// Deadlines belong to the schedule active when they fell due. Keep its
+// progress reference even if a blocked producer outlives a pause and resume.
+sealed class ProbeSchedule(int step,SchedulerHealth.Progress? progress){
+ public readonly int Step=step;
+ public readonly SchedulerHealth.Progress? Progress=progress;
+ long end=long.MaxValue;
+ public bool Retired=>Volatile.Read(ref end)!=long.MaxValue;
+ public void Retire(long at)=>Interlocked.CompareExchange(ref end,at,long.MaxValue);
+ public long BeforeRetirement(long due,long count){
+  long until=Volatile.Read(ref end);
+  if(until==long.MaxValue)return count;
+  return due>=until?0:Math.Min(count,1+(until-1-due)/(Stopwatch.Frequency*Step));
+ }
+}
+
 // One independent async loop per device. Configuration polling only starts
 // and retires loops. It never waits for a device reply or a database write.
 static class DeviceScheduler {
- record Worker(int Step,CancellationTokenSource Cancel,Task Job);
+ record Worker(ProbeSchedule Schedule,CancellationTokenSource Cancel,Task Job);
  public static Task Run(Func<Config> settings,Func<Ping,Target,int,CancellationToken,Task> check,CancellationToken stop,
   Func<Sample,CancellationToken,ValueTask>? gap=null,SchedulerHealth? health=null)=>
-  Run(settings,(ping,target,step,due,lag,token)=>{
+  Run(settings,(ping,target,schedule,due,lag,token)=>{
    health?.Started(target.Id,due,lag);
-   return check(ping,target,step,token);
+   return check(ping,target,schedule.Step,token);
   },stop,gap,health);
- public static async Task Run(Func<Config> settings,Func<Ping,Target,int,long,long,CancellationToken,Task> check,CancellationToken stop,
-  Func<Sample,CancellationToken,ValueTask>? gap=null,SchedulerHealth? health=null,Action<Exception>? onFailure=null){
+ public static async Task Run(Func<Config> settings,Func<Ping,Target,ProbeSchedule,long,long,CancellationToken,Task> check,CancellationToken stop,
+  Func<Sample,CancellationToken,ValueTask>? gap=null,SchedulerHealth? health=null,Action<Exception>? onFailure=null,
+  Func<Config,Target,int,ProbeSchedule?>? startSchedule=null){
   var running=new Dictionary<int,Worker>();
   bool failed=false;
   try{
@@ -68,17 +84,21 @@ static class DeviceScheduler {
     foreach(var (id,w) in running.ToArray()){
      if(w.Job.IsCompleted){
       running.Remove(id);w.Cancel.Dispose();await w.Job;
-     }else if(!active.TryGetValue(id,out var d)||w.Step!=Interval(d))w.Cancel.Cancel();
+     }else if(w.Schedule.Retired||!active.TryGetValue(id,out var d)||w.Schedule.Step!=Interval(d))w.Cancel.Cancel();
     }
     int offset=0;
     foreach(var d in active.Values){
      if(running.ContainsKey(d.Id))continue;
-     var cancel=CancellationTokenSource.CreateLinkedTokenSource(stop);
      var step=Interval(d);
+     var schedule=startSchedule==null
+      ?new ProbeSchedule(step,health?.Devices.GetOrAdd(d.Id,_=>new()))
+      :startSchedule(cfg,d,step);
+     if(schedule==null)continue;
+     var cancel=CancellationTokenSource.CreateLinkedTokenSource(stop);
      // Spread bulk additions across at most half a second to limit bursts.
      int stagger=offset++*Math.Min(5,500/active.Count);
-     var job=Task.Run(()=>Loop(d,step,stagger,check,cancel.Token,gap,health));
-     running.Add(d.Id,new Worker(step,cancel,job));
+     var job=Task.Run(()=>Loop(d,schedule,stagger,check,cancel.Token,gap,health));
+     running.Add(d.Id,new Worker(schedule,cancel,job));
     }
     await Task.Delay(100,stop);
    }
@@ -97,14 +117,16 @@ static class DeviceScheduler {
    finally{foreach(var w in running.Values)w.Cancel.Dispose();}
   }
  }
- static async Task Loop(Target d,int step,int stagger,Func<Ping,Target,int,long,long,CancellationToken,Task> check,CancellationToken stop,Func<Sample,CancellationToken,ValueTask>? gap,SchedulerHealth? health){
+ static async Task Loop(Target d,ProbeSchedule schedule,int stagger,Func<Ping,Target,ProbeSchedule,long,long,CancellationToken,Task> check,CancellationToken stop,Func<Sample,CancellationToken,ValueTask>? gap,SchedulerHealth? health){
   try{
+   using var retirement=stop.Register(()=>schedule.Retire(Stopwatch.GetTimestamp()));
+   int step=schedule.Step;
    using var sender=new Ping();
    if(stagger>0)await Task.Delay(stagger,stop);
    long period=Stopwatch.Frequency*step;
    long due=Stopwatch.GetTimestamp();
    long previous=0,slot=Db.Time;
-   while(!stop.IsCancellationRequested){
+   while(!stop.IsCancellationRequested&&!schedule.Retired){
     long now=Stopwatch.GetTimestamp();
     if(now<due){
      await Task.Delay((int)Math.Ceiling(1000d*(due-now)/Stopwatch.Frequency),stop);
@@ -119,7 +141,7 @@ static class DeviceScheduler {
     previous=Db.Time;
     var lag=(now-due)*1000/Stopwatch.Frequency;
     if(Math.Abs(slot-previous)>step)slot=previous;
-    try{await check(sender,d,step,slot,lag,stop);}
+    try{await check(sender,d,schedule,slot,lag,stop);}
     catch(OperationCanceledException)when(stop.IsCancellationRequested){
      if(health!=null)Interlocked.Increment(ref health.Cancelled);
      // The in-flight check was cancelled. Count any earlier deadlines it blocked.
@@ -133,9 +155,11 @@ static class DeviceScheduler {
     if(due<=now)await Record((now-due)/period+1,"Probe or writer busy");
    }
    async Task Record(long count,string reason){
+    count=schedule.BeforeRetirement(due,count);
+    if(count==0)return;
     long at=slot;slot+=count*step;
     due+=count*period;
-    health?.Missed(d.Id,count);
+    health?.Missed(schedule.Progress,count);
     if(gap!=null)await gap(new Sample(d.Id,at,null,reason,step,count),stop);
    }
   }catch(OperationCanceledException)when(stop.IsCancellationRequested){}
@@ -181,9 +205,9 @@ sealed class SampleWriter(Db db,ILogger log,int capacity=50000){
 
 class Monitoring(Db db,ILogger<Monitoring> log):BackgroundService {
  readonly SampleWriter writer=new(db,log);
- protected virtual async Task Probe(Ping ping,Target d,int step,long due,long lag,CancellationToken stop){
+ protected virtual async Task Probe(Ping ping,Target d,ProbeSchedule schedule,long due,long lag,CancellationToken stop){
   stop.ThrowIfCancellationRequested();
-  if(db.BeginProbe(d.Id,due,lag) is not {} probe)return;
+  if(db.BeginProbe(d.Id,due,lag,schedule) is not {} probe)return;
   var (cfg,sequence,stamp)=probe;var tick=Environment.TickCount64;var t=stamp.ToUnixTimeSeconds();double? rtt=null;string reason="";bool resolving=false;
   try{
    using var token=CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -215,7 +239,7 @@ class Monitoring(Db db,ILogger<Monitoring> log):BackgroundService {
   // Only an actual ICMP timeout above is evidence of a missed reply.
   catch(Exception){stop.ThrowIfCancellationRequested();reason=resolving?Sample.DnsError:Sample.LocalError;}
   db.FinishProbe(d.Id,sequence);
-  await writer.Enqueue(new(d.Id,t,rtt,reason,step){Millisecond=stamp.Millisecond,Tick=tick,Sequence=sequence},stop);
+  await writer.Enqueue(new(d.Id,t,rtt,reason,schedule.Step){Millisecond=stamp.Millisecond,Tick=tick,Sequence=sequence},stop);
  }
  async Task Schedule(CancellationTokenSource lifetime){
   Config Settings(){
@@ -230,7 +254,7 @@ class Monitoring(Db db,ILogger<Monitoring> log):BackgroundService {
    log.LogCritical(error,"Monitoring scheduler stopped");
    lifetime.Cancel();
   }
-  try{await DeviceScheduler.Run(Settings,Probe,lifetime.Token,writer.Enqueue,db.Health,Failed);}
+  try{await DeviceScheduler.Run(Settings,Probe,lifetime.Token,writer.Enqueue,db.Health,Failed,db.StartSchedule);}
   finally{writer.Complete();}
  }
  async Task Watchdog(CancellationToken stop){

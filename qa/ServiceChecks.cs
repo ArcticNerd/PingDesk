@@ -9,7 +9,7 @@ static class ServiceChecks {
  }
  sealed class WorkerFailure():Exception("Synthetic probe failure");
  sealed class FaultingMonitor(Db db,ILogger<Monitoring> log):Monitoring(db,log){
-  protected override Task Probe(System.Net.NetworkInformation.Ping ping,Target d,int step,long due,long lag,CancellationToken stop)
+  protected override Task Probe(System.Net.NetworkInformation.Ping ping,Target d,ProbeSchedule schedule,long due,long lag,CancellationToken stop)
    =>throw new WorkerFailure();
  }
  public static async Task Run(){
@@ -75,7 +75,7 @@ static class ServiceChecks {
   await writer.Enqueue(new(1,t,9,"",5),default);
   var full=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
   var cfg=db.State with{Devices=[device,device with{Id=2}]};
-  var scheduler=DeviceScheduler.Run(()=>cfg,async (_,target,step,due,lag,ct)=>{
+  var scheduler=DeviceScheduler.Run(()=>cfg,async (_,target,schedule,due,lag,ct)=>{
    if(target.Id==1){await full.Task.WaitAsync(ct);throw new WorkerFailure();}
    var write=writer.Enqueue(new(1,t,10,"",5),ct);
    full.SetResult();
