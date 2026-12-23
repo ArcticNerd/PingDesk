@@ -1,5 +1,5 @@
 Third-party software notices for components bundled with PingDesk.
-The resolved component versions are listed in ../BuildManifest.json.
+The resolved component versions are listed in BuildManifest.json in the extracted package.
 
 Microsoft .NET and ASP.NET Core for Windows or Linux x64
 Microsoft.Data.Sqlite, Microsoft.Extensions.Hosting.WindowsServices and System.ServiceProcess.ServiceController
