@@ -19,37 +19,102 @@ Checks live in [service tests](../qa/ServiceChecks.cs), [probe tests](../qa/Prob
 [backup tests](../qa/BackupChecks.cs) and [package smoke tests](../qa/smoke.py).
 See the [decision record](decisions.md) for the tradeoffs.
 
-## Phase 1 audit work after v1.3.0
+## Local Phase 1 follow-up
 
-| Task | Current implementation | Remaining verification |
+The combined v1.3.0 source candidate `81999d8` uses schema 122. This evidence
+applies to local builds. The published release assets are unchanged.
+
+| Task | Implemented and exercised locally | Remaining verification |
 | --- | --- | --- |
-| T00 | Ordinary-change workflow, exact writer log, real child callback, frozen history, two-device comparison and a new post-restart reading checked in the backup | Hosted Windows and Linux jobs |
-| T01 | Existing-only installed startup, shared checks for storage and backups, populated restore tests for schemas 0, 121 and 122 | Cold large-store startup and migration time on installed hosts |
-| T02 | Validate ownership and date before rotation, preserve ambiguous files and report destination conflicts | External file contention and slow storage |
-| T03 | Corrected downgrade warnings, disable automatic startup before restoring data, one reusable staging path per update and accepted-write protection | Full reboot matrix below, service recovery actions and Windows firewall reconciliation remain open |
-| T04 | Explicit account actions, stale-session rejection, atomic administrator changes and exclusive interactive recovery | Native Windows console and service-lock behavior |
+| T00 | Locked restore, Release, storage and packaged HTTP/HTTPS smoke suites on both platforms. Regression checks cover writer recovery, history, restart, roles and export. | Hosted CI runs. |
+| T01 | Required installed database, schemas 0/121/122, 5M and 20M migration fixtures, installed Ubuntu startup and restore from each automatic copy. | Physical cold disks and representative production hardware. |
+| T02 | Default-on daily and weekly replacement, administrator switch, older files preserved. QA reproduced then verified fixes for stale health, future periods, damaged stores and a Linux named pipe. | Prolonged lock and slow-storage endurance. |
+| T03 | Interruptions, rollback, post-acceptance recovery, firewall reconciliation and service failure recovery in disposable guests. | Windows Server 2022 and 2025, physical reboot and storage faults. |
+| T04 | Explicit account actions, role checks, setup and recovery under exclusive lock. Fresh interactive Linux install, browser sign-in, Linux signal handling, native Windows console entry and reset, and Windows service-lock refusal passed. | Interactive checks on supported Windows Server consoles and a real SSH client session. |
 
-### Local Phase 1 evidence
+### Upgrade and recovery checks
 
-Candidate `ae426b3` passed a locked offline restore and Release build under
-Ubuntu WSL with .NET SDK 10.0.405. The storage suite and both packaged
-loopback smoke tests passed on their matching platforms. Windows ran the
-self-contained win-x64 QA executable and ZIP with Python 3.12.16. Ubuntu
-ran the storage project and Linux tarball with Python 3.12.3. The interactive
-reset test used a Linux pseudo-terminal. Windows covered noninteractive
-rejection and account transactions. No host services were installed.
+Windows tests used network-disabled Windows 11 Sandbox with the real
+Service Control Manager and firewall API. The Linux test used isolated
+Ubuntu 24.04 WSL2 guests running systemd. All accounts and readings were
+synthetic. The only active target was loopback. The v1.2.0 package was a
+test starting point. Never run that executable on a schema 122 database.
 
-Independent QA verified rejection of eleven damaged-store fixtures during
-inspection, preflight, backup publication and reopening. The Linux recovery
-script was also exercised with simulated service controls. These checks do
-not establish behavior during a real reboot. Keep T03 open for the host
-matrix below, including low space, permissions, certificates, firewall rules
-and restart policy. Retest before release on a cold, large store because the
-sequence check reads the retained sample table.
+- On Windows, upgraded v1.2.0 to the service candidate `b3f9ae0`. Checked
+  the prior TLS certificate, account, device settings and a new reading.
+  Checked legacy LAN rule replacement, removal on return to local mode,
+  stopped-service preservation and rollback on firewall marker failure.
+  With `81999d8`, interrupted the installer after journal creation and
+  after switching the service command. Rerunning restored the previous
+  command and a working service. Blocking journal cleanup after acceptance
+  kept the accepted candidate on recovery. Both scheduled files appeared.
+  A clean sandbox also passed fresh install, login and service restart.
+- On Linux, instrumented disposable copies of the installer at `50544d6`
+  to stop immediately before preparation, after migration and before the
+  acceptance check. Recovery returned to schema 0, preserving the original
+  reading and allowing the old service to save a new one. Restarted the
+  guest before recovering the third interruption. A second guest restart
+  after acceptance retained schema 122 and a new reading. With `81999d8`,
+  preflight rejected a 64 MiB volume, unwritable backup directory and
+  missing or damaged certificate key file. After repair the source database
+  hash was unchanged.
+- On each OS, forced a fatal scheduler error using a disposable ledger,
+  restored healthy fixture data before the restart timer elapsed, and
+  verified automatic recovery and fresh readings. An intentional stop
+  stayed stopped. Recovery does not repair a corrupt database on its own.
+- Verified first-account setup in the combined Edge dashboard, including
+  the remote guidance view using a simulated nonlocal identity response.
+  Confirmed the backup setting and health after reload on narrow and desktop
+  layouts. Independent QA also checked role restrictions, missing settings,
+  disablement through upgrade, manual backup and re-enablement.
+
+### Large-store measurements
+
+Run the [opt-in benchmark](../qa/large_store.py) with Python 3.12+, an
+existing local scratch directory with several GiB free and an extracted
+PingDesk executable. Choose a new output file. For example, on Linux
+
+```sh
+python3 qa/large_store.py --work-dir /tmp --rows 5000000 20000000 --json results.json -- ./PingDesk/App/PingDesk
+```
+
+Seconds for a single run per condition with 128 paused devices. Each pair
+shows first run / after a sequential read. Linux requested cache eviction
+for its own fixture. Windows first-run caching was uncontrolled. Memory
+residency was not measured. Treat these timings as observations on the test hardware.
+
+| Build and platform | Rows | Prepare with recovery copy | Gated startup | Current preflight | Manual copy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `e193c64` Ubuntu WSL2 | 5M | 9.98 / 10.13 | 0.64 / 0.60 | 0.50 | 1.51 |
+| `e193c64` Ubuntu WSL2 | 20M | 38.86 / 39.73 | 1.82 / 1.61 | 2.12 | 6.10 |
+| `b3f9ae0` Windows 11 x64 | 5M | 10.94 / 10.89 | 0.70 / 0.72 | 0.41 | 1.47 |
+| `b3f9ae0` Windows 11 x64 | 20M | 42.72 / 43.77 | 1.64 / 1.66 | 1.06 | 5.98 |
+
+The 45-second readiness gate applies to startup alone. Monitoring also
+pauses during preparation. Both sizes passed integrity and logical checks
+on the migration, original snapshot and manual copy. Sampled named files
+peaked near 0.73 and 2.94 GB including the manual copy. Allow additional
+space for transient files, other recovery points and normal operation.
+The benchmark seeds storage directly and reuses a loopback address. It
+does not exercise adding devices through the dashboard or live probe load.
+
+In a separate installed `81999d8` Ubuntu service test with 128 distinct
+paused loopback addresses, a schema 0 fixture containing 20M readings took
+40.97 seconds through the full installer. A subsequent service start reached
+HTTPS in 2.21 seconds. Verified SQLite integrity, all readings, incidents,
+configuration, account presence and schema-appropriate sequences on the
+upgrade snapshot, live database and both scheduled copies. Copies of
+`Daily.db` and `Weekly.db` started from separate clean directories with the
+fixture TLS files and retained all 20M readings.
+
+On a separate copy, killed the preparation process after the active database
+grew from about 512 MiB to over 600 MiB. The recovery command restored
+schema 0. Integrity, all 20M readings, incidents and configuration matched
+the fixture. This was a process interruption on working storage.
 
 ## Next work in priority order
 
-1. **P1 · Recovery and upgrades — Reliability and Release.** Run v1.2.0 upgrades
+1. **P1 · Recovery and upgrades — Reliability and Release.** Repeat v1.2.0 upgrades
    on disposable Windows Server 2022 and 2025 and Ubuntu 24.04 service hosts. Interrupt
    preparation, migration, startup and acceptance separately. Verify old data,
    accounts and certificate identity after rollback. Verify accepted writes survive
@@ -98,5 +163,5 @@ and startup on hosted Windows and Ubuntu runners.
 A separate Ubuntu WSL test upgraded a synthetic v1.2.0 database to schema 122
 and restored the pre-upgrade copy. Five readings, two incidents, account data,
 configuration, activity and audit records survived the round trip. The old
-executable successfully backed up the restored database. Interrupted service
-upgrades, Windows recovery and multi-day capacity tests remain follow-up work.
+executable successfully backed up the restored database. The local checks above extend this coverage. The supported-server reboot
+matrix and multi-day capacity tests remain open.
