@@ -1,9 +1,9 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.2](releases/v1.3.2.md) keeps database schema 122. Priorities
+[PingDesk v1.3.3](releases/v1.3.3.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
-## Next build · Headless first visit and Ubuntu prerequisites
+## v1.3.3 · Headless first visit and Ubuntu prerequisites
 
 | Scope | Acceptance criteria |
 | --- | --- |
@@ -12,7 +12,7 @@ reflect impact on an unattended monitor.
 | Existing installations | Keep accounts and Linux access settings. With a missing configuration, use the service unit's local HTTPS fallback. |
 | Integrity | Allow one concurrent winner and refuse repeat setup after restart. Keep offline setup restricted to a stopped service with no accounts. |
 
-Local tests of `1419664` used disposable Ubuntu 22.04, 24.04 and 26.04
+Local tests of the v1.3.3 development build (`1419664`) used disposable Ubuntu 22.04, 24.04 and 26.04
 WSL2 guests with systemd. Each had a missing package. The opt-out stopped
 before staging. Unattended setup restored DejaVu fonts on 22.04 and 24.04
 and installed ICU 78 on 26.04. All three passed rendering, account creation
@@ -21,8 +21,8 @@ after an in-place reinstall that kept local HTTPS. The tests used synthetic
 accounts. Windows and Linux archive smoke tests passed. Edge on loopback
 checked password confirmation, automatic sign-in, sign-out and return login.
 
-The earlier [v1.3.2 setup policy](releases/v1.3.2.md) applies to the released
-packages only. Recheck the new workflow on native Ubuntu and Windows Server
+The earlier [v1.3.2 setup policy](releases/v1.3.2.md) applies only to v1.3.2.
+Recheck the new workflow on native Ubuntu and Windows Server
 2022 and 2025 before expanding the platform verification claims.
 
 ## v1.3.1 installation and export checks
