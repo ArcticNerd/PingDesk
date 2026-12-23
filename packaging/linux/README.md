@@ -88,6 +88,10 @@ The command requires exclusive access to an existing database with no accounts. 
 
 For LAN users, share the server's DNS name and port. A trusted certificate matching that name can replace `/var/lib/pingdesk/server.pfx` while stopped. Use an empty-password PFX owned by pingdesk with mode 0600.
 
+## Compare devices
+
+Open a device graph and choose **Compare** to add up to seven more devices. Drag to zoom into a shared time range. PNG and PDF comparison panels display up to eight devices. In Ping history, choose **Network failures** to isolate missed replies.
+
 ## Maintain and upgrade
 
 ```sh

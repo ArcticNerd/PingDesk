@@ -159,7 +159,7 @@ For shared access, create accounts under **Settings → User accounts** and shar
 
 ## Troubleshooting a connection
 
-Add the gateway and a device beyond it. When an outage appears, open the device graph, select **Compare**, and choose the gateway. Drag across the affected interval to zoom in. Check **Ping history → Failures only** to see individual misses.
+Add the gateway and a device beyond it. When an outage appears, open the device graph, select **Compare**, and choose the gateway. Drag across the affected interval to zoom in. Check **Ping history → Network failures** to see individual misses.
 
 All checks originate on the server. A missed reply can also mean a firewall or device filters ICMP. By default, three consecutive misses trigger **Offline**. Pauses and server shutdowns leave gaps in history.
 
