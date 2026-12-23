@@ -246,12 +246,20 @@ class Monitoring(Db db,ILogger<Monitoring> log):BackgroundService {
   }while(await timer.WaitForNextTickAsync(stop));
  }
  async Task Maintenance(CancellationToken stop){
+  long nextCleanup=Environment.TickCount64;
   while(!stop.IsCancellationRequested){
-   try{await Task.Run(()=>db.Clean(stop),stop);}
-   catch(Exception e)when(e is not OperationCanceledException){log.LogError(e,"History cleanup failed");}
-   try{await Task.Run(()=>db.DailyBackup(),stop);}
-   catch(Exception e)when(e is not OperationCanceledException){db.BackupError="Backup failed. Check disk space and the application log.";log.LogError(e,"Backup failed");}
-   await Task.Delay(TimeSpan.FromHours(1),stop);
+   bool cleanupDue=Environment.TickCount64>=nextCleanup;
+   if(cleanupDue){
+    try{await Task.Run(()=>db.Clean(stop),stop);}
+    catch(Exception e)when(e is not OperationCanceledException){log.LogError(e,"History cleanup failed");}
+    nextCleanup=Environment.TickCount64+(long)TimeSpan.FromHours(1).TotalMilliseconds;
+   }
+   var priorBackupError=db.BackupError;
+   try{await Task.Run(()=>db.AutomaticBackup(DateTimeOffset.Now,stop),stop);}
+   catch(Exception e)when(e is not OperationCanceledException){
+    if(cleanupDue||priorBackupError!=db.BackupError)log.LogError(e,"Automatic backup failed");
+   }
+   await Task.Delay(TimeSpan.FromMinutes(1),stop);
   }
  }
  protected override async Task ExecuteAsync(CancellationToken stop){
