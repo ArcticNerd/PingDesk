@@ -35,7 +35,7 @@ var leaf=new Target(23,"192.0.2.3","AP",[11],Parent:22);
 var tree=new Config(alias.Revision,24,5,90,100,[parent,child,leaf],
  [new Group(10,"Site",0,new(Warn:20,Interval:10,Timeout:500)),new Group(11,"Floor",10,new(Misses:2))]);
 tree.ValidatePolicies();
-if(tree.Policy(child)!=new Limits(20,50,5,25,2,500,10))throw new Exception("Threshold precedence");
+if(tree.Policy(child)!=new Limits(20,50,5,25,2,500,10,3))throw new Exception("Threshold precedence");
 try{(tree with{Devices=[parent with{Parent=23},child,leaf]}).ValidatePolicies();throw new Exception("Dependency cycle accepted");}catch(Invalid){}
 try{(tree with{Devices=[parent,child with{Limits=new(Critical:10)}]}).ValidatePolicies();throw new Exception("Invalid critical threshold");}catch(Invalid){}
 db.Save(tree,user);

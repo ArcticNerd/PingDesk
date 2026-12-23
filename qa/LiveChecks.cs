@@ -4,7 +4,60 @@ static class LiveChecks {
  static JsonElement Stats(Db db,Session user,int id)=>
   JsonSerializer.SerializeToElement(Readings.Snapshot(db,user,default),Db.Json).GetProperty("stats").GetProperty(id.ToString());
 
+ static void ConsecutiveChecks(Db db,Session user){
+  var target=new Target(1,"192.0.2.1","Consecutive checks",[]);
+  var slow=new Target(2,"192.0.2.2","Slow cadence",[],Interval:3600);
+  var cfg=db.Save(db.State with{Devices=[target,slow],Limit=50,Limits=new(Misses:100)},user);
+  if(cfg.Policy(target).Consecutive!=3)throw new Exception("Missing default consecutive count");
+  long t=Db.Time;
+  void Check(string kind,int id=1){
+   var status=Stats(db,user,id);
+   if(status.GetProperty("kind").GetString()!=kind)throw new Exception($"Device {id} expected {kind}: {status}");
+  }
+  void Add(double? value,string why="",int age=0)=>db.Append([new(1,t-age,value,why,5)]);
+  Add(51);Check("on");
+  Add(51);Check("on");
+  Add(51);Check("warn");
+  Add(50);Check("on");
+  Add(102);Add(103);Add(100);Check("warn");
+  Add(102);Add(103);Check("warn");
+  Add(104,age:2);Check("critical");
+  Add(10,age:3);Check("on");
+  const string timeout="Request timed out";
+  Add(null,timeout);Add(120);Add(null,timeout);Check("on");
+  Add(null,Sample.DnsError);Check("error");
+  Add(null,timeout);Add(null,timeout);Check("on");
+  Add(null,timeout);Check("critical");
+  Add(50);Check("on");
+
+  db.Append([new(2,t-7200,51,"",3600),new(2,t-3600,52,"",3600),new(2,t,53,"",3600)]);
+  Check("warn",2);
+  if(Stats(db,user,2).GetProperty("sent").GetInt32()!=2)throw new Exception("Slow streak widened the rolling window");
+  db.Append(Enumerable.Range(0,180).Select(_=>new Sample(1,t,10,"",5)).ToList());
+  Add(null,timeout);Add(null,timeout);Add(null,timeout);Check("on");
+  cfg=db.Save(cfg with{Limits=new(Loss:1,Misses:100)},user);Check("warn");
+  Add(10);Check("on");
+  var layered=db.Save(cfg with{Groups=[new(1,"Parent",0,new(Consecutive:4)),new(2,"Child",1)],
+   Devices=[target with{Groups=[2]},slow with{Limits=new(Consecutive:1)}],Limits=new(Misses:2,Consecutive:2)},user);
+  if(layered.Policy(layered.Devices[0]).Consecutive!=4||layered.Policy(layered.Devices[1]).Consecutive!=1
+     ||!layered.Sources(layered.Devices[0]).Contains("Parent Parent #1 (consecutive checks)"))
+   throw new Exception("Consecutive count inheritance or source is missing");
+  try{db.Save(layered with{Limits=new(Consecutive:101),Devices=[]},user);throw new Exception("Invalid global consecutive count accepted");}catch(Invalid){}
+  try{db.Save(layered with{Groups=[new(1,"Parent",0,new(Consecutive:-1))],Devices=[]},user);throw new Exception("Invalid group consecutive count accepted");}catch(Invalid){}
+  Add(null,timeout);Check("on");
+  Add(null,timeout);Check("off");
+  Add(10);Check("on");
+  Add(51);Add(51);Add(51);Check("on");
+  Add(51);Check("warn");
+  using var c=db.Open();
+  var history=new PolicyHistory(c,layered,layered.Devices[0],current:false);
+  if(history.At(long.MaxValue).Limits?.Consecutive!=4)
+   throw new Exception("Consecutive count was absent from historical policy revisions");
+  Console.WriteLine("PASS: configurable consecutive latency and loss alerts, clock order, recovery, errors, slow cadence and offline precedence");
+ }
+
  public static void Run(string folder,Session user){
+  ConsecutiveChecks(new Db(Path.Combine(folder,"alerts")),user);
   var db=new Db(folder);
   var devices=Enumerable.Range(1,4).Select(i=>new Target(i,"192.0.2."+i,"Clock "+i,[])).ToArray();
   var cfg=db.Save(db.State with{Devices=devices},user);
