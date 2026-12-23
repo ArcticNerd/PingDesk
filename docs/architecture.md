@@ -72,13 +72,17 @@ starts. File generation has a two-minute budget and a 256 MiB free-space floor.
 
 ## Schema and recovery
 
-PingDesk v1.3.0 validates supported layouts for schemas 0, 121, and 122. An existing database is backed up before migration. Migration to 122 runs
+PingDesk validates supported layouts for schemas 0, 121, and 122. Installed
+services require an existing store after initial preparation. An existing
+database is backed up before migration. Migration to 122 runs
 in a SQLite transaction and checks integrity before commit. Legacy schema 0
 rebuilds and checks readings and incidents when present. Schema 122 adds policy
 history. Backups are written to a temporary file beside the destination. Checks
-cover SQLite integrity, telemetry layout, settings and account columns before
-publication with schema and build metadata. Legacy inspection permits missing
-settings tables. Installer preflight requires them. [Database](../src/Database.cs),
+cover SQLite integrity, required keys, sequence and device counters, settings
+and account shape before publication with schema and build metadata. Inspection
+of an unconfigured legacy copy permits missing settings tables. Startup and
+installer preflight require them. Rotation verifies the daily stamp and local
+date before counting or deleting any copy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 
 Windows and Linux installers stage and preflight the candidate. The readiness
@@ -93,6 +97,9 @@ current data directory and its SQLite sidecars separately. [Deployment](../src/D
 
 ## Release and verification
 
+The [ordinary-change workflow](../.github/workflows/verify.yml) builds the
+server and runs offline regression fixtures on Windows and Linux with read-only
+repository permissions. Installation and draft release jobs remain separate.
 The build script performs locked restore and produces self-contained Windows x64
 ZIP and Linux x64 tar.gz archives with SHA-256 sidecars. Build identity includes
 the project version, source revision, and inputs fingerprint. The workflow runs

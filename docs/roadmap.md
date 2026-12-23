@@ -19,6 +19,16 @@ Checks live in [service tests](../qa/ServiceChecks.cs), [probe tests](../qa/Prob
 [backup tests](../qa/BackupChecks.cs) and [package smoke tests](../qa/smoke.py).
 See the [decision record](decisions.md) for the tradeoffs.
 
+## Phase 1 audit work after v1.3.0
+
+| Task | Current implementation | Remaining verification |
+| --- | --- | --- |
+| T00 | Ordinary-change workflow, exact writer log, real child callback, frozen history, two-device comparison and a new post-restart reading checked in the backup | Hosted Windows and Linux jobs and Windows package smoke |
+| T01 | Existing-only installed startup, shared checks for storage and backups, populated restore tests for schemas 0, 121 and 122 | Cold large-store startup and migration time on installed hosts |
+| T02 | Validate ownership and date before rotation, preserve ambiguous files and report destination conflicts | Native Windows file locking and slow storage |
+| T03 | Corrected downgrade warnings, disable automatic startup before restoring data, one reusable staging path per update and accepted-write protection | Full reboot matrix below, service recovery actions and Windows firewall reconciliation remain open |
+| T04 | Explicit account actions, stale-session rejection, atomic administrator changes and exclusive interactive recovery | Native Windows console and service-lock behavior |
+
 ## Next work in priority order
 
 1. **P1 · Recovery and upgrades — Reliability and Release.** Run v1.2.0 upgrades

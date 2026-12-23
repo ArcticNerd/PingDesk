@@ -1,6 +1,6 @@
 # Monitoring decisions
 
-These decisions apply to PingDesk v1.3.0. See the
+These decisions cover PingDesk v1.3.0 and the following reliability changes. See the
 [architecture](architecture.md) and [follow-up checks](roadmap.md).
 
 ## 001 · Keep measurement outcomes separate
@@ -59,3 +59,40 @@ configuration and validate its policies. Fresh databases may have empty tables.
 Older layouts may lack settings tables. Check existing legacy JSON without
 applying current policy rules. This check cannot certify every stored value or
 replace a restore drill. Keep the original data when a backup is rejected.
+
+## 006 · Distinguish provisioning, opening and restoring
+
+The installer provisions a fresh database during preparation. Installed commands
+then pass `--existing` so a missing volume or database stops startup. Standalone
+first launch still permits a new path. An existing empty file is never treated
+as permission to provision. Startup, preflight and backup verification share a
+schema-aware validator. Only inspection permits an unconfigured legacy layout
+without settings tables. Restore rehearsals operate on disposable copies.
+
+The current sample key begins with device and time. Verifying the sequence
+bound against the ledger therefore requires a scan. Measure startup against
+service timeouts on large, cold stores before release. Do not infer capacity
+from the small offline fixtures.
+
+## 007 · Retain only backups known to be automatic
+
+A daily name is insufficient evidence of ownership. Match the calendar date
+against verified daily metadata in server local time. Preserve manual, upgrade,
+unmarked, inconsistent and future files. A collision at today's destination
+reports a backup error. Health rechecks metadata on cached files. Rotation uses
+full inspection even when size and modification time match a cached entry.
+Changing the host time zone can cause an old copy to be conservatively retained.
+
+## 008 · Separate account operations
+
+The dashboard sends an explicit `action` to `POST /api/users`. Use `create`
+to reject a duplicate, `change-role` to preserve credentials, `replace-password`
+to rotate them and `remove` to delete. The server rechecks the acting session
+and administrator role at mutation time. Concurrent demotions must leave an
+administrator. An offline reset requires a stopped service, exclusive access
+and a valid password entered interactively.
+
+For compatibility, a legacy password-bearing request without an action still
+edits an exact existing username. A case-only mismatch returns a conflict.
+Refresh older dashboards after upgrading. Clients creating accounts should
+always specify `create` to prevent accidental replacement.
