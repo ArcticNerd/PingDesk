@@ -38,12 +38,12 @@ function Write-LinuxArchive($root, $output) {
 if (!$SourceRevision -and (Test-Path "$PSScriptRoot/.git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $SourceRevision = git -C $PSScriptRoot rev-parse HEAD
 }
-if (!$SourceRevision) { $SourceRevision = 'local' }
+$revision = if ($SourceRevision) { $SourceRevision } else { 'local' }
 $inputs = @('Build.ps1') + @(Get-ChildItem -File -Include *.cs,*.csproj,*.html,*.json -Path "$PSScriptRoot/src/*" | ForEach-Object { "src/$($_.Name)" })
 $inputs += Get-ChildItem $pack -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($PSScriptRoot,$_.FullName).Replace('\','/') }
 $manifest = ($inputs | Sort-Object | ForEach-Object { "$_ $((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $_) -Algorithm SHA256).Hash)" }) -join "`n"
 $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($manifest))).ToLowerInvariant()
-$identity = "$version+$SourceRevision.$fingerprint"
+$identity = "$version+$revision.$fingerprint"
 Write-Host "PingDesk $identity"
 & $dotnet restore $project --locked-mode
 $targets = if ($Target -eq 'all') { 'win-x64','linux-x64' } else { $Target }
