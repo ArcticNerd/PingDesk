@@ -1,7 +1,18 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.5](releases/v1.3.5.md) keeps database schema 122. Priorities
+[PingDesk v1.3.6](releases/v1.3.6.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
+
+## v1.3.6 · Phase 4 build evidence and consistency
+
+| Audit task | Change and checks |
+| --- | --- |
+| T13 · M25, I03 | Lock QA restore, record evaluated inputs and tool versions in each archive, check package notices and compare runtime identity with build and backup evidence. See [build decisions](decisions.md). |
+| T14 · L01–L04 | Exercise production scheduling and reservations in [storage QA](../qa/Program.cs), distinguish unsupported live collision telemetry from historical data, share raw CSV traversal and test keyboard navigation in [dashboard fixtures](../qa/dashboard.cjs). |
+
+Phase 5 (T15 · I02) still requires controlled probe comparisons and two
+72-hour synthetic workloads at 100 and 500 devices. Keep probe evidence
+separate from simulated timing and storage measurements.
 
 ## v1.3.5 · Phase 3 maintenance and consistency
 

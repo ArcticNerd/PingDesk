@@ -41,7 +41,8 @@ coding model with medium reasoning for implementation and low or medium for docs
 
 ## Checks from the repository root
 
-Run `dotnet run --project qa/Storage.csproj` with the .NET 10 SDK. Run
+Use the .NET 10 SDK. Run `dotnet restore qa/Storage.csproj --locked-mode`
+then `dotnet run --project qa/Storage.csproj --no-restore`. Run
 `dotnet restore src/PingDesk.csproj --locked-mode` and
 `dotnet build src/PingDesk.csproj -c Release --no-restore` for server changes.
 For packaging, follow [Development](README.md#development). Build with
