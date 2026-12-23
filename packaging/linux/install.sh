@@ -17,11 +17,13 @@ if [ -f "$config" ]; then
     if grep -qx 'PINGDESK_PROTOCOL=--http' "$config"; then protocol=--http; fi
 fi
 previous_protocol=$protocol
+deps=
 for flag in "$@"; do
     case "$flag" in
+        --install-deps) deps=$flag ;;
         --local|--lan) access=$flag ;;
         --http|--https) protocol=$flag ;;
-        *) echo "Usage: sudo ./install.sh [--local|--lan] [--http|--https]" >&2; exit 1 ;;
+        *) echo "Usage: sudo ./install.sh [--local|--lan] [--http|--https] [--install-deps]" >&2; exit 1 ;;
     esac
 done
 scheme=${protocol#--}
@@ -96,7 +98,15 @@ if [ -L "$root/current" ]; then
 elif [ -e "$root/current" ] || systemctl cat pingdesk.service >/dev/null 2>&1 || { id pingdesk >/dev/null 2>&1 && [ ! -f "$root/managed-account" ]; }; then
     echo "Check for a conflicting pingdesk account, unit or directory." >&2; exit 1
 fi
+if [ "$existing" = --new-install ] && [ -t 0 ] && [ -t 1 ]; then
+    [ -x /bin/stty ] && runuser --help | grep -q -- '--pty' || {
+        echo "Interactive admin setup requires /bin/stty (coreutils) and runuser with --pty (util-linux)." >&2
+        exit 1
+    }
+fi
+sh ./dependencies.sh "$deps" 9>&-
 if ! id pingdesk >/dev/null 2>&1; then
+    command -v useradd >/dev/null || { echo "Missing useradd for service account creation." >&2; exit 1; }
     useradd --system --user-group --home-dir "$data" --no-create-home --shell /usr/sbin/nologin pingdesk
     touch "$root/managed-account"
 fi
