@@ -85,7 +85,7 @@ static class WindowsChecks{
  sealed class ProbeFailure:Exception;
  sealed class BrokenMonitor(Db db,CancellationToken stopping,Action<int> exit)
   :WindowsMonitoring(db,Microsoft.Extensions.Logging.Abstractions.NullLogger<Monitoring>.Instance,stopping,exit){
-  protected override Task Probe(System.Net.NetworkInformation.Ping ping,Target d,int step,long due,long lag,CancellationToken stop)
+  protected override Task Probe(System.Net.NetworkInformation.Ping ping,Target d,ProbeSchedule schedule,long due,long lag,CancellationToken stop)
    =>throw new ProbeFailure();
  }
  public static async Task Run(){
