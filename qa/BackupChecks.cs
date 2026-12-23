@@ -5,10 +5,13 @@ static class BackupChecks {
  public static void Run(string folder){
   // The Windows mount in WSL does not support renameat2(RENAME_NOREPLACE).
   var dest=Directory.CreateTempSubdirectory("PingDesk-backup-");
-  try{Check(new Db(folder),dest.FullName);}
+  try{
+   Check(new Db(folder),dest.FullName);
+   CheckRestore(dest.FullName);
+  }
   finally{
-   foreach(var file in dest.EnumerateFiles())file.Delete();
-   dest.Delete();
+   SqliteConnection.ClearAllPools();
+   dest.Delete(recursive:true);
   }
  }
  static void Check(Db db,string folder){
@@ -23,6 +26,7 @@ static class BackupChecks {
   List<string> failures=[];
   void Reject(string name,Func<object> check){
    try{check();failures.Add(name+" accepted");}catch(Invalid){}
+   catch(Exception e){failures.Add(name+" threw "+e.GetType().Name+" instead of a recovery diagnostic");}
   }
   if(Db.InspectBackup(Copy("empty")).Schema!=Db.SchemaVersion)throw new Exception("Empty backup");
   var valid=db.State with{NextId=2,Devices=[new(1,"192.0.2.1","One",[])]};
@@ -51,6 +55,36 @@ static class BackupChecks {
   Reject("Missing users",()=>Db.InspectBackup(users));
   Reject("Missing config",()=>Db.InspectBackup(config));
 
+  // Run the same damaged copy through inspection and startup. Opening a copy
+  // must not repair a missing table, reset settings, or stamp its build.
+  void RejectStore(string name,string sql,string? settings=null){
+   string path=Copy(name,sql,settings);
+   var restore=Directory.CreateDirectory(Path.Combine(folder,name+"-restore"));
+   string database=Path.Combine(restore.FullName,"PingDesk.db");
+   File.Copy(path,database);
+   var before=File.ReadAllBytes(database);
+   Reject(name+" inspection",()=>Db.InspectBackup(path));
+   Reject(name+" startup",()=>new Db(restore.FullName));
+   SqliteConnection.ClearAllPools();
+   if(!before.SequenceEqual(File.ReadAllBytes(database)))failures.Add(name+" startup changed the main database");
+   restore.Delete(recursive:true);
+  }
+  RejectStore("null-safe","update ledger set safe=null");
+  RejectStore("text-high","update ledger set high='invalid'");
+  RejectStore("extra-ledger-row","insert into ledger values(2,0,0)");
+  RejectStore("ledger-below-sample","insert into samples values(1,1,5,'',5,1,null)",json);
+  RejectStore("exhausted-ledger","update ledger set high=9223372036854775807");
+  RejectStore("missing-incident-index","drop index ongoing");
+  RejectStore("sample-key","create table unkeyed as select * from samples;drop table samples;alter table unkeyed rename to samples");
+  RejectStore("dropped-users","drop table users",json);
+  RejectStore("dropped-config","drop table config");
+  RejectStore("lost-settings","insert into samples values(1,1,5,'',5,1,null);update ledger set high=1");
+  RejectStore("lost-empty-settings","insert into audit values(1,'fixture','Configuration 2, 0 devices')");
+  RejectStore("malformed-account","insert into users values('fixture','Admin',x'00',x'00')");
+  RejectStore("case-sensitive-account-key","drop table users;create table users(name text primary key,role text,salt blob,hash blob)");
+  RejectStore("id-counter","",JsonSerializer.Serialize(valid with{NextId=1},Db.Json));
+  RejectStore("historical-id-counter","insert into samples values(2,1,5,'',5,1,null);update ledger set high=1",json);
+
   using var source=db.Open();
   using(var corrupt=source.Cmd("insert into config values(1,'{')"))corrupt.ExecuteNonQuery();
   using var versionCheck=source.Cmd("pragma data_version");
@@ -61,5 +95,68 @@ static class BackupChecks {
   if(!Equals(before,versionCheck.ExecuteScalar()))failures.Add("Source changed");
   if(failures.Count>0)throw new Exception(string.Join("; ",failures));
   Console.WriteLine("PASS: invalid configurations and missing tables rejected without publication or source changes");
+ }
+ static void CheckRestore(string folder){
+  string missing=Path.Combine(folder,"missing");
+  try{_ = new Db(missing,requireExisting:true);throw new Exception("Missing installed database accepted");}catch(Invalid){}
+  if(Directory.Exists(missing))throw new Exception("Missing installed data path was created");
+  string placeholder=Directory.CreateDirectory(Path.Combine(folder,"placeholder")).FullName;
+  string database=Path.Combine(placeholder,"PingDesk.db");
+  File.WriteAllBytes(database,[]);
+  try{_ = new Db(placeholder,requireExisting:true);throw new Exception("Empty installed database accepted");}catch(Invalid){}
+  if(new FileInfo(database).Length!=0)throw new Exception("Empty installed database was initialized");
+
+  var source=new Db(Path.Combine(folder,"source"));
+  _=new Db(source.Folder,requireExisting:true);
+  var actor=new Session("fixture","Admin",DateTime.MaxValue);
+  string password=Guid.NewGuid().ToString("N");
+  var setup=new DefaultHttpContext();
+  setup.Connection.RemoteIpAddress=System.Net.IPAddress.Loopback;
+  _=new Accounts(source).Login(setup,new(actor.Name,actor.Role,password),true);
+  if(!setup.Response.Headers.ContainsKey("Set-Cookie"))throw new Exception("Fixture account setup failed");
+  source=new Db(source.Folder,requireExisting:true);
+  if(source.State.Devices.Length!=0||new Accounts(source).Empty())throw new Exception("Unconfigured installation lost its account");
+  var saved=source.Save(source.State with{Devices=[new(1,"192.0.2.1","One",[])]},actor);
+  long at=Db.Time;
+  source.Append([new(1,at-5,4,"",5),new(1,at,7,"",5)]);
+  foreach(int version in new[]{0,121,Db.SchemaVersion}){
+   string fixture=source.Backup(Path.Combine(folder,"populated-"+version+".db"));
+   if(version!=Db.SchemaVersion){
+    using var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=fixture,Pooling=false}.ToString());
+    c.Open();
+    using var old=c.Cmd("drop table pingdesk_backup;drop table pingdesk_build;drop table policies;pragma user_version="+version);
+    old.ExecuteNonQuery();
+    if(version==0){
+     using var rebuild=c.Cmd(@"alter table samples rename to current_samples;
+      create table samples(id integer,t integer,r real,reason text,step integer,primary key(id,t)) without rowid;
+      insert into samples select id,t,r,reason,step from current_samples;drop table current_samples;
+      alter table incidents rename to current_incidents;
+      create table incidents(id integer,a integer,z integer,last integer,reason text,lost integer,ended integer,primary key(id,a)) without rowid;
+      insert into incidents select id,a,z,last,reason,lost,ended from current_incidents;drop table current_incidents;
+      create index ongoing on incidents(id) where z is null and ended is null;
+      drop table ledger;drop table clock_events;");
+     rebuild.ExecuteNonQuery();
+    }
+   }
+   var original=File.ReadAllBytes(fixture);
+   if(Db.InspectBackup(fixture).Schema!=version)throw new Exception($"Populated schema {version} inspection");
+   string restore=Directory.CreateDirectory(Path.Combine(folder,"populated-restore-"+version)).FullName;
+   File.Copy(fixture,Path.Combine(restore,"PingDesk.db"));
+   _=new Db(restore,requireExisting:true);
+   var reopened=new Db(restore,requireExisting:true);
+   if(reopened.State.NextId!=saved.NextId||reopened.State.Devices.Single().Name!="One")throw new Exception($"Schema {version} configuration lost");
+   var context=new DefaultHttpContext();
+   context.Connection.RemoteIpAddress=System.Net.IPAddress.Loopback;
+   _=new Accounts(reopened).Login(context,new(actor.Name,actor.Role,password),false);
+   if(!context.Response.Headers.ContainsKey("Set-Cookie"))throw new Exception($"Schema {version} account lost");
+   var appended=new Sample(1,at,9,"",5);
+   reopened.Append([appended]);
+   using var read=reopened.Open();
+   using var rows=read.Cmd("select group_concat(seq||':'||cast(r as integer),',') from (select seq,r from samples order by seq)");
+   if(Db.VersionOf(read)!=Db.SchemaVersion||appended.Sequence!=3||(string?)rows.ExecuteScalar()!="1:4,2:7,3:9")
+    throw new Exception($"Schema {version} readings were lost or the next sequence was reused");
+   if(!original.SequenceEqual(File.ReadAllBytes(fixture)))throw new Exception($"Schema {version} original recovery fixture changed");
+  }
+  Console.WriteLine("PASS: required installed database and schemas 0, 121 and 122 restored, reopened, retained accounts and appended sequence 3");
  }
 }

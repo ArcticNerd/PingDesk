@@ -266,34 +266,132 @@ class Db {
   using var version=c.Cmd("pragma user_version");
   return (long)version.ExecuteScalar()!;
  }
- internal static bool ValidateLayout(SqliteConnection c,long version,bool allowEmpty=false){
-  Invalid Incompatible(string reason)=>new($"PingDesk {AppVersion} cannot open schema {version} ({reason}). Supported schemas: 0, 121 and {SchemaVersion}. Use the matching PingDesk build or restore its verified backup in a separate data directory.");
+ const string StoreTables=@"
+  CREATE TABLE IF NOT EXISTS pending_removals(id INTEGER PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL);
+  CREATE TABLE IF NOT EXISTS status(id INTEGER PRIMARY KEY, since INTEGER,last INTEGER, good INTEGER, prev INTEGER, rtt REAL);
+  CREATE TABLE IF NOT EXISTS device_activity(seq INTEGER PRIMARY KEY AUTOINCREMENT,id INTEGER,t INTEGER,actor TEXT,note TEXT,manual INTEGER);
+  CREATE INDEX IF NOT EXISTS activity_by_device ON device_activity(id,seq);
+  CREATE TABLE IF NOT EXISTS monitoring_gaps(id INTEGER,a INTEGER,z INTEGER,step INTEGER,reason TEXT);
+  CREATE INDEX IF NOT EXISTS gaps_device ON monitoring_gaps(id,a);
+  CREATE TABLE IF NOT EXISTS coverage_start(id INTEGER PRIMARY KEY,t INTEGER);
+  CREATE TABLE IF NOT EXISTS audit(t INTEGER, actor TEXT, note TEXT);";
+ internal sealed record Store(long Version,bool Fresh,Config? Settings,long High,long Safe);
+ internal static Store ValidateStore(SqliteConnection c,bool allowEmpty=false,bool allowMinimalLegacy=false){
+  using var tx=c.BeginTransaction(deferred:true);
+  object? Read(string sql,params (string,object?)[] args){
+   using var q=c.Cmd(sql,args);q.Transaction=tx;return q.ExecuteScalar();
+  }
+  var version=(long)Read("pragma user_version")!;
+  Invalid Incompatible(string reason)=>new($"PingDesk {AppVersion} cannot open schema {version} ({reason}). Use the matching PingDesk build (supported schemas: 0, 121 and {SchemaVersion}) or restore its verified backup in a separate data directory.");
   if(version is not (0 or 121 or SchemaVersion))throw Incompatible("unsupported version");
-  using var tables=c.Cmd("select count(*) from sqlite_schema where type='table' and name not like 'sqlite_%'");
-  if(version==0&&allowEmpty&&(long)tables.ExecuteScalar()! == 0)return false;
-  using var columns=c.Cmd("select group_concat(name,',') from (select name from pragma_table_info('samples') order by cid)");
-  if((columns.ExecuteScalar() as string)!=(version==0?"id,t,r,reason,step":"id,t,r,reason,step,seq,ms"))
-   throw Incompatible("unexpected sample layout");
-  void Require(string sql){
-   try{using var q=c.Cmd(sql);q.ExecuteNonQuery();}
-   catch(SqliteException e)when(e.SqliteErrorCode==1){throw Incompatible("missing or incompatible tables");}
+  if(version==0&&allowEmpty&&Read("select 1 from sqlite_schema where name not like 'sqlite_%' limit 1")==null)
+   return new(version,true,null,0,0);
+
+  bool HasTable(string name)=>Read("select 1 from sqlite_schema where type='table' and name=$name",("$name",name))!=null;
+  void Columns(string table,string expected){
+   if(Read("select group_concat(name,',') from (select name from pragma_table_info($table) order by cid)",("$table",table)) as string!=expected)
+    throw Incompatible("unexpected or missing "+table+" layout");
   }
-  Require("select id,a,z,last,reason,lost,ended from incidents limit 0");
-  if(version>=121){
-   Require("select incident,start_ms,end_ms,tick,elapsed,uncertain from incidents limit 0;select key,high,safe from ledger limit 0;select seq,at,delta from clock_events limit 0");
-   using var mark=c.Cmd("select high from ledger where key=1");
-   if(mark.ExecuteScalar() is not long h||h<0)throw Incompatible("invalid reading sequence");
+  void Key(string table,string expected){
+   if(Read("select group_concat(name,',') from (select name from pragma_table_info($table) where pk>0 order by pk)",("$table",table)) as string!=expected)
+    throw Incompatible("missing or incompatible "+table+" primary key");
   }
-  if(version==121){
-   using var policies=c.Cmd("select count(*) from sqlite_schema where name='policies'");
-   if((long)policies.ExecuteScalar()! !=0)throw Incompatible("unexpected policy table");
+  void Index(string table,string index,string columns,bool unique=false,bool partial=false){
+   if(Read("select 1 from pragma_index_list($table) where name=$name and [unique]=$unique and partial=$partial",("$table",table),("$name",index),("$unique",unique),("$partial",partial))==null||
+      Read("select group_concat(name,',') from (select name from pragma_index_info($index) order by seqno)",("$index",index)) as string!=columns)
+    throw Incompatible("missing or incompatible "+index+" index");
   }
-  if(version==SchemaVersion)Require("select id,first_seq,at,revision,limits_json,source,actor from policies limit 0");
-  return true;
+  try{
+   Columns("samples",version==0?"id,t,r,reason,step":"id,t,r,reason,step,seq,ms");
+   Key("samples",version==0?"id,t":"id,t,seq");
+   Read("select id,a,z,last,reason,lost,ended from incidents limit 0");
+   long high=0,safe=0;
+   if(version>=121){
+    Read("select incident,start_ms,end_ms,tick,elapsed,uncertain from incidents limit 0");
+    Key("incidents","incident");
+    Index("incidents","chronology","id,a");
+    Index("incidents","ongoing","id",unique:true,partial:true);
+    Columns("clock_events","seq,at,delta");
+    Key("clock_events","seq");
+    Index("clock_events","clock_time","at");
+    Columns("ledger","key,high,safe");
+    Key("ledger","key");
+    if(Read("select 1 from ledger where key is not 1 limit 1")!=null||
+       Read("select high from ledger where key=1") is not long h||h<0||h==long.MaxValue||
+       Read("select safe from ledger where key=1") is not long s||s<0||s>DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+     throw Incompatible("invalid reading sequence or clock ledger");
+    high=h;safe=s;
+   }
+   if(version==121&&HasTable("policies"))throw Incompatible("unexpected policy table");
+   if(version==SchemaVersion){
+    Columns("policies","id,first_seq,at,revision,limits_json,source,actor");
+    Key("policies","id,first_seq,revision");
+    if(Read("select 1 from policies where typeof(first_seq)<>'integer' or first_seq not between 1 and $next limit 1",("$next",high+1))!=null)
+     throw Incompatible("invalid policy sequence");
+   }
+
+   bool hasConfig=HasTable("config"),hasUsers=HasTable("users");
+   if(hasConfig){Columns("config","id,json");Key("config","id");}
+   if(hasUsers){
+    Columns("users","name,role,salt,hash");Key("users","name");
+    if(Read(@"select 1 from pragma_index_list('users') as ix join pragma_index_xinfo(ix.name) as col
+       where ix.origin='pk' and col.[key]=1 and col.name='name' and col.coll='NOCASE'")==null)
+     throw Incompatible("missing case-insensitive account key");
+    if(Read(@"select 1 from users where typeof(name)<>'text' or name='' or role is null or role not in ('Admin','Operator','Viewer')
+       or typeof(salt)<>'blob' or length(salt)<>16 or typeof(hash)<>'blob' or length(hash)<>32 limit 1")!=null)
+     throw Incompatible("unreadable account data");
+   }
+   bool requireSettings=version==SchemaVersion||!allowMinimalLegacy;
+   if(requireSettings&&!hasConfig)throw Incompatible("missing configuration table");
+   if(requireSettings&&!hasUsers)throw Incompatible("missing users table");
+   Config? settings=null;
+   if(hasConfig){
+    if(Read("select 1 from config where id is not 1 limit 1")!=null)throw Incompatible("invalid configuration singleton");
+    var json=Read("select json from config where id=1");
+    if(json!=null){
+     if(json is not string text||JsonSerializer.Deserialize<Config>(text,Json) is not {Devices:not null,Groups:not null} cfg)
+      throw Incompatible("unreadable configuration");
+     if(cfg.Revision<1||cfg.Revision==int.MaxValue||cfg.NextId<1||cfg.NextId==int.MaxValue||cfg.Keep is <1 or >3650||
+        cfg.Devices.Any(d=>d?.Groups==null||d.Id<1||d.Id>=cfg.NextId||string.IsNullOrWhiteSpace(d.Ip)||string.IsNullOrWhiteSpace(d.Name))||
+        cfg.Devices.Select(d=>d.Id).Distinct().Count()!=cfg.Devices.Length||cfg.Groups.Any(g=>g==null||g.Id<1)||
+        cfg.Groups.Select(g=>g.Id).Distinct().Count()!=cfg.Groups.Length)
+      throw Incompatible("invalid configuration or device ID counter");
+     try{cfg.ValidatePolicies();}catch(Invalid e){throw Incompatible(e.Message);}
+     settings=cfg;
+    }
+   }
+   if(!hasUsers&&settings!=null)throw Incompatible("missing users table for a configured installation");
+
+   // These tables retain device IDs after a device leaves the configuration.
+   // Their ID-leading keys and indexes allow endpoint lookups without scanning readings.
+   string[] deviceTables=["samples","incidents","policies","status","device_activity","monitoring_gaps","pending_removals"];
+   foreach(var table in deviceTables.Where(HasTable)){
+    var min=Read($"select id from {table} order by id limit 1");
+    var max=Read($"select id from {table} order by id desc limit 1");
+    if(min==null)continue;
+    if(settings==null)throw Incompatible("missing configuration for existing device data");
+    if(min is not long lo||lo<1||max is not long hi||hi>=settings.NextId)
+     throw Incompatible("device ID counter conflicts with "+table);
+   }
+   if(settings==null&&HasTable("audit")&&Read("select 1 from audit where note like 'Configuration %' limit 1")!=null)
+    throw Incompatible("missing configuration for an existing installation");
+   if(HasTable("status")){Columns("status","id,since,last,good,prev,rtt");Key("status","id");}
+   if(HasTable("coverage_start")){Columns("coverage_start","id,t");Key("coverage_start","id");}
+
+   // Sequence trails device and time in the existing key. A single pass can
+   // prove that no retained reading lies outside the ledger without adding an index.
+   if(version>=121&&Read("select 1 from samples where typeof(seq)<>'integer' or seq not between 1 and $high limit 1",("$high",high))!=null)
+    throw Incompatible("reading sequence conflicts with the ledger");
+   return new(version,false,settings,high,safe);
+  }catch(Exception e)when(e is JsonException or ArgumentException or InvalidOperationException or SqliteException{SqliteErrorCode:1}){
+   throw Incompatible("unreadable settings or incompatible tables");
+  }
  }
- void Upgrade(SqliteConnection c,bool prepared){
-  long v=VersionOf(c);
-  bool legacy=ValidateLayout(c,v,allowEmpty:true);
+ void Upgrade(SqliteConnection c,Store store,bool prepared){
+  long v=store.Version;
+  bool legacy=!store.Fresh;
   if(v==SchemaVersion)return;
   if(legacy&&!prepared){
    using var bytes=c.Cmd("select page_count*page_size from pragma_page_count(),pragma_page_size()");
@@ -340,50 +438,38 @@ class Db {
   }
   Run($@"create table policies(id integer,first_seq integer,at integer,revision integer,limits_json text,source text,actor text,
    primary key(id,first_seq,revision)) without rowid; pragma user_version={SchemaVersion};");
+  Run(StoreTables);
   if(legacy){
    high=(long)Run("select high from ledger")!;
-   if((long)Run("select count(*) from sqlite_master where name='config'")!>0&&Run("select json from config where id=1") is string json)
-    RecordPolicies(c,tx,null,JsonSerializer.Deserialize<Config>(json,Json)!,new("Migration","Admin",DateTime.MaxValue));
+   if(store.Settings is {} settings)RecordPolicies(c,tx,null,settings,new("Migration","Admin",DateTime.MaxValue));
   }
   if((string?)Run("pragma integrity_check")!="ok")throw new Invalid("Database migration failed integrity check.");
   tx.Commit();
  }
  public volatile bool SchedulerOnline;
  public volatile string? AcceptancePath;
- public Db(string folder,bool maintenanceOnly=false,bool prepared=false){
+ public Db(string folder,bool maintenanceOnly=false,bool prepared=false,bool requireExisting=false){
   Folder=folder;
+  string database=Path.Combine(folder,"PingDesk.db");
+  bool existing=File.Exists(database);
+  if((maintenanceOnly||requireExisting)&&!existing)
+   throw new Invalid("Existing database missing. Check the data path or restore its verified backup in a separate data directory.");
   Directory.CreateDirectory(folder);
-  connection=new SqliteConnectionStringBuilder{DataSource=Path.Combine(folder,"PingDesk.db"),DefaultTimeout=20,Mode=maintenanceOnly?SqliteOpenMode.ReadWrite:SqliteOpenMode.ReadWriteCreate}.ToString();
+  connection=new SqliteConnectionStringBuilder{DataSource=database,DefaultTimeout=20,Mode=existing?SqliteOpenMode.ReadWrite:SqliteOpenMode.ReadWriteCreate}.ToString();
   using var db=Open();
-  if(maintenanceOnly){ValidateLayout(db,VersionOf(db));State=new(1,1,5,90,100,[],[]);return;}
-  Upgrade(db,prepared);
+  var store=ValidateStore(db,allowEmpty:!existing);
+  State=store.Settings??new(1,1,5,90,100,[],[]);
+  if(maintenanceOnly)return;
+  high=store.High;
+  Upgrade(db,store,prepared);
   anchorTick=observedTick=Environment.TickCount64;
   anchorUtc=observedUtc=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-  using(var prior=db.Cmd("select safe from ledger")){
-   long safe=(long)prior.ExecuteScalar()!;
-   // A long shutdown and a forward correction are indistinguishable on startup.
-   if(safe>0&&Time-safe>=86400)anchorUtc=safe*1000;
-  }
-  using(var watermark=db.Cmd("select high from ledger"))high=(long)watermark.ExecuteScalar()!;
+  // A long shutdown and a forward correction are indistinguishable on startup.
+  if(store.Safe>0&&Time-store.Safe>=86400)anchorUtc=store.Safe*1000;
   History=new(high);
-  using(var cmd=db.CreateCommand()){
-   cmd.CommandText=@"PRAGMA journal_mode=WAL;
-   CREATE TABLE IF NOT EXISTS pending_removals(id INTEGER PRIMARY KEY);
-   CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, json TEXT NOT NULL);
-   CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL);
-   CREATE TABLE IF NOT EXISTS status(id INTEGER PRIMARY KEY, since INTEGER,last INTEGER, good INTEGER, prev INTEGER, rtt REAL);
-   CREATE TABLE IF NOT EXISTS device_activity(seq INTEGER PRIMARY KEY AUTOINCREMENT,id INTEGER,t INTEGER,actor TEXT,note TEXT,manual INTEGER);
-   CREATE INDEX IF NOT EXISTS activity_by_device ON device_activity(id,seq);
-   CREATE TABLE IF NOT EXISTS monitoring_gaps(id INTEGER,a INTEGER,z INTEGER,step INTEGER,reason TEXT);
-   CREATE INDEX IF NOT EXISTS gaps_device ON monitoring_gaps(id,a);
-   CREATE TABLE IF NOT EXISTS coverage_start(id INTEGER PRIMARY KEY,t INTEGER);
-   CREATE TABLE IF NOT EXISTS audit(t INTEGER, actor TEXT, note TEXT);";
-   cmd.ExecuteNonQuery();
-  }
+  using(var cmd=db.Cmd("PRAGMA journal_mode=WAL;"+StoreTables))cmd.ExecuteNonQuery();
   using(var stamp=db.Cmd(@"create table if not exists pingdesk_build(id integer primary key,schema_id integer,build text);
    insert or replace into pingdesk_build values(1,$s,$b)",("$s",SchemaVersion),("$b",Build)))stamp.ExecuteNonQuery();
-  string? existing=db.Cmd("select json from config where id=1").ExecuteScalar() as string;
-  State=existing==null?new(1,1,5,90,100,[],[]):JsonSerializer.Deserialize<Config>(existing,Json)!;
  }
  public SqliteConnection Open(){var c=new SqliteConnection(connection);c.Open();using var q=c.Cmd("PRAGMA busy_timeout=20000;PRAGMA synchronous=NORMAL;PRAGMA temp_store=FILE;");q.ExecuteNonQuery();return c;}
  public sealed record BackupInfo(long Schema,string SourceBuild,string CreatedBy,string Kind,long CreatedUtc);
@@ -391,39 +477,11 @@ class Db {
   var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false}.ToString());
   try{c.Open();return c;}catch{c.Dispose();throw;}
  }
- // SQLite integrity checks cannot tell whether the application can read its
- // configuration. Check the staged copy, including older unmarked backups.
- static void CheckBackupSettings(SqliteConnection c,long schema){
-  bool HasTable(string name){
-   using var q=c.Cmd("select 1 from sqlite_schema where type='table' and name=$name",("$name",name));
-   return q.ExecuteScalar()!=null;
-  }
-  try{
-   if(HasTable("users")){
-    using var users=c.Cmd("select name,role,salt,hash from users limit 0");
-    users.ExecuteNonQuery();
-   }else if(schema==SchemaVersion)throw new Invalid("Backup is missing the users table.");
-   if(!HasTable("config")){
-    if(schema==SchemaVersion)throw new Invalid("Backup is missing the configuration table.");
-    return;
-   }
-   using var read=c.Cmd("select json from config where id=1");
-   var value=read.ExecuteScalar();
-   if(value==null)return; // A new installation can have no saved configuration.
-   if(value is not string json||JsonSerializer.Deserialize<Config>(json,Json) is not {Devices:not null,Groups:not null} cfg
-     ||cfg.Devices.Any(d=>d?.Groups==null)||cfg.Groups.Any(g=>g==null))
-    throw new Invalid("Backup contains an unreadable configuration.");
-   if(schema==SchemaVersion)cfg.ValidatePolicies();
-  }catch(Exception e)when(e is JsonException or ArgumentException or InvalidOperationException or SqliteException{SqliteErrorCode:1}){
-   throw new Invalid("Backup contains unreadable settings or account tables.");
-  }
- }
  public static BackupInfo InspectBackup(string path){
   using var c=OpenBackup(Path.GetFullPath(path),SqliteOpenMode.ReadOnly);
   using var test=c.Cmd("pragma quick_check");
   if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup failed SQLite quick_check.");
-  long schema=VersionOf(c);ValidateLayout(c,schema);
-  CheckBackupSettings(c,schema);
+  long schema=ValidateStore(c,allowMinimalLegacy:true).Version;
   using var exists=c.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_backup'");
   if((long)exists.ExecuteScalar()! == 0)return new(schema,"unknown","unknown","unmarked",0);
   using var q=c.Cmd("select schema_id,source_build,created_by,kind,created_utc from pingdesk_backup where id=1");
@@ -459,7 +517,7 @@ class Db {
     // Publish a self-contained file. A WAL or SHM cannot travel with a rename.
     using var mode=to.Cmd("pragma journal_mode=DELETE");
     if(!string.Equals((string?)mode.ExecuteScalar(),"delete",StringComparison.OrdinalIgnoreCase))throw new Invalid("Cannot make a standalone backup.");
-    long schema=VersionOf(to);ValidateLayout(to,schema);
+    long schema=VersionOf(to);
     using var exists=to.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_build'");
     string origin="unknown";
     if((long)exists.ExecuteScalar()!>0){
