@@ -23,6 +23,8 @@ record Group(int Id,string Name,int Parent,Limits? Limits=null);
 record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] Devices,Group[] Groups,Limits? Limits=null,bool? AutomaticBackups=null){
  [System.Text.Json.Serialization.JsonIgnore]
  public bool AutomaticBackupsEnabled=>AutomaticBackups??true;
+ // Explicit device cadence always wins. Avoid full group resolution on every scheduler poll.
+ public int CheckInterval(Target d)=>d.Interval!=0?d.Interval:Policy(d).Interval;
  public Limits Policy(Target d,List<string>? trace=null){
   var options=new Limits(Interval:d.Interval);
   if(d.Interval!=0)trace?.Add("Device (interval)");

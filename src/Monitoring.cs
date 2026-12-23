@@ -75,16 +75,15 @@ static class DeviceScheduler {
    while(!stop.IsCancellationRequested){
     var cfg=settings();
     var active=cfg.Devices.Where(d=>!d.Paused).ToDictionary(d=>d.Id);
-    int Interval(Target d)=>cfg.Policy(d).Interval;
     foreach(var (id,w) in running.ToArray()){
      if(w.Job.IsCompleted){
       running.Remove(id);w.Cancel.Dispose();await w.Job;
-     }else if(w.Schedule.Retired||!active.TryGetValue(id,out var d)||w.Schedule.Step!=Interval(d))w.Cancel.Cancel();
+     }else if(w.Schedule.Retired||!active.TryGetValue(id,out var d)||w.Schedule.Step!=cfg.CheckInterval(d))w.Cancel.Cancel();
     }
     int offset=0;
     foreach(var d in active.Values){
      if(running.ContainsKey(d.Id))continue;
-     var step=Interval(d);
+     var step=cfg.CheckInterval(d);
      var schedule=startSchedule==null
       ?new ProbeSchedule(step,health?.Devices.GetOrAdd(d.Id,_=>new()))
       :startSchedule(cfg,d,step);
