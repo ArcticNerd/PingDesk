@@ -7,7 +7,7 @@ let browser;
 before(async () => { browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL}); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t) {
+async function fixture(t, setup=()=>{}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -20,6 +20,7 @@ async function fixture(t) {
   })), groups: [], interval: 1, keep: 30, limit: 100};
   const metric = {kind: 'on', bins: [], thresholds: [], value: 2, sent: 1, success: 1, lost: 0};
   const model = {user: 'first', role: 'Admin', kind: 'on', series: [], history: [], limits: 0, delayed: false};
+  setup(config, model);
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/') return route.fulfill({path: path.join(__dirname, '../src/index.html'), contentType: 'text/html'});
@@ -48,7 +49,7 @@ async function fixture(t) {
     }
     if (url.pathname === '/api/series') {
       const value = model.series.length + 10;
-      const bins = Array.from({length:Number(url.searchParams.get('slots'))},()=>({n:1,peak:value,sum:value}));
+      const bins = Array.from({length:Number(url.searchParams.get('slots'))},(_,i)=>model.bins?model.bins[i]??{}:{n:1,peak:value,sum:value});
       const reply = () => route.fulfill({json: {m: {...metric, bins, value}, outages: []}});
       model.series.push({id: url.searchParams.get('id'), from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), value, reply});
       if (!model.delayed) await reply();
@@ -56,10 +57,20 @@ async function fixture(t) {
     }
     await route.fulfill({status: 404});
   });
-  await page.addInitScript(() => {
+  await page.addInitScript(trace => {
     if (!localStorage.getItem('PingDesk.UI.first')) localStorage.setItem('PingDesk.UI.first', JSON.stringify({layout:'Large', favs:[1]}));
     if (!localStorage.getItem('PingDesk.UI.second')) localStorage.setItem('PingDesk.UI.second', JSON.stringify({layout:'Compact', favs:[2]}));
-  });
+    if(!trace)return;
+    window.graphTrace=[];
+    const proto=CanvasRenderingContext2D.prototype;
+    for(const name of ['stroke','fill']){
+      const original=proto[name];
+      proto[name]=function(...args){
+        if(this.canvas.id==='pd-canvas')window.graphTrace.push([name,name==='stroke'?this.strokeStyle:this.fillStyle]);
+        return original.apply(this,args);
+      };
+    }
+  },!!model.bins);
   await page.goto('http://dashboard.invalid');
   const action = cmd => page.locator('[data-do="'+cmd+'"]').first().click();
   await action('device:1');
@@ -71,8 +82,70 @@ async function fixture(t) {
     await (await response).finished();
     await new Promise(resolve => setImmediate(resolve));
   }
-  return {page, model, action, metricValue, poll};
+  return {page, model, config, action, metricValue, poll};
 }
+test('policy forms retain accepted nested interval and warning overrides', async t => {
+  const {page,config,action} = await fixture(t, cfg => {
+    Object.assign(cfg, {interval: 1, limit: 100, limits: {interval: 13, warn: 76, consecutive: 5},
+      groups: [{id: 1, name: 'Site', parent: 0, limits: {timeout: 900}},
+        {id: 2, name: 'Floor', parent: 1, limits: {interval: 17, loss: 4.23456}}]});
+    Object.assign(cfg.devices[0], {interval: 0, limits: {interval: 23, warn: 43.23456, consecutive: 7}, groups: [2,1]});
+    Object.assign(cfg.devices[1], {interval: 31, limits: {interval: 19}, groups: [1]});
+  });
+  const form = page.locator('#pd-form');
+  const submit = async label => {
+    const response = page.waitForResponse(r=>r.url().endsWith('/api/config'));
+    await form.getByRole('button',{name:label,exact:true}).click();
+    await (await response).finished();
+    await form.waitFor({state:'hidden'});
+  };
+  await action('edit:1');
+  assert.equal(await form.locator('[name=interval]').inputValue(),'23');
+  await form.locator('[name=name]').fill('Renamed device');
+  await submit('Save changes');
+  assert.deepEqual(config.devices[0].limits,{interval:23,warn:43.23456,consecutive:7});
+  assert.deepEqual(config.devices[0].groups,[2,1]);
+  assert.equal(config.devices[0].interval,0);
+  await page.locator('.srow[data-g="2"]').hover();
+  await action('gEdit:2');
+  await form.locator('[name=name]').fill('Renamed group');
+  await submit('Save group');
+  assert.deepEqual(config.groups[1].limits,{interval:17,loss:4.23456});
+  await action('settings');
+  await form.locator('[name=keep]').fill('31');
+  await submit('Save changes');
+  assert.deepEqual(config.limits,{interval:13,warn:76,consecutive:5});
+  await action('edit:1');
+  await form.locator('[name=interval]').fill('');
+  await submit('Save changes');
+  assert.equal(config.devices[0].interval,0);
+  assert.equal(config.devices[0].limits.interval,0);
+  assert.equal(config.devices[0].limits.consecutive,7);
+  await action('selectMode');
+  await page.locator('[data-id="2"] .device').click();
+  await action('bulkEdit');
+  await form.locator('[name=change][value=timeout]').check();
+  await form.locator('[name=timeout]').fill('1200');
+  await submit('Apply changes');
+  assert.equal(config.devices[1].interval,31);
+  assert.deepEqual(config.devices[1].limits,{interval:19,timeout:1200});
+  await action('bulkEdit');
+  await form.locator('[name=change][value=interval]').check();
+  await submit('Apply changes');
+  assert.equal(config.devices[1].interval,0);
+  assert.deepEqual(config.devices[1].limits,{interval:0,timeout:1200});
+});
+test('graph keeps mixed samples and disconnects all interrupted bins', async t => {
+  const reply={n:1,peak:12,sum:12};
+  const gaps=[{p:1},{skipped:1},{errors:1},{unknown:true},{l:1}];
+  const bins=[reply,reply,{},reply,...gaps.flatMap(gap=>[{...reply,...gap},reply])];
+  const {page}=await fixture(t, (_,model)=>{model.bins=bins;});
+  const draw=await page.evaluate(()=>window.graphTrace);
+  assert.equal(draw.filter(([kind,color])=>kind==='stroke'&&color==='#62cabe').length,1);
+  assert.equal(draw.filter(([kind,color])=>kind==='fill'&&color==='#62cabe').length,12);
+  for(const color of ['#b6a9d5','#bac8de','#7fb8ff','#ecac4b','#fc6d5a'])
+    assert.ok(draw.some(op=>op[0]==='stroke'&&op[1]===color),color);
+});
 test('current status follows polls and save acknowledgements in a fixed graph', async t => {
   const {page,model,action,metricValue,poll} = await fixture(t);
   await action('back');

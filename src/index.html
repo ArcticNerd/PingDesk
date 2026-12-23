@@ -451,7 +451,7 @@ function settings(){
  if(allowed&&+f.keep<state.keep&&!confirm('Permanently remove records older than '+f.keep+' days?'))return 'Retention unchanged.';
  const local=()=>{state.typeIcons=!!f.typeIcons;state.layout=f.layout;selected=0;full=false};
  if(!allowed){local();dismiss();render();return}
- return commitConfig('Settings saved',cfg=>Object.assign(cfg,{interval:+f.interval,limit:+f.limit,keep:+f.keep,automaticBackups:!!f.automaticBackups,limits:limitsFrom(f)}),local)
+ return commitConfig('Settings saved',cfg=>Object.assign(cfg,{interval:+f.interval,limit:+f.limit,keep:+f.keep,automaticBackups:!!f.automaticBackups,limits:limitsFrom(f,cfg.limits)}),local)
  },'<small class="grow">PingDesk v__PINGDESK_VERSION__</small>')
 }
 
@@ -507,7 +507,7 @@ function sidebar(){
  const ds=list(g),bad=ds.filter(d=>snap(d).kind==='off').length,children=state.groups.filter(x=>x.parent===g&&g>0),open=!state.closed.includes(g);
  return `<div class="flex srow ${g===group?'active':''}" data-g="${g}" style="padding-left:${depth*14}px">${children.length?ib('fold:'+g,open?'down':'right',(open?'Collapse ':'Expand ')+groupTitle(g)):''}${b('group:'+g,`<span class="cut">${esc(groupTitle(g))}</span><span class="count">${ds.length}</span>${bad&&g>0?`<span class="bad" title="${bad} offline">${bad}</span>`:''}`,g===0?'grid':g===-1?'star':children.length?'':'folder','group',groupTitle(g))}${writable()&&g>0?ib('gEdit:'+g,'more','Manage '+groupTitle(g),'editgroup'):''}</div>${open?children.map(c=>line(c.id,depth+1)).join(''):''}`
  }
- s.innerHTML=line(0)+line(-1)+`<div class="flex sep">GROUPS ${writable()?ib('gEdit:0','add','New group','auto'):''}</div>`+state.groups.filter(g=>!g.parent).map(g=>line(g.id)).join('')+line(-2)+`<div class="foot"><div class="flex muted">${icon('clock')}Default interval · ${state.interval} s</div><small>History · ${state.keep} days</small></div>`
+ s.innerHTML=line(0)+line(-1)+`<div class="flex sep">GROUPS ${writable()?ib('gEdit:0','add','New group','auto'):''}</div>`+state.groups.filter(g=>!g.parent).map(g=>line(g.id)).join('')+line(-2)+`<div class="foot"><div class="flex muted">${icon('clock')}Default interval · ${policy().interval} s</div><small>History · ${state.keep} days</small></div>`
 }
 function tools(){
  el('tools').innerHTML=`${ib('side','side',side?'Hide groups':'Show groups')}<span class="where cut">${esc(groupTitle(group))}</span><div class="flex search">${icon('search')}<input id="pd-q" type="search" placeholder="Filter devices…" aria-label="Filter devices" value="${esc(query)}"></div><label class="flex"><span class="optional">Sort</span><select aria-label="Sort devices" id="pd-sort">${choices(['Custom order','Name','IP address','Offline first','Highest loss','Slowest first'],state.sort)}</select></label><label class="flex hideSm"><span class="optional">Columns</span><select id="pd-cols" aria-label="Columns">${choices([[0,'Auto'],2,3,4,5,6,7],state.cols)}</select></label><div class="flex auto">${b('selectMode',selecting?'Done':'Select','',selecting?'primary':'border')}${b('grouped','<span class="hideSm">Group by site</span>','group',state.grouped?'active':'','Group devices by site',`aria-pressed="${state.grouped}"`)}<div class="segment">${ib('tiles','grid','Tile view',state.layout!=='Table'?'active':'')}${ib('table','table','Table view',state.layout==='Table'?'active':'')}</div></div>`;
@@ -623,6 +623,7 @@ function drawDetail(){cancelDetail();
  }
  requestDetail();
 }
+const graphGaps=[['l','Network failures','#fc6d5a'],['p','Paused','#b6a9d5'],['skipped','Skipped','#bac8de'],['errors','Check errors','#7fb8ff'],['unknown','Unknown','#ecac4b']];
 async function updateGraph(signal){lastGraph=performance.now();
  const d=dev(selected);if(!d||!el('plot'))return;
  const [a,z]=bounds(),slots=Math.max(1,Math.min(600,Math.ceil((z-a+1)/interval(d)))),second=dev(compare),current=useCurrent; const [m,extra]=await Promise.all([series(d,a,z,slots,false,signal),second?series(second,a,z,slots,false,signal):null]);if(signal.aborted||!el("plot"))return;
@@ -631,7 +632,8 @@ async function updateGraph(signal){lastGraph=performance.now();
  showPeriod(from,to,current);
  if(extra&&((extra.from??a)!==from||(extra.to??z)!==to))shownPeriod=null;
  el('metrics').innerHTML=metric('Last in period',ms(m.value))+metrics(m)+metric('Outages',m.outageCount)+metric('Estimated no-reply time',dur(m.downSecs));
- el('legend').innerHTML=`<span><i style="color:var(--teal)"></i>${second?esc(d.name):'Latency'}</span>${second?`<span><i style="color:#af9bff"></i>${esc(second.name)}</span>${ib('nocompare','close','Stop comparing')}`:''}<span><i style="color:var(--red)"></i>Network failures</span>${m.skip?'<span>Grey · skipped</span>':''}${m.checkErrors?'<span style="color:#7fb8ff">Check errors</span>':''}<label class="flex"><input type="checkbox" id="pd-lines" ${showLimits?'checked':''}>Dashed warning · dotted critical</label>${m.unverified?'<span>Legacy thresholds unverified</span>':''}<span class="hideSm">${windowSec/interval(d)>600?'Mean & peak · ':''}Drag to zoom</span>`;el('lines').onchange=e=>{showLimits=e.target.checked;plotDraw()};plotDraw()
+ const markers=graphGaps.filter(([key])=>m.bins.some(b=>b[key])||extra?.bins.some(b=>b[key]));
+ el('legend').innerHTML=`<span><i style="color:var(--teal)"></i>${second?esc(d.name):'Latency'}</span>${second?`<span><i style="color:#af9bff"></i>${esc(second.name)}</span>${ib('nocompare','close','Stop comparing')}`:''}${markers.map(([,label,color])=>`<span><i style="color:${color}"></i>${label}</span>`).join('')}<label class="flex"><input type="checkbox" id="pd-lines" ${showLimits?'checked':''}>Dashed warning · dotted critical</label>${m.unverified?'<span>Legacy thresholds unverified</span>':''}<span class="hideSm">${windowSec/interval(d)>600?'Mean & peak · ':''}Drag to zoom</span>`;el('lines').onchange=e=>{showLimits=e.target.checked;plotDraw()};plotDraw()
 }
 root.addEventListener('contextmenu',e=>{if(e.target===el('canvas')){e.preventDefault();reportDialog({format:'png'})}});
 function plotDraw(){
@@ -676,18 +678,17 @@ function plotDraw(){
  let prev=null;
  s.bins.forEach((v,i)=>{
  const px=x(i),bw=w/slots;
- if(v.skipped||v.unknown||v.errors){
-  ctx.fillStyle=v.errors?'#7fb8ff40':'#bac8de33';ctx.fillRect(px-bw/2,T,Math.max(1,bw),h);
-  if(v.skipped)line(px-bw/2,T+2,px+bw/2,T+2,'#b7c5da',4);
-  prev=null
+ let gap=false;
+ for(const [j,[key,,color]] of graphGaps.entries())if(v[key]){
+  line(px-bw/2,T+2+j*3,px+bw/2,T+2+j*3,color,2);gap=true
  }
- if(v.l||v.p){ctx.fillStyle=v.l?'#eb615428':'#95a3b12a';ctx.fillRect(px-bw/2,T,Math.max(1,bw),h);if(v.l)line(px-bw/2,B-2,px+bw/2,B-2,'#fc6d5a',4)}
+ if(gap)prev=null;
  if(!v.n){prev=null;return}
  const py=y(v.sum/v.n);
  if(v.n>1)line(px,y(v.low),px,y(v.peak),col+'91',1.25);
  if(prev){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(prev[0],B);ctx.lineTo(...prev);ctx.lineTo(px,py);ctx.lineTo(px,B);ctx.fill();line(...prev,px,py,col,1.45)}
  else {ctx.fillStyle=col;ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fill()}
- prev=[px,py]
+ prev=gap?null:[px,py]
  })
  }
  series(m,'#62cabe','#56b9af19');if(second)series(second,'#b39afa','#ab8eff12');
@@ -703,7 +704,10 @@ function wireChart(){
  const {slots,a,z,m,second}=chart,p=px(e),i=Math.min(slots-1,Math.floor(ratio(p)*slots));
  guide.hidden=false;guide.style.left=(down==null?p:Math.min(p,down))+'px';guide.style.width=(down==null?0:Math.abs(down-p))+'px';
  if(down!=null)return;
- const info=(v)=>(v.skipped?v.skipped+' skipped · ':'')+(v.unknown?'Unknown interval · ':'')+(v.errors?v.errors+' check error(s) · ':'')+(v.n?(v.n===1?ms(v.peak):avgMs(v.sum/v.n))+(v.n>1?' · Peak '+ms(v.peak):'')+(v.l?' · '+v.l+' lost':''):v.l?'No reply':v.p?'Paused':v.errors?'No result':'No data');
+ const info=v=>[
+  v.n?(v.n===1?ms(v.peak):avgMs(v.sum/v.n)+' · Peak '+ms(v.peak)):'',v.l?v.l+' network failure(s)':'',
+  v.p?'Paused':'',v.skipped?v.skipped+' skipped':'',v.errors?v.errors+' check error(s)':'',v.unknown?'Unknown interval':''
+ ].filter(Boolean).join(' · ')||'No data';
  const ts=a+Math.ceil(i*(z-a+1)/slots),actual=m.bins[i].ts??ts;
  tip.innerHTML=`<small>${dateTime(Math.min(z,actual))}</small><div class="teal">${info(m.bins[i])}</div>${second?`<div style="color:#baa8ff">${info(second.bins[i])}</div>`:''}`;
  for(const data of [m,second]){
@@ -816,7 +820,7 @@ const limitFields=[
  ['misses','Misses before offline',1,100],['timeout','Ping timeout (ms)',100,30000],
  ['interval','Interval (seconds)',1,3600]];
 function policy(d){
- const levels=[d?.limits];
+ const levels=[{interval:d?.interval},d?.limits];
  for(const id of d?.groups||[]){const g=grp(id);levels.push(g?.limits,grp(g?.parent)?.limits)}
  levels.push(state.limits,{warn:state.limit,loss:5,lossCritical:25,consecutive:3,misses:3,timeout:2000,interval:state.interval});
  const p=Object.fromEntries(limitFields.map(([k])=>[k,levels.find(x=>x?.[k])?.[k]]));
@@ -830,17 +834,38 @@ function advanced(item={},kind='device'){
  }):[];
  return (device?select('parent','Parent device (optional)',[[0,'None'],...parents],item.parent||0):'')+
  '<details class="adv"><summary>Advanced settings</summary><div class="thresholds">'+
- limitFields.filter(([k])=>!(server&&k==='warn')&&(kind==='group'||k!=='interval')).map(([k,title,min,max])=>
- field('rule_'+k,title,item?.limits?.[k]||'','number','min="'+min+'" max="'+max+'" step="'+(min===.001?'0.001':'1')+'" placeholder="'+(server?(k==='critical'?'2 × warning':k==='consecutive'?3:p[k]):'Inherit')+'"')).join('')+
- '</div><small>By default, three replies in a row must exceed the same latency threshold. Network failures count separately. Offline uses its own miss limit. Every result still appears in history.</small><small>'+(server?'Leave blank to use the defaults above.':'Blank values inherit from the first assigned group with a value, then the server.')+
- (device&&item.id?'<br>Effective now: '+p.warn+' / '+p.critical+' ms · '+p.loss+' / '+p.lossCritical+'% loss · '+p.consecutive+' consecutive pings · '+p.misses+' misses · '+p.timeout+' ms timeout.'+
+ limitFields.filter(([k])=>!device||k!=='interval').map(([k,title,min,max])=>{
+  const value=item?.limits?.[k]||'';
+  if(server&&k==='warn')title='Warning override (ms)';
+  if(server&&k==='interval')title='Interval override (seconds)';
+  return field('rule_'+k,title,value,'number',ruleInput(min,max,value)+' placeholder="'+(server?(k==='critical'?'2 × warning':k==='consecutive'?3:p[k]):'Inherit')+'"')
+ }).join('')+
+ '</div><small>By default, three replies in a row must exceed the same latency threshold. Network failures count separately. Offline uses its own miss limit. Every result still appears in history.</small><small>'+(server?'Warning and interval overrides take precedence over the fallback settings above. Clear an override to use its fallback.':device?'A blank field inherits the first value in group priority order. Each group can inherit from its parent before the server default is used.':'Blank values inherit from the parent group, then the server.')+
+ (device&&item.id?'<br>Effective now: '+p.warn+' / '+p.critical+' ms · '+p.loss+' / '+p.lossCritical+'% loss · '+p.consecutive+' consecutive pings · '+p.misses+' misses · '+p.timeout+' ms timeout · '+p.interval+' s interval.'+
  (item.groups.length?'<br>Group priority: '+item.groups.map(i=>esc(groupTitle(i))).join(' → '):''):'')+
  '</small>'+(server?`<label class="flex" style="margin-top:12px"><input type="checkbox" name="automaticBackups" ${item.automaticBackups!==false?'checked':''} aria-describedby="pd-backup-note">Automatic database backups</label>
  <small id="pd-backup-note">With devices configured, PingDesk keeps one daily and one weekly copy. Backups run after 02:00 server time. The week starts Monday. Turning this off keeps existing copies and still allows manual and upgrade backups.</small>`:'')+'</details>'
 }
-function limitsFrom(f){
- const vals=limitFields.filter(([k])=>+f['rule_'+k]>0).map(([k])=>[k,+f['rule_'+k]]);
- return vals.length?Object.fromEntries(vals):null
+function ruleInput(min,max,value=''){
+ return `min="${value===''?min:Math.min(min,value)}" max="${value===''?max:Math.max(max,value)}" step="${Number.isInteger(min)?1:'any'}"`
+}
+function changeLimits(existing,fields){
+ const changed=fields.filter(([key,value])=>(existing?.[key]??0)!==value);
+ if(!changed.length)return existing??null;
+ const limits={...existing,...Object.fromEntries(changed)};
+ return Object.values(limits).some(Boolean)?limits:null
+}
+function limitsFrom(f,existing){
+ return changeLimits(existing,limitFields.filter(([k])=>'rule_'+k in f).map(([k])=>[k,+f['rule_'+k]]))
+}
+const explicitInterval=d=>d.interval||d.limits?.interval||0;
+function changeInterval(d,value){
+ if(value===explicitInterval(d))return;
+ if(value&&!d.interval&&d.limits?.interval)d.limits=changeLimits(d.limits,[['interval',value]]);
+ else{
+  d.interval=value;
+  if(!value)d.limits=changeLimits(d.limits,[['interval',0]])
+ }
 }
 const periodInput=(val=0)=>field('interval','Ping interval in seconds',val||'','number',`min="1" max="3600" placeholder="Inherit group or server default"`);
 function checks(gs){return `<div>Groups<div class="groupcheck">${groupOpts().map(([id,n])=>`<label class="flex"><input type="checkbox" name="groups" value="${id}" ${gs.includes(id)?'checked':''}>${esc(n)}</label>`).join('')}</div></div>`}
@@ -952,15 +977,16 @@ function editDevice(d){
  if(!d)return;
  const fav=b('fav:'+d.id,d.fav?'Remove favourite':'Favourite','star',d.fav?'star':'');
  if(!writable()){modal(d.name,`<div class="form"><p>${esc(d.ip)} · Every ${interval(d)} seconds</p>${deviceLinks(d)}${viewInfo(d)}${fav}${b('device:'+d.id,'View details','pulse','border')}</div>`);return}
- form('Device settings',`<div class="flex wrap"><span class="mono">${esc(d.ip)}</span>${fav}${b('pause:'+d.id,paused(d)?'Resume':'Pause',paused(d)?'play':'pause','border auto')}</div>`+deviceLinks(d)+field('name','Friendly name (optional)',d.name===d.ip?'':d.name,'text','maxlength="96" placeholder="'+esc(d.ip)+'"')+periodInput(d.interval)+checks(d.groups)+infoForm(d.info||{})+advanced(d), 'Save changes',(f,fd)=>{
+ form('Device settings',`<div class="flex wrap"><span class="mono">${esc(d.ip)}</span>${fav}${b('pause:'+d.id,paused(d)?'Resume':'Pause',paused(d)?'play':'pause','border auto')}</div>`+deviceLinks(d)+field('name','Friendly name (optional)',d.name===d.ip?'':d.name,'text','maxlength="96" placeholder="'+esc(d.ip)+'"')+periodInput(explicitInterval(d))+checks(d.groups)+infoForm(d.info||{})+advanced(d), 'Save changes',(f,fd)=>{
  if(f.url.trim()&&!safeLink(f.url.trim()))return "Enter an HTTP or HTTPS URL without credentials.";
  const name=f.name.trim()||d.ip,checked=fd.getAll('groups').map(Number);
  if(name!==d.ip&&!validName(name))return 'Use a name of 1–96 printable characters.';
  return commitConfig('Device updated',cfg=>{
   const device=cfg.devices.find(x=>x.id===d.id);
-  device.info=readInfo(f);device.name=name;device.interval=+f.interval||0;
+  device.info=readInfo(f);device.name=name;
   device.groups=[...d.groups.filter(id=>checked.includes(id)),...checked.filter(id=>!d.groups.includes(id))];
-  device.parent=+f.parent;device.limits=limitsFrom(f)
+  device.parent=+f.parent;device.limits=limitsFrom(f,device.limits);
+  changeInterval(device,+f.interval)
  })
  },admin()?b('remove:'+d.id,'Remove','','danger'):'')
 }
@@ -973,7 +999,7 @@ function groupForm(id){
  if(!validName(name))return 'Use a name of 1–96 printable characters.';
  const key=g?id:Math.max(0,...state.groups.map(x=>x.id))+1;
  return commitConfig('Group saved',cfg=>{
-  const entry={id:key,name,parent,limits:limitsFrom(f)};
+  const entry={id:key,name,parent,limits:limitsFrom(f,g?.limits)};
   if(g)Object.assign(cfg.groups.find(x=>x.id===id),entry);else cfg.groups.push(entry)
  },()=>{
   if(!g){group=key;query=status='';selected=0;full=false}
@@ -1184,7 +1210,7 @@ function selectedChanges(label,fn){
  return applyBatch(label,cfg=>cfg.devices.filter(d=>selection.has(d.id)).forEach(fn))
 }
 function bulkEdit(){
- const numeric=limitFields.map(([key,title,min,max])=>[key,title,'<input aria-label="'+title+'" name="'+key+'" type="number" min="'+min+'" max="'+max+'" step="'+(min===.001 ? .001 : 1)+'" placeholder="Inherit">']);
+ const numeric=limitFields.map(([key,title,min,max])=>[key,title,'<input aria-label="'+title+'" name="'+key+'" type="number" '+ruleInput(min,max)+' placeholder="Inherit">']);
  const parents=deviceOpts().filter(([id])=>{
   while(id){if(selection.has(id))return false;id=dev(id)?.parent}return true
  });
@@ -1202,11 +1228,9 @@ function bulkEdit(){
      if(key==='type'||key==='location'){
       const info={...d.info,[key]:f[key].trim()};
       d.info=Object.values(info).some(Boolean)?info:null
-     }else if(key==='interval'||key==='parent')d[key]=+f[key];
-     else{
-      const limits={...d.limits,[key]:+f[key]};
-      d.limits=Object.values(limits).some(Boolean)?limits:null
-     }
+    }else if(key==='interval')changeInterval(d,+f[key]);
+    else if(key==='parent')d.parent=+f[key];
+    else d.limits=changeLimits(d.limits,[[key,+f[key]]])
     }
    })
   });
