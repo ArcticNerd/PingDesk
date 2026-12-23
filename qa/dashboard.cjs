@@ -50,7 +50,7 @@ async function fixture(t) {
       const value = model.series.length + 10;
       const bins = Array.from({length:Number(url.searchParams.get('slots'))},()=>({n:1,peak:value,sum:value}));
       const reply = () => route.fulfill({json: {m: {...metric, bins, value}, outages: []}});
-      model.series.push({id: url.searchParams.get('id'), value, reply});
+      model.series.push({id: url.searchParams.get('id'), from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), value, reply});
       if (!model.delayed) await reply();
       return;
     }
@@ -131,6 +131,41 @@ test('ordinary polls preserve the fixed history cursor and date bounds', async t
   await action('prevpage');
   await page.locator('#pd-content tr').filter({hasText:'#100'}).waitFor();
   assert.equal(model.history.at(-1).through,first.through);
+});
+test('export keeps the seven-day period shown before a 59-second delay', async t => {
+  const {page,model,action,metricValue} = await fixture(t);
+  await action('range:604800');
+  await metricValue('Last in period').waitFor();
+  const {from,to} = model.series.at(-1);
+  await page.clock.setSystemTime(new Date((to+59)*1000));
+  await action('image');
+  const request = page.waitForRequest('**/api/reports');
+  await page.locator('#pd-export').getByRole('button',{name:'Export report',exact:true}).click();
+  const payload = (await request).postDataJSON();
+  assert.deepEqual([payload.from,payload.to,payload.ids,payload.format],[from,to,[1],'png']);
+});
+test('history export carries the displayed limits and filter and rejects comparison buckets', async t => {
+  const {page,model,action} = await fixture(t);
+  await action('tab:Ping history');
+  await page.locator('#pd-basis').selectOption('current');
+  await page.locator('#pd-filter').selectOption('Above threshold');
+  await page.locator('#pd-thresh').fill('20.5');
+  await page.locator('#pd-thresh').dispatchEvent('change');
+  await page.locator('#pd-content tr').first().waitFor();
+  const shown = model.history.at(-1);
+  await action('csv');
+  const form = page.locator('#pd-export');
+  await form.locator('[name=format]').selectOption('csv');
+  await form.locator('[name=csv]').selectOption('comparison');
+  await page.getByText(/Each UTC second pairs/).waitFor();
+  const submit = form.getByRole('button',{name:'Export report',exact:true});
+  await submit.click();
+  await page.locator('#pd-rerror').getByText(/clear the ping filter/).waitFor();
+  await form.locator('[name=csv]').selectOption('combined');
+  const request = page.waitForRequest('**/api/reports');
+  await submit.click();
+  const {from,to,current,filter,threshold} = (await request).postDataJSON();
+  assert.deepEqual([from,to,current,filter,threshold], [Number(shown.from),Number(shown.to),true,'Above threshold',20.5]);
 });
 test('a role switch closes an open administrator dialog', async t => {
   const {page,model,action,poll} = await fixture(t);

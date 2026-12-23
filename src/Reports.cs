@@ -5,8 +5,12 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 
-record ReportOptions(int[] Ids,long From,long To,string Format,string Csv,string[] Sections,string Filter="",double Threshold=0,int Group=0,bool Information=false,bool Current=false){
+record ReportOptions(int[] Ids,long From,long To,string Format,string Csv,string[] Sections,string Filter="",double Threshold=0,int Group=0,bool Information=false,bool Current=false,bool FullHistory=false){
  public string Basis=>Current?"Current":"Historical";
+ public bool HasFilter=>Reports.HasFilter(Filter);
+ public string FilterLabel=>Filter=="Above threshold"
+  ?FormattableString.Invariant($"Replies over {Threshold:R} ms")
+  :HasFilter?Filter:"All pings";
 }
 record DeviceReport(Target Device,Summary Stats,Limits Policy);
 
@@ -14,6 +18,22 @@ static class Reports {
  static readonly ConcurrentDictionary<string,ReportJob> jobs=new();
  static readonly SemaphoreSlim slots=new(1);
  static readonly object gate=new();
+ public static Target[] ValidateSelection(Config cfg,int[]? ids,long from,long to,long now){
+  if(from>to||from<now-cfg.Keep*86400L||to>now)
+   throw new Invalid("Select a valid range within retained history.");
+  if(ids is not {Length:>0 and <=500})throw new Invalid("Select 1 to 500 devices.");
+  var unique=ids.ToHashSet();
+  if(unique.Count!=ids.Length)throw new Invalid("Select each device once.");
+  var devices=cfg.Devices.Where(d=>unique.Contains(d.Id)).ToArray();
+  if(devices.Length!=ids.Length)throw new Invalid("A selected device is no longer available. Refresh the device list.");
+  return devices;
+ }
+ public static bool HasFilter(string filter)=>filter is not ("" or "all" or "All pings");
+ public static void ValidateFilter(string filter,double threshold){
+  if(HasFilter(filter)&&filter is not ("Failures only" or "Network failures" or "Check errors" or "No reply or check error" or "Replies only" or "Above threshold"))
+   throw new Invalid("Unknown ping filter.");
+  if(!double.IsFinite(threshold)||threshold<0)throw new Invalid("The latency filter threshold must be a finite, nonnegative number.");
+ }
  static ReportJob Find(HttpContext c,string id){
   if(!jobs.TryGetValue(id,out var job)||job.Owner!=(Session)c.Items["session"]!)throw new Invalid("Export expired. Start another export.");
   return job;
@@ -50,12 +70,17 @@ static class Reports {
   app.MapPost("/api/reports",async (HttpContext c,ReportOptions req)=>{
    var cfg=db.State;
    var user=(Session)c.Items["session"]!;
-   if(req.Ids is not {Length:>0 and <=500}||req.Sections==null||req.From>req.To||req.From<Db.Time-cfg.Keep*86400L-60||req.To>Db.Time+60||
-      req.Format is not ("pdf" or "csv" or "both" or "png")||req.Csv is not ("combined" or "individual" or "summary" or "comparison" or "outages"))
-     throw new Invalid("Check devices, export type and time range.");
-   var devices=cfg.Devices.Where(d=>req.Ids.Contains(d.Id)).ToArray();
-   if(devices.Length!=req.Ids.Length)throw new Invalid("Refresh the device list.");
-   if(req.Format is "pdf" or "both" && !req.Sections.Intersect(["summary","graphs","comparison","loss","outages","raw"]).Any())throw new Invalid("Choose PDF content.");
+   var now=Db.Time;
+   var devices=ValidateSelection(cfg,req.Ids,req.FullHistory?now:req.From,req.FullHistory?now:req.To,now);
+   if(req.Format is not ("pdf" or "csv" or "both" or "png")||req.Csv is not ("combined" or "individual" or "summary" or "comparison" or "outages")||req.Sections==null)
+    throw new Invalid("Check the export format and layout.");
+   if(req.Group< -2||req.Group>0&&!cfg.Groups.Any(g=>g.Id==req.Group))throw new Invalid("The selected group is no longer available.");
+   bool pdf=req.Format is "pdf" or "both",csv=req.Format is "csv" or "both";
+   if(pdf&&(req.Sections.Length==0||req.Sections.Except(["summary","graphs","comparison","loss","outages","raw"]).Any()))
+    throw new Invalid("Choose valid PDF content.");
+   ValidateFilter(req.Filter,req.Threshold);
+   if(req.HasFilter&&(req.Format=="png"||csv&&req.Csv is not ("combined" or "individual")||pdf&&!req.Sections.Contains("raw")))
+    throw new Invalid("Ping filters require combined or individual CSV rows and the Individual pings section in PDF. Clear the filter or change the export options.");
    if(req.Format!="csv"&&await ExportGraphics.Status is {GraphicsReady:false} graphics)throw new Invalid(graphics.GraphicsMessage);
    RequireStorage(db);
    var id=Guid.NewGuid().ToString("N");
@@ -82,7 +107,7 @@ static class Reports {
    return new{id};
   });
   app.MapGet("/api/reports/{id}",(HttpContext c,string id)=>{
-   var j=Find(c,id);return new{state=j.State,progress=j.Progress,message=j.Message,error=j.Error,name=j.Name};
+   var j=Find(c,id);return new{state=j.State,progress=j.Progress,message=j.Message,error=j.Error,name=j.Name,selection=j.Selection};
   });
   app.MapPost("/api/reports/{id}/cancel",(HttpContext c,string id)=>{
    var j=Find(c,id);j.Stop.Cancel();if(j.State=="ready"){j.State="cancelled";j.Delete();}
@@ -107,6 +132,12 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
  public volatile string State="queued",Message="Waiting for export slot",Error="";
  public volatile int Progress;
  public string FilePath=>path;
+ public object Selection{
+  get{
+   var options=req;
+   return new{ids=devices.Select(d=>d.Id),from=options.From,to=options.To,current=options.Current,filter=options.Filter,threshold=options.Threshold,fullHistory=options.FullHistory};
+  }
+ }
  public string Name="";
  public string Extension="";
  CancellationToken Token {get;set;}
@@ -125,6 +156,9 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
  void WriteSnapshot(SqliteConnection c,CancellationToken token){
   Token=token;
   long at=Db.Time,tick=Environment.TickCount64;
+  var current=db.State;
+  if(req.FullHistory)req=req with{From=at-current.Keep*86400L+1,To=at};
+  Reports.ValidateSelection(current,req.Ids,req.From,req.To,at);
   CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
   bool pdf=req.Format is "pdf" or "both",png=req.Format=="png";
   bool multi=req.Format=="both"||req.Format=="csv"&&(req.Csv=="individual"||req.Information)||png&&devices.Length>8;

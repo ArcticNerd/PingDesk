@@ -408,7 +408,10 @@ app.MapGet("/api/history",(int id,long from,long to,string filter,double thresho
 app.MapGet("/api/history-limit",(int? id,long? from)=>{
  var cfg=db.State;
  if(id.HasValue)GetTarget(cfg,id.Value);
- return Results.Ok(new{through=db.History.Freeze(cfg,id,from)});
+ var through=db.History.Freeze(cfg,id,from);
+ if(id is not int device)return Results.Ok(new{through});
+ var view=db.History.Resolve(through,device,cfg.Revision);
+ return Results.Ok(new{through,from=view.Since,to=view.At});
 });
 app.MapGet("/api/events",async (HttpContext ctx,string ids,long from,long to,bool? details)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);
@@ -424,15 +427,19 @@ app.MapGet("/api/events",async (HttpContext ctx,string ids,long from,long to,boo
  }finally{heavy.Release();}
 });
 app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold,bool? current)=>{
- var s=db.State;var (a,z)=Bounds(s,from,to);int[] list=Ids(s,ids);
- if(list.Length is <1 or >500)throw new Invalid("Select at least one device.");
- var names=ids.Split(',').Select(v=>int.TryParse(v,out int id)?id:-1).Where(list.Contains).Distinct().Select(id=>GetTarget(s,id)).Select(d=>d.Name+(d.Ip==d.Name?"":"_"+d.Ip));
+ var s=db.State;
+ var parts=ids.Split(',');var list=new int[parts.Length];
+ for(int i=0;i<parts.Length;i++)if(!int.TryParse(parts[i],out list[i]))throw new Invalid("Invalid device ID.");
+ var devices=Reports.ValidateSelection(s,list,from,to,Db.Time).ToDictionary(d=>d.Id);
+ Reports.ValidateFilter(filter,threshold);
+ var names=list.Select(id=>devices[id]).Select(d=>d.Name+(d.Ip==d.Name?"":"_"+d.Ip));
  string name=Regex.Replace(string.Join("_vs_",names),@"[^\p{L}\p{N}.-]+","_");
  name=name[..Math.Min(135,name.Length)];
  await heavy.WaitAsync(c.RequestAborted);
  try{
   Reports.RequireStorage(db);
-  await Readings.Csv(db,s,c,list,a,z,filter,threshold,$"PingDesk_{name}_pings_{DateTimeOffset.FromUnixTimeSeconds(a):yyyyMMdd-HHmmss}_{DateTimeOffset.FromUnixTimeSeconds(z):yyyyMMdd-HHmmss}_UTC.csv",current==true);
+  await Readings.Csv(db,s,c,list,from,to,filter,threshold,$"PingDesk_{name}_pings_{ReportJob.Date(from,"yyyyMMdd-HHmmss")}_{ReportJob.Date(to,"yyyyMMdd-HHmmss")}_UTC.csv",current==true,
+   ()=>Reports.ValidateSelection(db.State,list,from,to,Db.Time));
  }finally{heavy.Release();}
 });
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));

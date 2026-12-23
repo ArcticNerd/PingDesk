@@ -273,7 +273,7 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
                         assert request(f"/api/activity?id={device}")
                     else:
                         request("/api/config", dict(cfg, devices=[]), 400)
-                        cfg["devices"].append(dict(id=device+1, ip="192.0.2.1", name="Demo", groups=[], paused=True))
+                        cfg["devices"].append(dict(id=device+1, ip="192.0.2.1", name='Demo, "quoted"', groups=[], paused=True))
                         cfg["devices"][0]["info"] = dict(type="Router", notes="=example", url="javascript:alert(1)")
                         request("/api/config", cfg, 400)
                         assert len(request("/api/state")["config"]["devices"]) == 1
@@ -330,7 +330,7 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
                 return
             if not first:
                 check_history(request, device + 1, start, high)
-                check_exports(request, device, now, start)
+                check_exports(request, device, now, start, high, cfg["keep"])
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -388,18 +388,25 @@ def check_reset(cmd, path):
     print("PASS: offline administrator reset requires a valid interactive credential")
 
 
-def check_exports(request, device, now, start):
-    def generate(fmt, layout, information=False):
+def check_exports(request, device, now, start, high, keep):
+    def generate(fmt, layout, information=False, **options):
         payload = dict(ids=[device], format=fmt, csv=layout, information=information,
                        sections=["summary", "comparison", "graphs", "loss", "outages", "raw"],
                        **{"from": now-90, "to": now})
         if layout == "comparison":
             payload.update({"ids": [device, device + 1], "from": start, "to": start + 2})
+        payload.update(options)
         job = "/api/reports/" + request("/api/reports", payload)["id"]
         for _ in range(200):
             state = request(job)
             assert state["state"] != "failed", state["error"]
             if state["state"] == "ready":
+                selection = state["selection"]
+                assert selection["ids"] == payload["ids"]
+                if payload.get("fullHistory"):
+                    assert selection["to"] - selection["from"] + 1 == keep*86400
+                else:
+                    assert (selection["from"], selection["to"]) == (payload["from"], payload["to"])
                 return request(job + "/file" + ("?preview=true" if fmt == "pdf" else ""))
             time.sleep(0.1)
         raise RuntimeError("Report timed out")
@@ -417,12 +424,51 @@ def check_exports(request, device, now, start):
         stamp = datetime.fromtimestamp(start + i // 2, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         expected.append([stamp, value, str(i + 0.5)])
     assert rows[1:] == expected, rows
+    fields = {"ids": [device, device + 1], "from": start, "to": start + 2, "current": True}
+    def parse(data):
+        return list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+
+    direct = (f"/api/export?ids={device},{device+1}&from={start}&to={start+2}&current=true")
+    baseline = parse(request(direct + "&filter=all&threshold=0"))
+    assert parse(generate("csv", "combined", **fields)) == baseline
+    with zipfile.ZipFile(io.BytesIO(generate("csv", "individual", **fields))) as files:
+        individual = [row for name in files.namelist() for row in parse(files.read(name))[1:]]
+        assert sorted(individual) == sorted(baseline[1:])
+    assert len(baseline) == 9 and {row[6] for row in baseline[1:]} == {"Current"}
+    quoted = [row for row in baseline[1:] if row[0] == 'Demo, "quoted"']
+    assert [row[2][-4:] for row in quoted] == [".100", ".600"] * 3
+    assert [row[3] for row in quoted] == [str(i+0.5) for i in range(6)]
+    assert [row[5] for row in quoted] == [str(high-54+i) for i in range(6)]
+    filtered = dict(fields, filter="Above threshold", threshold=20)
+    assert parse(request(direct + "&filter=Above%20threshold&threshold=20")) == baseline[:1]
+    assert parse(generate("csv", "combined", **filtered)) == baseline[:1]
+    invalid = [("csv", "comparison", filtered), ("csv", "summary", filtered), ("csv", "outages", filtered),
+               ("png", "combined", filtered), ("pdf", "combined", dict(filtered, sections=["summary"])),
+               ("both", "comparison", dict(filtered, sections=["raw"])),
+               ("csv", "combined", dict(fields, ids=[device, device+500])),
+               ("csv", "combined", dict(fields, ids=[device, device])),
+               ("csv", "combined", dict(fields, filter="typo")),
+               ("csv", "combined", {**fields, "from": now-keep*86400-120}),
+               ("csv", "combined", {**fields, "to": now+86400})]
+    for fmt, mode, options in invalid:
+        payload = dict(options, format=fmt, csv=mode)
+        payload.setdefault("sections", ["raw"])
+        request("/api/reports", payload, 400)
+    for url in (direct.replace(f"ids={device},{device+1}", f"ids={device},bogus"),
+                direct.replace(f"ids={device},{device+1}", f"ids={device},{device+500}"),
+                direct.replace(f"ids={device},{device+1}", f"ids={device},{device}"),
+                direct.replace(f"from={start}", f"from={now-keep*86400-120}"),
+                direct.replace(f"to={start+2}", f"to={now+86400}")):
+        request(url + "&filter=all&threshold=0", expected=400)
+    assert generate("pdf", "combined", **dict(filtered, sections=["raw"])).startswith(b"%PDF")
+    assert parse(generate("csv", "combined", fullHistory=True))[0] == baseline[0]
     with zipfile.ZipFile(io.BytesIO(generate("both", "combined", True))) as files:
         info = files.read("Device information.csv")
         assert b"Unit A" in info and b"'=example" in info and b"Example maintenance" not in info
         assert len(files.namelist()) == 3
     print("PASS: role restrictions, atomic config, URL checks, conflict, notes and opt-in device information")
     print("PASS: PDF preview, PNG, combined PDF and CSV archive, timestamp alignment")
+    print("PASS: exact export selection, filters, raw observation identity and full retained history")
 
 
 if __name__ == "__main__":
