@@ -18,6 +18,14 @@ db.Clean(default);
 using var c=db.Open();
 var s=Readings.Read(c,config,d,0,t,30,true,default);
 if(s.Sent!=6||s.Success!=3||s.Lost!=3||s.Min!=5||s.Max!=23||s.Avg!=13||s.Median!=11||s.Loss!=50||s.DownSecs!=15)throw new Exception("Stats or cleanup");
+// In a multi-section report, a slow device keeps its own plot and also
+// contributes to the finer comparison grid, over the same database snapshot.
+var overlay=new Summary(t-30,t-1,30);
+var individual=Readings.Read(c,config,d,t-30,t-1,6,true,default,overlay:overlay);
+if(individual.Bins.Length!=6||individual.Bins[0].Peak!=5||individual.Bins[2].L!=1||
+   overlay.Bins[0].Peak!=5||overlay.Bins[5].L!=1||overlay.Bins[10].L!=1||overlay.Bins[14].L!=0||
+   overlay.Bins[20].Peak!=23||overlay.Bins[25].Peak!=11||overlay.Bins.Sum(b=>b.N+b.L)!=6)
+ throw new Exception("Mixed cadence comparison and individual buckets");
 var ev=Readings.Events(c,t-35,t,[1]).Single();
 if(ev.Lost!=3||ev.A!=t-25||ev.Z!=t-10)throw new Exception("Event");
 db.Append([new(1,t,null,"Timeout",5)]);

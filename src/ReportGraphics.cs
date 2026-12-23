@@ -56,14 +56,15 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   int x=37;
   for(int i=0;i<values.Length;i++){Text(values[i],x,y,9,head?colors[0]:Ink,widths[i]-9,head);x+=widths[i];}
  }
- void Graph(IReadOnlyList<DeviceReport> items,float top,float h,bool loss=false){
+ void Graph(IReadOnlyList<DeviceReport> items,float top,float h,bool loss=false,bool comparison=false){
+  Bin[] Bins(DeviceReport item)=>comparison&&item.ComparisonBins!=null?item.ComparisonBins:item.Stats.Bins;
   const float x0=82,w=711;
   float bottom=top+h;
   double peak=loss?100:Math.Max(.001,items.Max(d=>Math.Max(d.Stats.Max??0,d.Stats.Thresholds.Select(p=>p.Limits!.Critical).DefaultIfEmpty().Max()))*1.06);
   Text(loss?"Packet loss (%)":"Peak latency (ms)",32,top-17,11,Ink,210,true);
   int markerX=383;
   foreach(var (present,label,color) in gapMarkers){
-   if(!items.Any(d=>d.Stats.Bins.Any(present)))continue;
+   if(!items.Any(d=>Bins(d).Any(present)))continue;
    Rect(markerX,top-10,7,2,color);Text(label,markerX+10,top-6,8,Muted);
    markerX+=label.Length*4+21;
   }
@@ -104,7 +105,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   }
   if(items.All(d=>d.Stats.Sent==0))Text(items.Any(d=>d.Stats.CheckErrors>0)?"Check errors without usable ping results":"No readings in this period",300,top+h/2,13,Muted);
   for(int i=0;i<items.Count;i++){
-   var item=items[i];var bins=item.Stats.Bins;var col=colors[i%colors.Length];
+   var item=items[i];var bins=Bins(item);var col=colors[i%colors.Length];
    using var stroke=new SKPaint{Color=Color(col),StrokeWidth=1.45f,IsAntialias=true};
    SKPoint? prev=null;
    for(int j=0;j<bins.Length;j++){
@@ -132,7 +133,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    var d=items[i].Device;int x=32+i%4*195,y=99+i/4*22;
    Rect(x,y-8,10,9,colors[i]);Text(d.Name+" · "+d.Ip,x+15,y,9,Ink,175);
   }
-  Graph(items,166,355);
+  Graph(items,166,355,comparison:true);
  }
  public void Png(Stream output){
   using var image=new SKBitmap(W*2,H*2);

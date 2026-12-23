@@ -12,7 +12,7 @@ record ReportOptions(int[] Ids,long From,long To,string Format,string Csv,string
   ?FormattableString.Invariant($"Replies over {Threshold:R} ms")
   :HasFilter?Filter:"All pings";
 }
-record DeviceReport(Target Device,Summary Stats,Limits Policy);
+record DeviceReport(Target Device,Summary Stats,Limits Policy,Bin[]? ComparisonBins=null);
 
 static class Reports {
  static readonly ConcurrentDictionary<string,ReportJob> jobs=new();
@@ -239,10 +239,13 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
     foreach(var (d,policy) in items){
      Token.ThrowIfCancellationRequested();
      Message="Reading "+d.Name;Progress=5+45*reports.Count/devices.Length;
-     var step=common>0?common:policy.Interval;
-     var bins=(int)Math.Clamp((req.To-req.From+step)/step,1,700);
-     var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token,req.Current);
-     reports.Add(new(d,stats,policy));
+     int Bins(int step)=>(int)Math.Clamp((req.To-req.From+step)/step,1,700);
+     int native=Bins(policy.Interval),shared=common>0?Bins(common):native;
+     // Preserve individual plots in a combined PDF without rescanning the samples.
+     var individual=pdf&&(req.Sections.Contains("graphs")||req.Sections.Contains("loss"));
+     var overlay=individual&&native!=shared?new Summary(req.From,req.To,shared):null;
+     var stats=Readings.Read(c,cfg,d,req.From,req.To,individual?native:shared,!png,Token,req.Current,overlay:overlay);
+     reports.Add(new(d,stats,policy,overlay?.Bins));
     }
    }
   }
