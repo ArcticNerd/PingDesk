@@ -859,10 +859,10 @@ class Db {
     }
     tx.Commit();
     // Retire at publication, even if a pause and resume both fit between scheduler polls.
-    long boundary=System.Diagnostics.Stopwatch.GetTimestamp();
+    long retiredAt=System.Diagnostics.Stopwatch.GetTimestamp();
     foreach(var (id,schedule) in schedules){
      if(intervals.GetValueOrDefault(id)==schedule.Step)continue;
-     schedule.Retire(boundary);
+     schedule.Retire(retiredAt);
      schedules.Remove(id);
     }
     foreach(var d in stopped){
