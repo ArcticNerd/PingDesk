@@ -7,8 +7,8 @@ Use a glibc-based x86-64 server with systemd. The reference environment is Ubunt
 On Ubuntu 24.04, start in the directory containing the Linux archive and its matching checksum file.
 
 ```sh
-sha256sum -c PingDesk-v1.3.1-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.1-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.2-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.2-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -30,7 +30,7 @@ Choose access and protocol independently. The installer remembers both choices i
 
 ## Prerequisites
 
-Setup requires `systemctl`, `runuser` and `flock`, plus `useradd` to create the service account. Interactive first-account setup requires `/bin/stty` and `runuser` with `--pty` support. Provision these system tools separately.
+Setup requires `systemctl`, `runuser` and `flock`, plus `useradd` to create the service account. Provision these system tools separately.
 
 On Ubuntu 24.04, setup checks the packages below before installing or upgrading PingDesk. If any are missing, an interactive terminal prompts for permission. Without a terminal, setup stops unless you have already authorized package installation. To authorize it in advance, run `sudo ./install.sh --local --https --install-deps` for a fresh local installation or `sudo ./install.sh --install-deps` to retain the current access settings on upgrade.
 
@@ -53,11 +53,26 @@ To test an installed copy under the service account, run `sudo -u pingdesk /opt/
 
 ## First login
 
-**Fresh interactive installation.** From a console or interactive SSH session, run `sudo ./install.sh --local --https`. Before starting the service, setup asks for the first administrator username and password. Use 1–48 ASCII letters, digits, dots, underscores or hyphens for the name. Wait for each password prompt and enter the same 12–256 character password twice. Input is hidden. After installation, use that account to sign in.
+The installer never asks for PingDesk credentials. Open the dashboard as soon as installation finishes. Anyone with access to the server's loopback port can create the first administrator until an account exists. Keep reverse proxies and shared port forwards disabled during setup.
 
-**Unattended installation.** If standard input or output is redirected, setup starts the service and prints instructions for creating the first account later. Do this promptly. Anyone with access to a browser on the server or the ability to forward its loopback port could otherwise claim the first account.
+### Open the dashboard
 
-**Already installed with no accounts.** Upgrades skip the prompt. In an interactive SSH session on the server, use the following commands with a build that supports `--setup-admin`. Wait for setup to finish before starting the service again.
+- **On the server**, open `https://127.0.0.1:8843/`.
+- **Over SSH**, run the command below on your workstation with your SSH login and host. Leave it running and open `https://127.0.0.1:18843/` on that workstation. This works with the default `--local` setting and needs no setup code.
+
+```sh
+ssh -N -L 127.0.0.1:18843:127.0.0.1:8843 USER@SERVER
+```
+
+- **Directly over the LAN** with `--lan --https`, open `https://SERVER:8843/` using the server's name. With no accounts, opening the page generates a one-time code. On the server, read it with `sudo cat /var/lib/pingdesk/first-admin.code`. Enter it in the setup form. Keep the code private. It expires after 10 minutes and stops working after a service restart or account creation. If it expires or the service restarts, refresh the page and read the file again.
+
+For HTTPS, compare the browser certificate's SHA-256 fingerprint with the installer output before entering credentials or a code. Stop if they differ. If you selected HTTP, substitute `http://` and use the server or SSH tunnel for first setup. Direct LAN setup requires HTTPS.
+
+If there are no accounts, enter an administrator username (1–48 ASCII letters, digits, dots, underscores or hyphens) and a password (12–256 characters). Confirm the password and submit the form. PingDesk signs you in automatically. If accounts exist, sign in as usual. Add `127.0.0.1` to test monitoring.
+
+### Optional offline setup
+
+To create the first administrator in an interactive terminal instead, complete any interrupted update first. Stop the service and wait for the command to finish before restarting it.
 
 ```sh
 sudo systemctl stop pingdesk
@@ -65,19 +80,9 @@ sudo -u pingdesk /opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --setup
 sudo systemctl start pingdesk
 ```
 
-The command requires an existing database, no accounts and exclusive access. Complete any interrupted update first. Enter the username and confirm the hidden password at the prompts. If accounts already exist, sign in or follow the password reset instructions below.
+The command requires exclusive access to an existing database with no accounts. Enter the username and confirm the hidden password at the prompts. After restarting, sign in with that account. For a forgotten password, see the reset instructions below.
 
-### Open the dashboard
-
-On the server, open `https://127.0.0.1:8843/`. For a headless server, run this on your workstation, replacing `USER` and `SERVER` with your SSH login and host.
-
-```sh
-ssh -N -L 127.0.0.1:18843:127.0.0.1:8843 USER@SERVER
-```
-
-Keep SSH open and visit `https://127.0.0.1:18843/` on the workstation. If you use the tunnel printed by setup instead, its local port is 8843. Substitute `http://` if you selected HTTP. For HTTPS, compare the browser certificate's SHA-256 fingerprint with the installer output. Stop if they differ.
-
-Sign in or reload if you just created the account. With no accounts, you can also create the administrator directly in this loopback browser session while the service is running. A direct LAN connection shows setup instructions until an account exists. Add `127.0.0.1` to test monitoring.
+### Shared access
 
 For LAN users, share the server's DNS name and port. A trusted certificate matching that name can replace `/var/lib/pingdesk/server.pfx` while stopped. Use an empty-password PFX owned by pingdesk with mode 0600.
 
@@ -109,7 +114,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 or v1.3.1 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 

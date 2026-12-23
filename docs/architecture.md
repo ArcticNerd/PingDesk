@@ -10,6 +10,16 @@ SQLite in WAL mode stores configuration, accounts, readings, incidents, gaps,
 policy revisions, and activity. Report jobs generate files on the server.
 [Storage](../src/Database.cs), [Export jobs](../src/Reports.cs), [Report graphics](../src/ReportGraphics.cs).
 
+## First administrator
+
+When the account table is empty the dashboard offers first-account setup.
+Loopback connections, including an SSH tunnel to loopback, need no extra code.
+Direct LAN connections require HTTPS and a one-time code from the server data
+directory. The running process validates the code. A restart invalidates it.
+The database transaction checks for existing accounts before inserting the
+administrator. Browser setup starts a session on success. The optional
+`--setup-admin` command works offline. See [decision 014](decisions.md).
+
 ## Scheduling and persistence
 
 The scheduler reconciles active devices and effective intervals with one async
@@ -96,7 +106,7 @@ installer preflight require them.
 Maintenance checks two independent backup files about once per minute.
 Each period uses server local time, with Monday as the start of the week.
 The automatic backup preference lives in configuration and defaults to
-enabled if absent. See [decisions 009–011](decisions.md) for replacement,
+enabled if absent. See [decisions 009–011 and 014](decisions.md) for replacement,
 first-account creation and Windows service policy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 
