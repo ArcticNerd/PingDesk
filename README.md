@@ -31,7 +31,11 @@ Guest Wi-Fi shows a latency warning, while Patio Wi-Fi has stopped replying. Sel
 
 ![PingDesk dashboard with 13 healthy devices, two warnings, and one offline device](docs/screenshots/dashboard.png)
 
-### Compare two devices
+### Compare up to eight devices
+
+Open a device graph and select **Compare**. Search by name or address and select up to seven more devices. The graph uses a shared time range and latency scale. Hover to read the values for each device. Summary metrics describe the device you opened. Choose **Stop comparing** to return to its graph.
+
+PNG and report exports from the comparison start with all plotted devices selected. For a spreadsheet, choose **CSV data** and the **Side by side** layout. Blank cells indicate missing observations for that occurrence. For more than eight devices, use the export dialog. PNG and PDF comparison graphs split larger selections into panels of eight.
 
 Guest Wi-Fi peaks above 90 ms while the edge router stays below 10 ms. Drag across a spike to zoom in.
 
@@ -107,7 +111,7 @@ Temporary exports are session-restricted and expire after 15 minutes. Protect th
 ## What you can do
 
 - **Watch live status.** See latency, packet loss, and minimum, average, and maximum response times on device tiles. Filter by group or pin favourites.
-- **Investigate an outage.** Zoom into a time range, compare two devices, and filter individual checks by failed replies or a latency threshold.
+- **Investigate an outage.** Zoom into a time range, compare up to eight devices, and filter individual checks by failed replies or a latency threshold.
 - **Share results.** Preview a PDF, download a PNG graph, or export CSV files for multiple devices.
 - **Monitor on separate schedules.** Checks run independently for each device. The default interval is five seconds, with per-device settings from 1 to 3,600 seconds.
 - **Keep history locally.** PingDesk retains 90 days of readings by default. With devices configured, automatic backups keep one daily and one weekly copy by default.
