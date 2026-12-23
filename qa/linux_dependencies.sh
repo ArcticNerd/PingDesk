@@ -96,4 +96,50 @@ rm bin/ping
 reject dependencies.sh --install-deps
 grep -F 'Missing ping' out
 [ ! -e queries ] && [ ! -e apt.log ] || exit 1
-echo 'Linux dependency checks passed.'
+# Complete fresh installs with a fake service manager and account.
+# Neither a terminal nor redirected input should change the service commands.
+ln -s /bin/true bin/ping
+for tool in chmod mktemp tr ln touch; do
+    ln -s "$(command -v "$tool")" "bin/$tool"
+done
+touch App/createdump pingdesk.service
+rm bin/systemctl bin/runuser bin/useradd
+ln -s /bin/true bin/useradd
+cat >bin/systemctl <<'EOF'
+#!/bin/sh
+case "$1" in daemon-reload|enable|start) exit 0 ;; *) exit 1 ;; esac
+EOF
+cat >bin/runuser <<'EOF'
+#!/bin/sh
+echo "$*" >>calls
+[ "$1 $2 $3" = "-u pingdesk --" ] || exit 1
+[ "$5 $6" = "--data ./data" ] || exit 1
+echo "$7" >>commands
+EOF
+chmod +x bin/systemctl bin/runuser
+printf '%s\n' --version --preflight --prepare-update --check-update >expected
+for mode in terminal unattended local; do
+    mkdir "$mode" "$mode/system" "$mode/defaults" "$mode/data" "$mode/root"
+    cp -r App install.sh dependencies.sh os-release pingdesk.service "$mode/"
+    (
+        cd "$mode"
+        if [ "$mode" = terminal ]; then
+            SHELL=/bin/sh PATH="$tmp/bin" /usr/bin/script -qec 'sh install.sh --lan --https' /dev/null </dev/null >out || { cat out; exit 1; }
+            grep -F 'https://SERVER:8843/' out
+            grep -F 'sudo cat ./data/first-admin.code' out
+        else
+            if [ "$mode" = local ]; then
+                PATH="$tmp/bin" sh install.sh </dev/null >out
+                scheme=https
+            else
+                PATH="$tmp/bin" sh install.sh --lan --http </dev/null >out
+                scheme=http
+            fi
+            grep -F 'ssh -L 127.0.0.1:18843:127.0.0.1:8843' out
+            grep -F "$scheme://127.0.0.1:18843/" out
+        fi
+        cmp ../expected commands
+        if grep -E -- '--pty|--setup-admin|Administrator (username|password)' calls out; then exit 1; fi
+    )
+done
+echo 'Linux dependency and browser setup checks passed.'

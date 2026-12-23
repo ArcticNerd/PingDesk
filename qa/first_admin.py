@@ -94,51 +94,53 @@ def check_first_admin(binary, root):
     tool(data, "--setup-admin", status=2, message=b"before any accounts exist")
     assert account(data) == original
 
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    with subprocess.Popen([binary, "--data", data, "--existing", "--local", "--http",
-                           "--port", str(port)]) as proc:
-        try:
-            for _ in range(100):
-                assert proc.poll() is None, "PingDesk exited during setup verification"
+    def browser(first):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        with subprocess.Popen([binary, "--data", data, "--existing", "--local", "--http",
+                               "--port", str(port)]) as proc:
+            try:
+                for _ in range(100):
+                    assert proc.poll() is None, "PingDesk exited during setup verification"
+                    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=2)) as client:
+                        try:
+                            client.request("GET", "/api/who")
+                            reply = client.getresponse()
+                            assert reply.status == 200 and json.load(reply)["setup"] is first
+                            break
+                        except ConnectionRefusedError:
+                            time.sleep(0.1)
+                else:
+                    raise RuntimeError("PingDesk startup timed out")
+                if first:
+                    assert account(data) == []
+                tool(data, "--setup-admin", status=2, message=b"Stop the PingDesk service")
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=2)) as client:
-                    try:
-                        client.request("GET", "/api/who")
-                        reply = client.getresponse()
-                        assert reply.status == 200 and json.load(reply)["setup"] is False
-                        break
-                    except ConnectionRefusedError:
-                        time.sleep(0.1)
-            else:
-                raise RuntimeError("PingDesk startup timed out")
-            tool(data, "--setup-admin", status=2, message=b"Stop the PingDesk service")
-            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=2)) as client:
-                client.request("POST", "/api/login",
-                               json.dumps(dict(name=name.decode(), password=password.decode())),
-                               {"Content-Type": "application/json", "X-PingDesk": "1"})
-                assert client.getresponse().status == 200
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-                proc.wait(timeout=15)
+                    client.request("POST", "/api/setup" if first else "/api/login",
+                                   json.dumps(dict(name=name.decode(), password=password.decode())),
+                                   {"Content-Type": "application/json", "X-PingDesk": "1"})
+                    assert client.getresponse().status == 200
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=15)
+
+    browser(first=False)
     assert account(data) == original
 
     data = root / "installer"
     update = secrets.token_hex(16)
-    tool(data, "--prepare-update", update, "--http")
+    tool(data, "--prepare-update", update, "--http", "--new-install")
     tool(data, "--setup-admin", status=2, message=b"Update in progress")
-    tool(data, "--setup-admin-for-install", secrets.token_hex(16), status=2, message=b"matching pending")
-    tool(data, "--setup-admin-for-install", update, status=2, message=b"interactive terminal")
+    tool(data, "--setup-admin-for-install", update, status=2, message=b"no longer supported")
     assert account(data) == []
-    terminal_setup([binary, "--data", data, "--setup-admin-for-install", update],
-                   0, [username, credential, confirm])
-    installed = account(data)
-    assert len(installed) == 1 and installed[0][:2] == original[0][:2]
-    tool(data, "--setup-admin-for-install", update)
     pending = data / "update.pending"
     assert pending.read_text() == update
     pending.rename(data / ("Upgrade-" + update) / "accepted")
-    tool(data, "--setup-admin-for-install", update, status=2, message=b"matching pending")
-    assert account(data) == installed
-    print("PASS: headless setup, hidden confirmed password, server lock, sign-in and pending install gate")
+    tool(data, "--setup-admin-for-install", update, status=2, message=b"no longer supported")
+    assert account(data) == []
+    browser(first=True)
+    installed = account(data)
+    assert len(installed) == 1 and installed[0][:2] == original[0][:2]
+    print("PASS: offline setup, password protection, server lock, sign-in and first browser setup")
