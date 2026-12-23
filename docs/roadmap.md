@@ -9,7 +9,7 @@ reflect impact on an unattended monitor.
 | --- | --- |
 | T10 · M15, M22 | Preserve legacy and nested interval representations and policy inheritance during edits. Apply consistent latency-chart continuity and markers in the browser and graphical reports. See the [browser fixtures](../qa/dashboard.cjs). |
 | T11 · M16, M17 | Expose retention lag and cutoff, require offline confirmation before advancing a delayed clock, and allow scheduled backup copying and verification to stop cooperatively. See the [maintenance](../qa/MaintenanceChecks.cs) and [backup fault fixtures](../qa/BackupFaultChecks.cs). |
-| T11 · M18, M19 | Historical query cancellation, export byte accounting and concurrent read limits are pending integration and candidate verification. |
+| T11 · M18, M19 | Bound history and export generation with cancellable read permits and deadlines. Account for direct CSV and report files together above the reserve, retry owned-file cleanup and report counters. See the [workload fixtures](../qa/WorkloadChecks.cs). |
 | T12 · M04, I01 | Inventory route permissions, verify credentials outside the writer gate, revalidate them before session issue, and prune expired authentication state. See the [account fixtures](../qa/AccountChecks.cs). |
 
 ### Local Phase 3 evidence
@@ -27,6 +27,14 @@ reflect impact on an unattended monitor.
   p95 1.79 ms and maximum 2.35 ms across 20 samples. The account fixtures
   exercised route roles, credential races, ownership and expiry. The short
   sample does not establish a sustained service budget.
+- Independent `d469e14` checks on Ubuntu WSL passed locked restore, Release
+  build and storage QA. A 20-sample login workload measured append latency at
+  p95 1.55 ms and maximum 1.70 ms. A `--backup-fault` test completed in 119 ms
+  including integrity verification. Clock confirmation took retention lag from
+  864,001 seconds to zero. Cancellation during verification preserved both
+  existing automatic backups, and a retry completed. All 14 Edge fixtures
+  passed. PNG and PDF pixel checks verified that report traces broke at
+  interruptions.
 
 ## v1.3.4 · Phase 2 monitoring and evidence
 

@@ -360,3 +360,18 @@ gate, and compare with the current account under the gate before issuing the
 session. Keep the existing hash cost. First setup verifies the empty account
 table in its write transaction. A periodic task removes expired tickets and
 attempt counters. Logout and account changes revoke affected tickets promptly.
+
+## 028 · Bound history work and account for temporary exports together
+
+Use three reader permits for series, history, outages and export generation.
+Wait for a permit for at most five seconds. Allow 30 seconds for an
+interactive read and two minutes for export generation. Cancel SQLite work
+on request cancellation or budget expiry and release the permit and snapshot.
+Download from the staged file after the reader has closed.
+
+Account for direct CSV and report files together in the server-owned
+`Exports/.pingdesk-tmp` directory. Charge bytes until the file is removed and
+check the shared budget and 256 MiB free-space reserve while growing files.
+Keep active downloads valid during retirement. Reconcile owned orphan files on
+startup and retry pending deletions. Health exposes current use, cleanup
+failures and read counters.
