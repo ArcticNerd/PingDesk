@@ -234,7 +234,7 @@ Use PowerShell 7.4+, the x64 .NET 10 SDK (tested with 10.0.405), and access to N
 
 The separate [dashboard tests](qa/dashboard.cjs) use Node.js, Playwright and Chromium with intercepted requests. In a development environment with Playwright available to Node, run `node --test qa/dashboard.cjs`. To use installed Edge, set `BROWSER_CHANNEL=msedge`. The local test environment used Node 24 and Playwright 1.62.1. These tools are only needed for browser tests.
 
-Keep the archive's `BuildManifest.json` with your release records. It lists source input hashes, target platform, dependency versions, SDK, runtimes and build identity. Compare that identity with `--version`, Server health and the creator of a new backup. An older backup may identify a different source build. The bundled third-party license files apply to those components. PingDesk's own terms remain unchanged.
+Keep the archive's `BuildManifest.json` with your release records. It lists source input hashes, target platform, dependency versions, SDK, runtimes and build identity. Compare that identity with `--version`, Server health and `createdBy` from `--backup-info FILE` on a new backup. The separate `sourceBuild` field describes the source database and may identify an older build. The bundled third-party license files apply to those components. PingDesk's own terms remain unchanged.
 
 The build uses locked restore and creates self-contained archives and SHA-256 files in `dist/`. Use `-Target linux-x64` or `-Target win-x64` to build one package. Use `-DotNetRoot` to specify a portable SDK. Each publish uses a new staging folder under `work/build/`.
 

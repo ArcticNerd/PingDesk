@@ -10,6 +10,16 @@ reflect impact on an unattended monitor.
 | T13 · M25, I03 | Lock QA restore, record evaluated inputs and tool versions in each archive, check package notices and compare runtime identity with build and backup evidence. See [build decisions](decisions.md). |
 | T14 · L01–L04 | Exercise production scheduling and reservations in [storage QA](../qa/Program.cs), distinguish unsupported live collision telemetry from historical data, share raw CSV traversal and test keyboard navigation in [dashboard fixtures](../qa/dashboard.cjs). |
 
+### Phase 4 checks
+
+- Independent QA on `8adc597` matched 3,645 interval precedence cases.
+  At 500 devices with explicit cadence, polling allocated about 0.084 MB
+  per pass with 1, 10 and 200 groups each. A slower intermediate version
+  resolved every group on every poll. The final code avoids that extra work.
+- On `bd98607`, 18 Edge fixtures and three independent keyboard and health
+  checks passed. QA confirmed forward and reverse access to PDF actions
+  and focus restoration. Historical collision counts remain visible.
+
 Phase 5 (T15 · I02) still requires controlled probe comparisons and two
 72-hour synthetic workloads at 100 and 500 devices. Keep probe evidence
 separate from simulated timing and storage measurements.
