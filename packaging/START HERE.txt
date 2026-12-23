@@ -5,6 +5,8 @@ Install on one Windows server. Other users only need a browser.
 Use an x64 Windows Server 2022 or 2025 machine with a local disk, an available
 TCP port 8843 and permission to send ICMP to the devices you monitor.
 The ZIP includes the Microsoft .NET runtime and SQLite.
+Keep BuildManifest.json from the extracted folder with the package.
+Compare its identity with App\PingDesk.exe --version.
 
 UPDATING FROM AN EARLIER RELEASE
 --------------------------------

@@ -13,6 +13,8 @@ cd PingDesk
 sudo ./install.sh
 ```
 
+Keep `BuildManifest.json` from the extracted folder with the package. Compare its identity with `./App/PingDesk --version` from that folder.
+
 Open **`http://SERVER:8843/`** from your workstation. Replace SERVER with the server's hostname or IP address. Create your administrator account in the browser. To use HTTPS from the start, run `sudo ./install.sh --https` instead. To restrict access to the server itself, use `--local`.
 
 The installer creates the dedicated `pingdesk` system account, installs binaries under `/opt/pingdesk`, and enables automatic startup. The unit grants the service `CAP_NET_RAW` for ICMP. No firewall rules are changed.
