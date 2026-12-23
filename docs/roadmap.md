@@ -23,11 +23,29 @@ See the [decision record](decisions.md) for the tradeoffs.
 
 | Task | Current implementation | Remaining verification |
 | --- | --- | --- |
-| T00 | Ordinary-change workflow, exact writer log, real child callback, frozen history, two-device comparison and a new post-restart reading checked in the backup | Hosted Windows and Linux jobs and Windows package smoke |
+| T00 | Ordinary-change workflow, exact writer log, real child callback, frozen history, two-device comparison and a new post-restart reading checked in the backup | Hosted Windows and Linux jobs |
 | T01 | Existing-only installed startup, shared checks for storage and backups, populated restore tests for schemas 0, 121 and 122 | Cold large-store startup and migration time on installed hosts |
-| T02 | Validate ownership and date before rotation, preserve ambiguous files and report destination conflicts | Native Windows file locking and slow storage |
+| T02 | Validate ownership and date before rotation, preserve ambiguous files and report destination conflicts | External file contention and slow storage |
 | T03 | Corrected downgrade warnings, disable automatic startup before restoring data, one reusable staging path per update and accepted-write protection | Full reboot matrix below, service recovery actions and Windows firewall reconciliation remain open |
 | T04 | Explicit account actions, stale-session rejection, atomic administrator changes and exclusive interactive recovery | Native Windows console and service-lock behavior |
+
+### Local Phase 1 evidence
+
+Candidate `ae426b3` passed a locked offline restore and Release build under
+Ubuntu WSL with .NET SDK 10.0.405. The storage suite and both packaged
+loopback smoke tests passed on their matching platforms. Windows ran the
+self-contained win-x64 QA executable and ZIP with Python 3.12.16. Ubuntu
+ran the storage project and Linux tarball with Python 3.12.3. The interactive
+reset test used a Linux pseudo-terminal. Windows covered noninteractive
+rejection and account transactions. No host services were installed.
+
+Independent QA verified rejection of eleven damaged-store fixtures during
+inspection, preflight, backup publication and reopening. The Linux recovery
+script was also exercised with simulated service controls. These checks do
+not establish behavior during a real reboot. Keep T03 open for the host
+matrix below, including low space, permissions, certificates, firewall rules
+and restart policy. Retest before release on a cold, large store because the
+sequence check reads the retained sample table.
 
 ## Next work in priority order
 
