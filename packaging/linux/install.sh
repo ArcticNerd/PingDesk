@@ -132,6 +132,14 @@ if [ "$existing" = --existing ]; then
     if [ -f "$state/enabled" ]; then systemctl disable pingdesk.service; fi
 fi
 as_service --prepare-update "$id" "$protocol" "$existing"
+setup_deferred=false
+if [ "$existing" = --new-install ]; then
+    if [ -t 0 ] && [ -t 1 ]; then
+        runuser --pty -u pingdesk -- "$release/PingDesk" --data "$data" --setup-admin-for-install "$id"
+    else
+        setup_deferred=true
+    fi
+fi
 install -m 0644 pingdesk.service "$unit"
 printf 'PINGDESK_ACCESS=%s\nPINGDESK_PROTOCOL=%s\n' "$access" "$protocol" > "$config"
 activate "$release"
@@ -143,3 +151,13 @@ trap - EXIT HUP INT TERM
 finish_record
 echo "PingDesk is running at $scheme://127.0.0.1:8843/"
 echo "Access: $access. Firewall rules have not been changed."
+if [ "$setup_deferred" = true ]; then
+    echo "If you still need a first administrator, run these commands in an interactive console or SSH session:"
+    echo "  sudo systemctl stop pingdesk"
+    echo "  sudo -u pingdesk /opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --setup-admin"
+    echo "  sudo systemctl start pingdesk"
+fi
+if [ "$access" = --local ]; then
+    echo "From another computer, run: ssh -L 127.0.0.1:8843:127.0.0.1:8843 USER@SERVER"
+    echo "Keep SSH open and visit $scheme://127.0.0.1:8843/ in your browser."
+fi

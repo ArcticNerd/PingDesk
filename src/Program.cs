@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using System.Net;
@@ -16,6 +17,111 @@ static FileStream LockInstance(string data)=>new(Path.Combine(data,"service.lock
 static void CheckMaintenance(Deployment deployment){
  if(deployment.PendingId()!=null)throw new Invalid("Update in progress. Finish recovery before maintenance.");
 }
+static FileStream LockForAccountMaintenance(string data){
+ try{return LockInstance(data);}
+ catch(IOException e){throw new IOException("Cannot lock the database for account maintenance. Stop the PingDesk service or foreground process and try again. "+e.Message,e);}
+}
+static string TerminalSettings(string argument){
+ var start=new ProcessStartInfo("/bin/stty"){RedirectStandardOutput=true};
+ start.ArgumentList.Add(argument);
+ using var process=Process.Start(start)??throw new Invalid("Cannot configure terminal echo.");
+ var settings=process.StandardOutput.ReadToEnd().Trim();
+ process.WaitForExit();
+ if(process.ExitCode!=0)throw new Invalid("Cannot configure terminal echo.");
+ return settings;
+}
+static string PromptPassword(bool confirm){
+ string ReadPassword(string prompt,TextReader? terminal){
+  Console.Write(prompt);
+  string? value;
+  if(terminal!=null)value=terminal.ReadLine();
+  else{
+   var password=new StringBuilder();
+   for(;;){
+    var key=Console.ReadKey(true);
+    if(key.Key==ConsoleKey.Enter)break;
+    if(key.Key==ConsoleKey.Backspace){
+     if(password.Length>0)password.Length--;
+    }else if(!char.IsControl(key.KeyChar)){
+     password.Append(key.KeyChar);
+     if(password.Length>256)break;
+    }
+   }
+   value=password.ToString();
+  }
+  Console.WriteLine();
+  Accounts.ValidatePassword(value);
+  return value!;
+ }
+ string ReadCredentials(TextReader? terminal){
+  var password=ReadPassword(confirm?"Administrator password: ":"New password: ",terminal);
+  if(confirm&&ReadPassword("Confirm password: ",terminal)!=password)
+   throw new Invalid("Passwords do not match.");
+  return password;
+ }
+ if(!OperatingSystem.IsLinux())return ReadCredentials(null);
+ // Linux may echo keystrokes received before Console.ReadKey disables echo.
+ // Set the terminal state before displaying any password prompt.
+ var original=TerminalSettings("-g");
+ ConsoleCancelEventHandler cancel=(_,_)=>{
+  try{TerminalSettings(original);}
+  catch(Exception){/* The terminal may have disconnected. */}
+ };
+ Console.CancelKeyPress+=cancel;
+ try{
+  TerminalSettings("-echo");
+  // Read the inherited terminal directly so the console reader cannot reset echo.
+  using var stdin=new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(0,ownsHandle:false),FileAccess.Read);
+  using var terminal=new StreamReader(stdin,Console.InputEncoding);
+  return ReadCredentials(terminal);
+ }finally{
+  Console.CancelKeyPress-=cancel;
+  TerminalSettings(original);
+ }
+}
+bool setupInstall=args.Contains("--setup-admin-for-install");
+if(setupInstall||args.Contains("--setup-admin")){
+ try{
+  var mode=setupInstall?"--setup-admin-for-install":"--setup-admin";
+  var data=Option("--data");
+  var needed=setupInstall?2:1;
+  var updateId=setupInstall?Option(mode):null;
+  if(args.Count(a=>a==mode)!=1||
+    (args.Length!=needed&&(args.Length!=needed+2||args.Count(a=>a=="--data")!=1||
+    string.IsNullOrWhiteSpace(data)||data.StartsWith("--",StringComparison.Ordinal)))||
+    setupInstall&&(!linux||!Guid.TryParseExact(updateId,"N",out _)))
+   throw new Invalid("Usage: PingDesk [--data PATH] --setup-admin");
+  var setupFolder=DataFolder();
+  if(!File.Exists(Path.Combine(setupFolder,"PingDesk.db")))
+   throw new Invalid("No PingDesk database found. Run the installer first or check --data.");
+  using var setupLock=LockForAccountMaintenance(setupFolder);
+  var update=new Deployment(setupFolder);
+  if(setupInstall){
+   if(update.PendingId()!=updateId)throw new Invalid("Setup requires the matching pending installation.");
+  }else CheckMaintenance(update);
+  var setupAccounts=new Accounts(new Db(setupFolder,maintenanceOnly:true));
+  if(!setupAccounts.Empty()){
+   if(setupInstall)return;
+   throw new Invalid("First administrator setup is only available before any accounts exist.");
+  }
+  if(Console.IsInputRedirected||Console.IsOutputRedirected)
+   throw new Invalid("Run first administrator setup in an interactive terminal.");
+  Console.Write("Administrator username: ");
+  var name=Console.ReadLine();
+  Accounts.ValidateName(name);
+  var password=PromptPassword(confirm:true);
+  if(setupInstall){
+   if(update.PendingId()!=updateId)throw new Invalid("Setup requires the matching pending installation.");
+  }else CheckMaintenance(update);
+  if(!setupAccounts.CreateFirstAdministrator(name!,password))
+   throw new Invalid("An account already exists.");
+  Console.WriteLine(setupInstall?"Administrator created.":"Administrator created. Start PingDesk to sign in.");
+ }catch(Exception e){
+  Console.Error.WriteLine("Administrator setup failed. "+e.Message);
+  Environment.ExitCode=2;
+ }
+ return;
+}
 if(args.Contains("--reset-admin")){
  try{
   var name=Option("--reset-admin");
@@ -29,28 +135,11 @@ if(args.Contains("--reset-admin")){
   if(!File.Exists(Path.Combine(resetFolder,"PingDesk.db")))
    throw new Invalid("No PingDesk database found. Run the installer first, then run this tool as administrator.");
 
-  using var resetLock=LockInstance(resetFolder);
+  using var resetLock=LockForAccountMaintenance(resetFolder);
   var update=new Deployment(resetFolder);
   CheckMaintenance(update);
   if(Console.IsInputRedirected)throw new Invalid("Run administrator reset in an interactive terminal.");
-  Console.Write("New password: ");
-  var password=new StringBuilder();
-  for(;;){
-   var key=Console.ReadKey(true);
-   if(key.Key==ConsoleKey.Enter)break;
-   if(key.Key==ConsoleKey.Backspace){
-    if(password.Length>0)password.Length--;
-   }else if(!char.IsControl(key.KeyChar)){
-    password.Append(key.KeyChar);
-    if(password.Length>256){
-     Console.WriteLine();
-     throw new Invalid("Use a password of 12–256 characters.");
-    }
-   }
-  }
-  Console.WriteLine();
-  var credential=password.ToString();
-  Accounts.ValidatePassword(credential);
+  var credential=PromptPassword(confirm:false);
   CheckMaintenance(update);
   new Accounts(new Db(resetFolder,maintenanceOnly:true)).ResetAdministrator(name,credential);
   Console.WriteLine("Administrator saved. Restart the service.");

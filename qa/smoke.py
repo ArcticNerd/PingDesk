@@ -20,6 +20,8 @@ import tempfile
 import time
 import zipfile
 
+from first_admin import check_first_admin
+
 if not __debug__:
     raise SystemExit("PingDesk smoke checks require Python assertions. Disable optimization.")
 
@@ -51,6 +53,7 @@ def check(archive, root):
         exercise(binary, folder, root / scheme, scheme)
     check_monitoring_fault(binary, folder, root / "fault")
     check_recovery(binary, folder, root / "recovery")
+    check_first_admin(binary, root / "first-admin")
 
 
 def check_recovery(binary, folder, data):

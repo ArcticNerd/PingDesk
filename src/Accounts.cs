@@ -60,6 +60,20 @@ class Accounts(Db db){
   q.Transaction=tx;
   q.ExecuteNonQuery();
  }
+ public bool CreateFirstAdministrator(string name,string password){
+  ValidateName(name);
+  return CreateFirstAdministrator(name,Credentials(password));
+ }
+ bool CreateFirstAdministrator(string name,(byte[] Salt,byte[] Hash) credentials){
+  using var c=db.Open();
+  using var tx=c.BeginTransaction();
+  using var empty=c.Cmd("select not exists(select 1 from users)");
+  empty.Transaction=tx;
+  if((long)empty.ExecuteScalar()! == 0)return false;
+  Insert(c,tx,name,"Admin",credentials);
+  tx.Commit();
+  return true;
+ }
  public void ResetAdministrator(string name,string password){
   ValidateName(name);
   var credentials=Credentials(password);
@@ -144,15 +158,7 @@ class Accounts(Db db){
   }
   var credentials=initial?Credentials(u.Password):default;
   lock(db.Gate){
-   if(initial){
-    using var setup=db.Open();
-    using var tx=setup.BeginTransaction();
-    using var empty=setup.Cmd("select count(*) from users");
-    empty.Transaction=tx;
-    if((long)empty.ExecuteScalar()! != 0)return Results.StatusCode(403);
-    Insert(setup,tx,u.Name,"Admin",credentials);
-    tx.Commit();
-   }
+   if(initial&&!CreateFirstAdministrator(u.Name,credentials))return Results.StatusCode(403);
    var key=ctx.Connection.RemoteIpAddress!.ToString();
    var entry=tries.GetValueOrDefault(key);
    if(entry.Until<=Db.Time)entry=(0,Db.Time+60);
