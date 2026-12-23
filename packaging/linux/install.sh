@@ -20,10 +20,10 @@ previous_protocol=$protocol
 deps=
 for flag in "$@"; do
     case "$flag" in
-        --install-deps) deps=$flag ;;
+        --install-deps|--no-install-deps) deps=$flag ;;
         --local|--lan) access=$flag ;;
         --http|--https) protocol=$flag ;;
-        *) echo "Usage: sudo ./install.sh [--local|--lan] [--http|--https] [--install-deps]" >&2; exit 1 ;;
+        *) echo "Usage: sudo ./install.sh [--local|--lan] [--http|--https] [--install-deps|--no-install-deps]" >&2; exit 1 ;;
     esac
 done
 scheme=${protocol#--}

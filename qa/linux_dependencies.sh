@@ -29,10 +29,14 @@ echo "$3" >> queries
 if [ ! -f ready ]; then
     case "$3" in
         fonts-dejavu-core) exit 1 ;;
-        libicu74) echo 'installed i386'; exit ;;
+        libicu*) echo 'installed i386'; exit ;;
     esac
 fi
-echo 'installed amd64'
+case "$3" in
+    fonts-dejavu-core) echo 'installed all' ;;
+    libicu*) printf 'installed i386\ninstalled amd64\n' ;;
+    *) echo 'installed amd64' ;;
+esac
 EOF
 cat > bin/apt-get <<'EOF'
 #!/bin/sh
@@ -50,9 +54,9 @@ reject() {
         exit 1
     fi
 }
-reject install.sh --local --https
+reject install.sh --no-install-deps
 grep -F 'Missing Ubuntu packages: fonts-dejavu-core libicu74' out
-grep -F -- '--install-deps' out
+grep -F 'Install the listed packages manually' out
 [ ! -e apt.log ] && [ ! -e root/update.pending ] || exit 1
 
 # An already accepted update must finish recovery before any package work.
@@ -75,21 +79,34 @@ for stage in update install recheck; do
     rm apt.log
 done
 
-# script supplies a terminal to both stdin and stdout for prompt tests.
-if printf '\n' | SHELL=/bin/sh PATH="$tmp/bin" /usr/bin/script -qec 'sh dependencies.sh' /dev/null >out; then exit 1; fi
-grep -F 'Installation cancelled' out
-[ ! -e apt.log ]
-printf 'yes\n' | SHELL=/bin/sh PATH="$tmp/bin" /usr/bin/script -qec 'sh dependencies.sh' /dev/null >out
-grep -Fx 'install -y --no-install-recommends --no-remove fonts-dejavu-core libicu74' apt.log
-rm apt.log
-PATH="$tmp/bin" sh dependencies.sh --install-deps
-[ ! -e apt.log ]
-rm ready
-reject install.sh --install-deps --lan --https
+for version in 22.04 24.04 26.04; do
+    case "$version" in
+        22.04) icu=libicu70; ssl=libssl3 ;;
+        24.04) icu=libicu74; ssl=libssl3t64 ;;
+        26.04) icu=libicu78; ssl=libssl3t64 ;;
+    esac
+    printf 'ID=ubuntu\nVERSION_ID="%s"\n' "$version" >os-release
+    rm -f queries
+    PATH="$tmp/bin" sh dependencies.sh </dev/null
+    printf '%s\n' update "install -y --no-install-recommends --no-remove fonts-dejavu-core $icu" >expected
+    cmp expected apt.log
+    grep -Fx "$ssl" queries
+    rm apt.log
+    PATH="$tmp/bin" sh dependencies.sh --no-install-deps
+    [ ! -e apt.log ]
+    rm ready
+done
+# The compatibility flag still works for a caller with a terminal.
+SHELL=/bin/sh PATH="$tmp/bin" /usr/bin/script -qec 'sh dependencies.sh --install-deps' /dev/null </dev/null >out
+[ -f ready ]
+rm ready apt.log
+reject install.sh
 # Fake useradd fails immediately after successful package installation.
 [ -e ready ]
 [ ! -e root/update.pending ]
 rm queries apt.log ready
+printf 'ID=ubuntu\nVERSION_ID="25.10"\n' >os-release
+PATH="$tmp/bin" sh dependencies.sh
 echo 'ID=debian' > os-release
 PATH="$tmp/bin" sh dependencies.sh --install-deps
 rm bin/ping
