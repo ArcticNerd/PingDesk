@@ -98,12 +98,6 @@ if [ -L "$root/current" ]; then
 elif [ -e "$root/current" ] || systemctl cat pingdesk.service >/dev/null 2>&1 || { id pingdesk >/dev/null 2>&1 && [ ! -f "$root/managed-account" ]; }; then
     echo "Check for a conflicting pingdesk account, unit or directory." >&2; exit 1
 fi
-if [ "$existing" = --new-install ] && [ -t 0 ] && [ -t 1 ]; then
-    [ -x /bin/stty ] && runuser --help | grep -q -- '--pty' || {
-        echo "Interactive admin setup requires /bin/stty (coreutils) and runuser with --pty (util-linux)." >&2
-        exit 1
-    }
-fi
 sh ./dependencies.sh "$deps" 9>&-
 if ! id pingdesk >/dev/null 2>&1; then
     command -v useradd >/dev/null || { echo "Missing useradd for service account creation." >&2; exit 1; }
@@ -142,14 +136,6 @@ if [ "$existing" = --existing ]; then
     if [ -f "$state/enabled" ]; then systemctl disable pingdesk.service; fi
 fi
 as_service --prepare-update "$id" "$protocol" "$existing"
-setup_deferred=false
-if [ "$existing" = --new-install ]; then
-    if [ -t 0 ] && [ -t 1 ]; then
-        runuser --pty -u pingdesk -- "$release/PingDesk" --data "$data" --setup-admin-for-install "$id"
-    else
-        setup_deferred=true
-    fi
-fi
 install -m 0644 pingdesk.service "$unit"
 printf 'PINGDESK_ACCESS=%s\nPINGDESK_PROTOCOL=%s\n' "$access" "$protocol" > "$config"
 activate "$release"
@@ -161,13 +147,12 @@ trap - EXIT HUP INT TERM
 finish_record
 echo "PingDesk is running at $scheme://127.0.0.1:8843/"
 echo "Access: $access. Firewall rules have not been changed."
-if [ "$setup_deferred" = true ]; then
-    echo "If you still need a first administrator, run these commands in an interactive console or SSH session:"
-    echo "  sudo systemctl stop pingdesk"
-    echo "  sudo -u pingdesk /opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --setup-admin"
-    echo "  sudo systemctl start pingdesk"
-fi
-if [ "$access" = --local ]; then
-    echo "From another computer, run: ssh -L 127.0.0.1:8843:127.0.0.1:8843 USER@SERVER"
-    echo "Keep SSH open and visit $scheme://127.0.0.1:8843/ in your browser."
+if [ "$access" = --lan ] && [ "$scheme" = https ]; then
+    echo "Open https://SERVER:8843/ in your browser. Replace SERVER with this server's hostname."
+    echo "If the first administrator form asks for a code, run this on the server after opening the page:"
+    echo "  sudo cat /var/lib/pingdesk/first-admin.code"
+else
+    echo "Open PingDesk in a browser on this server or use an SSH tunnel. Create the first administrator if prompted."
+    echo "From another computer, run: ssh -L 127.0.0.1:18843:127.0.0.1:8843 USER@SERVER"
+    echo "Keep SSH open and visit $scheme://127.0.0.1:18843/ in your browser."
 fi

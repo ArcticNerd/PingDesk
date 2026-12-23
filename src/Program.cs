@@ -112,29 +112,26 @@ if(args.Contains("--check-exports")){
  Environment.ExitCode=result.GraphicsReady?0:1;
  return;
 }
-bool setupInstall=args.Contains("--setup-admin-for-install");
-if(setupInstall||args.Contains("--setup-admin")){
+if(args.Contains("--setup-admin-for-install")){
+ Console.Error.WriteLine("--setup-admin-for-install is no longer supported. Use the current installer and complete setup in your browser.");
+ Environment.ExitCode=2;
+ return;
+}
+if(args.Contains("--setup-admin")){
  try{
-  var mode=setupInstall?"--setup-admin-for-install":"--setup-admin";
   var data=Option("--data");
-  var needed=setupInstall?2:1;
-  var updateId=setupInstall?Option(mode):null;
-  if(args.Count(a=>a==mode)!=1||
-    (args.Length!=needed&&(args.Length!=needed+2||args.Count(a=>a=="--data")!=1||
-    string.IsNullOrWhiteSpace(data)||data.StartsWith("--",StringComparison.Ordinal)))||
-    setupInstall&&(!linux||!Guid.TryParseExact(updateId,"N",out _)))
+  if(args.Count(a=>a=="--setup-admin")!=1||
+    (args.Length!=1&&(args.Length!=3||args.Count(a=>a=="--data")!=1||
+    string.IsNullOrWhiteSpace(data)||data.StartsWith("--",StringComparison.Ordinal))))
    throw new Invalid("Usage: PingDesk [--data PATH] --setup-admin");
   var setupFolder=DataFolder();
   if(!File.Exists(Path.Combine(setupFolder,"PingDesk.db")))
    throw new Invalid("No PingDesk database found. Run the installer first or check --data.");
   using var setupLock=LockForAccountMaintenance(setupFolder);
   var update=new Deployment(setupFolder);
-  if(setupInstall){
-   if(update.PendingId()!=updateId)throw new Invalid("Setup requires the matching pending installation.");
-  }else CheckMaintenance(update);
+  CheckMaintenance(update);
   var setupAccounts=new Accounts(new Db(setupFolder,maintenanceOnly:true));
   if(!setupAccounts.Empty()){
-   if(setupInstall)return;
    throw new Invalid("First administrator setup is only available before any accounts exist.");
   }
   if(Console.IsInputRedirected||Console.IsOutputRedirected)
@@ -143,12 +140,10 @@ if(setupInstall||args.Contains("--setup-admin")){
   var name=Console.ReadLine();
   Accounts.ValidateName(name);
   var password=PromptPassword(confirm:true);
-  if(setupInstall){
-   if(update.PendingId()!=updateId)throw new Invalid("Setup requires the matching pending installation.");
-  }else CheckMaintenance(update);
+  CheckMaintenance(update);
   if(!setupAccounts.CreateFirstAdministrator(name!,password))
    throw new Invalid("An account already exists.");
-  Console.WriteLine(setupInstall?"Administrator created.":"Administrator created. Start PingDesk to sign in.");
+  Console.WriteLine("Administrator created. Start PingDesk to sign in.");
  }catch(Exception e){
   Console.Error.WriteLine("Administrator setup failed. "+e.Message);
   Environment.ExitCode=2;
