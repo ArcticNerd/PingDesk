@@ -217,7 +217,7 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
   Reports.ValidateSelection(current,req.Ids,req.From,req.To,at);
   CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
   bool pdf=req.Format is "pdf" or "both",png=req.Format=="png";
-  bool multi=req.Format=="both"||req.Format=="csv"&&(req.Csv=="individual"||req.Information)||png&&devices.Length>8;
+  bool multi=req.Format=="both"||req.Format=="csv"&&(req.Csv=="individual"||req.Information)||png&&devices.Length>ReportGraphics.PanelSize;
   Extension=multi?"zip":req.Format;
   var title=devices.Length==1?devices[0].Name:cfg.Groups.FirstOrDefault(g=>g.Id==req.Group)?.Name??devices.Length+"-Devices";
   var stem=$"PingDesk_{Safe(title)}_{Date(req.From,"yyyyMMdd-HHmmss")}_to_{Date(req.To,"yyyyMMdd-HHmmss")}_UTC_{req.Basis}";
@@ -232,12 +232,18 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
   }
   List<DeviceReport> reports=[];
   if(pdf||png||req.Csv=="summary"){
-   foreach(var d in devices){
-    Message="Reading "+d.Name;Progress=5+45*reports.Count/devices.Length;
-    var policy=cfg.Policy(d);var step=policy.Interval;
-    var bins=(int)Math.Clamp((req.To-req.From+step)/step,1,700);
-    var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token,req.Current);
-    reports.Add(new(d,stats,policy));
+   foreach(var panel in devices.Chunk(ReportGraphics.PanelSize)){
+    // A shared x axis needs identical bucket boundaries across mixed cadences.
+    var items=panel.Select(d=>(Device:d,Policy:cfg.Policy(d))).ToArray();
+    var common=png||pdf&&req.Sections.Contains("comparison")?items.Min(i=>i.Policy.Interval):0;
+    foreach(var (d,policy) in items){
+     Token.ThrowIfCancellationRequested();
+     Message="Reading "+d.Name;Progress=5+45*reports.Count/devices.Length;
+     var step=common>0?common:policy.Interval;
+     var bins=(int)Math.Clamp((req.To-req.From+step)/step,1,700);
+     var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token,req.Current);
+     reports.Add(new(d,stats,policy));
+    }
    }
   }
   Progress=52;Message="Preparing report";
@@ -248,9 +254,9 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
   if(pdf) Write(stem+".pdf",s=>new ReportGraphics(cfg,req,reports,Token).Pdf(s,c,incidents));
   if(png){
    int page=0;
-   foreach(var chunk in reports.Chunk(8)){
+   foreach(var chunk in reports.Chunk(ReportGraphics.PanelSize)){
     Write($"Graph-{++page}.png",s=>new ReportGraphics(cfg,req,chunk,Token).Png(s));
-    Progress=52+45*page/((reports.Count+7)/8);
+    Progress=52+45*page/((reports.Count+ReportGraphics.PanelSize-1)/ReportGraphics.PanelSize);
    }
   }
   if(req.Format is "csv" or "both"){

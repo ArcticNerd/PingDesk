@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using static ReportJob;
 
 sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceReport> data,CancellationToken token){
+ public const int PanelSize=8;
  const int W=842,H=595;
  static readonly string[] colors=["087F77","6951B9","BE5621","2871B6","B6326D","567926","925026","374557"];
  static readonly (Func<Bin,bool> Present,string Label,string Color)[] gapMarkers=[
@@ -155,7 +156,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
     }
    }
   }
-  if(Has("comparison"))foreach(var chunk in data.Chunk(8))Comparison(chunk);
+  if(Has("comparison"))foreach(var chunk in data.Chunk(PanelSize))Comparison(chunk);
   if(Has("graphs")||Has("loss"))foreach(var item in data){
    var d=item.Device;var p=item.Policy;var m=item.Stats;
    Page(d.Name);
