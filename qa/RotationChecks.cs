@@ -111,6 +111,28 @@ static class RotationChecks {
   db.AutomaticBackup(collisionDay);
   AssertStamp(daily,"daily",collisionDay);
   if(db.BackupError!=null)throw new Exception("Collision error survived successful retry");
+  Edit(daily,"update ledger set safe=NULL");
+  Edit(weekly,"update pingdesk_backup set created_utc=2147483647");
+  if(db.LatestBackup()!=null||db.LatestWeeklyBackup()!=null)throw new Exception("Health reported files that changed since verification");
+  var damagedDaily=File.ReadAllBytes(daily);
+  var futureWeekly=File.ReadAllBytes(weekly);
+  ExpectFailure(collisionDay.AddHours(1),"Daily backup destination is occupied.","Weekly backup is dated in the future.");
+  if(db.LatestBackup()!=null||db.LatestWeeklyBackup()!=null||
+    !damagedDaily.SequenceEqual(File.ReadAllBytes(daily))||!futureWeekly.SequenceEqual(File.ReadAllBytes(weekly)))
+   throw new Exception("A damaged or future rolling backup was reported or overwritten");
+  File.Move(daily,FileAt("Damaged.db"));
+  if(OperatingSystem.IsLinux()){
+   var command=new System.Diagnostics.ProcessStartInfo("mkfifo"){UseShellExecute=false};
+   command.ArgumentList.Add(daily);
+   using var fifo=System.Diagnostics.Process.Start(command)!;
+   if(!fifo.WaitForExit(5000)||fifo.ExitCode!=0)throw new Exception("Could not create disposable backup pipe");
+  }else File.WriteAllBytes(daily,[]);
+  var special=Task.Run(()=>{
+   if(db.LatestBackup()!=null)throw new Exception("Health reported an empty or special file");
+   ExpectFailure(collisionDay,"Daily backup destination is occupied.","Weekly backup is dated in the future.");
+  });
+  special.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+  if(!File.Exists(daily))throw new Exception("The empty or special file was removed");
   Console.WriteLine("PASS: daily and weekly backup periods, restart and disable controls, legacy preservation, collisions and verified replacement failure");
 
   void RejectChange(Config config){
@@ -125,6 +147,14 @@ static class RotationChecks {
    try{db.AutomaticBackup(now);throw new Exception("Backup failure was silent");}
    catch(AggregateException)when(db.BackupError is string error&&errors.All(error.Contains)){}
   }
+ }
+ static void Edit(string path,string sql){
+  using(var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Pooling=false}.ToString())){
+   c.Open();
+   using var q=c.Cmd(sql);
+   q.ExecuteNonQuery();
+  }
+  File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddMinutes(-1));
  }
  static void AssertStamp(string path,string kind,DateTimeOffset expected){
   var stamp=Db.InspectBackup(path);
