@@ -35,7 +35,7 @@ static class Reports {
   if(!double.IsFinite(threshold)||threshold<0)throw new Invalid("The latency filter threshold must be a finite, nonnegative number.");
  }
  static ReportJob Find(HttpContext c,string id){
-  if(!jobs.TryGetValue(id,out var job)||job.Owner!=(Session)c.Items["session"]!)throw new Invalid("Export expired. Start another export.");
+  if(!jobs.TryGetValue(id,out var job)||!ReferenceEquals(job.Owner,c.Items["session"]))throw new Invalid("Export expired. Start another export.");
   return job;
  }
  static string? Storage(string folder){
@@ -90,7 +90,7 @@ static class Reports {
      var oldest=jobs.Where(x=>x.Value.State is "cancelled" or "failed" or "ready").OrderBy(x=>x.Value.Started).FirstOrDefault();
      if(oldest.Key!=null&&jobs.TryRemove(oldest.Key,out var expired))expired.Delete();
     }
-    if(jobs.Values.Count(x=>x.Owner==user&&x.State is "queued" or "running")>=2||jobs.Count>=32)throw new Invalid("Too many exports. Wait or cancel an export.");
+    if(jobs.Values.Count(x=>ReferenceEquals(x.Owner,user)&&x.State is "queued" or "running")>=2||jobs.Count>=32)throw new Invalid("Too many exports. Wait or cancel an export.");
     jobs[id]=j;
    }
    _=Task.Run(async ()=>{

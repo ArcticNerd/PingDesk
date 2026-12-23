@@ -259,8 +259,10 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
                 cfg["devices"] = [dict(id=device, ip="127.0.0.1", name="", groups=[], interval=1)]
                 cfg = request("/api/config", cfg)
                 note = dict(id=device, note="Example maintenance")
+                staff = []
                 for role in ("Viewer", "Operator"):
                     account = dict(name="test"+role, role=role, password=secrets.token_urlsafe(24))
+                    staff.append(account)
                     request("/api/users", dict(account, action="create"))
                     for duplicate in (account["name"], account["name"].upper()):
                         request("/api/users", dict(action="create", name=duplicate, role="Admin",
@@ -328,6 +330,34 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
                                     sections=["graphs"], **{"from": now-90, "to": now}), expected=400)
                     assert "skia" in json.loads(error)["error"].lower()
                 return
+            if first:
+                # Keep the owner signed in while other sessions try its job.
+                owner = cookie
+                payload = dict(ids=[device], format="csv", csv="combined",
+                               sections=["raw"], **{"from": now-90, "to": now})
+                job = "/api/reports/" + request("/api/reports", payload)["id"]
+                for _ in range(100):
+                    if request(job)["state"] == "ready":
+                        break
+                    time.sleep(0.1)
+                assert b"Success" in request(job + "/file")
+                for other in (*staff, user):
+                    cookie = ""
+                    request(job, expected=401)
+                    request("/api/login", other)
+                    request(job, expected=400)
+                    request(job + "/file", expected=400)
+                    request(job + "/cancel", {"cancel": True}, 400)
+                cookie = owner
+                assert request(job)["state"] == "ready"
+                request(job + "/cancel", {"cancel": True})
+                assert request(job)["state"] == "cancelled"
+                request("/api/login", user)
+                cookie = owner
+                request(job, expected=401)
+                request(job + "/file", expected=401)
+                request(job + "/cancel", {"cancel": True}, 401)
+                print("PASS: report ownership across accounts, same-account sessions and revoked tickets")
             if not first:
                 check_history(request, device + 1, start, high)
                 check_exports(request, device, now, start, high, cfg["keep"])

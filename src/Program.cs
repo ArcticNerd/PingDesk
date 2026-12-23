@@ -279,6 +279,7 @@ using var cert=plainHttp?null:LoadCertificate(folder);
 var builder=WebApplication.CreateBuilder(new WebApplicationOptions{ContentRootPath=AppContext.BaseDirectory,Args=[]});
 if(OperatingSystem.IsWindows())builder.Services.AddWindowsService(o=>o.ServiceName="PingDesk");
 builder.Services.AddSingleton(db);
+builder.Services.AddHostedService(_=>new AccountCleanup(accounts));
 if(OperatingSystem.IsWindows()&&Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
  builder.Services.AddHostedService<Monitoring>(sp=>new WindowsMonitoring(db,sp.GetRequiredService<ILogger<Monitoring>>(),
   sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,Environment.Exit));
@@ -300,25 +301,23 @@ app.Use(async (ctx,next)=>{
  ctx.Response.Headers["Referrer-Policy"]="no-referrer";
  try{
   if(db.AcceptancePath!=null){
-   if(ctx.Request.Path=="/api/upgrade-ready"&&ctx.Connection.RemoteIpAddress is IPAddress ip&&IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6?ip.MapToIPv4():ip)
+   if(RouteAccess.UpgradeProbe(ctx)
      &&db.SchedulerOnline&&deployment.PendingId() is string marker){
     _=accounts.Empty();
     await ctx.Response.WriteAsync(marker+" "+Db.Build);
    }else ctx.Response.StatusCode=503;
    return;
   }
-  var path=(ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText??ctx.Request.Path.Value;
+  var path=(ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
   if(!HttpMethods.IsGet(ctx.Request.Method)){
    if(ctx.Request.Headers["X-PingDesk"]!="1"||!ctx.Request.HasJsonContentType()||ctx.Request.Headers["Sec-Fetch-Site"]=="cross-site"){
     ctx.Response.StatusCode=403;return;
    }
   }
-  if(path is not ("/" or "/api/who" or "/api/setup" or "/api/login" or "/api/logout")){
-   var user=accounts.Current(ctx);
-   if(user==null){ctx.Response.StatusCode=401;return;}
-   if((path=="/api/users"||path=="/api/health")&&user.Role!="Admin"||(path=="/api/config"||path=="/api/activity"&&HttpMethods.IsPost(ctx.Request.Method))&&user.Role=="Viewer"){ctx.Response.StatusCode=403;return;}
-   ctx.Items["session"]=user;
-  }
+  var user=accounts.Current(ctx);
+  int access=RouteAccess.Check(ctx.Request.Method,path,user);
+  if(access!=200){ctx.Response.StatusCode=access;return;}
+  if(user!=null)ctx.Items["session"]=user;
   if(path=="/api/config"&&ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} size)
    size.MaxRequestBodySize=12*1024*1024;
   await next();
@@ -331,8 +330,16 @@ app.Use(async (ctx,next)=>{
 app.MapGet("/",()=>Results.Content(page,"text/html; charset=utf-8"));
 app.MapGet("/favicon.ico",()=>Results.NoContent());
 app.MapGet("/api/who",(HttpContext c)=>accounts.Who(c));
-app.MapPost("/api/setup",(HttpContext c,FirstAdministrator u)=>accounts.Login(c,new User(u.Name,"Admin",u.Password),true));
-app.MapPost("/api/login",(HttpContext c,User u)=>accounts.Login(c,u,false));
+// Preserve one active sign-in derivation without blocking the writer or queuing request threads.
+using var signIn=new SemaphoreSlim(1,1);
+async Task<IResult> Login(HttpContext c,User u,bool setup){
+ if(!await signIn.WaitAsync(TimeSpan.FromSeconds(5),c.RequestAborted))
+  return Results.Json(new{error="Sign-in is busy. Try again shortly."},statusCode:429);
+ try{return accounts.Login(c,u,setup);}
+ finally{signIn.Release();}
+}
+app.MapPost("/api/setup",(HttpContext c,FirstAdministrator u)=>Login(c,new User(u.Name,"Admin",u.Password),true));
+app.MapPost("/api/login",(HttpContext c,User u)=>Login(c,u,false));
 app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok(new{ok=true});});
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
@@ -445,6 +452,7 @@ app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,strin
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
 app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});
 Reports.Map(app,db);
+RouteAccess.Validate(app);
 // The host can stop gracefully after a background fault. Signal failure to
 // process supervisors even when Run returns without throwing.
 var monitoring=app.Services.GetServices<IHostedService>().OfType<Monitoring>().Single();

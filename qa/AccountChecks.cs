@@ -73,7 +73,121 @@ static class AccountChecks {
   Require(throttled.Empty(),"no account committed on throttling");
   Console.WriteLine("PASS: first connection, LAN HTTP and HTTPS, restart, replay, concurrent setup and throttling");
  }
+ sealed class Clock:TimeProvider{
+  public DateTimeOffset Now=DateTimeOffset.UtcNow;
+  public override DateTimeOffset GetUtcNow()=>Now;
+ }
+ static void LoginRaceAndExpiry(string folder){
+  var db=new Db(folder);
+  var clock=new Clock();
+  var accounts=new Accounts(db,clock:clock);
+  var owner=Authenticate(accounts,"owner",Password(),true);
+  var admin=accounts.Current(owner)!;
+  var password=Password();
+  void Change(AccountChange change)=>Require(Status(accounts.Change(owner,admin,change))==200,"concurrent account mutation");
+  Change(new("Staff","Operator",password,"create"));
+  void Race(Action revoke){
+   var login=Context();
+   var verified=false;
+   Reject<Invalid>(()=>accounts.Login(login,new("staff","Admin",password),false,()=>{
+    Require(!Monitor.IsEntered(db.Gate),"writer gate released for verification");
+    verified=true;
+    revoke();
+   }),"account changed during verification");
+   Require(verified&&login.Response.Headers.SetCookie.Count==0,"no stale ticket");
+  }
+  Race(()=>Change(new("Staff","Viewer",Action:"change-role")));
+  var replacement=Password();
+  Race(()=>Change(new("Staff",Password:replacement,Action:"replace-password")));
+  password=replacement;
+  Race(()=>Change(new("Staff",Action:"remove")));
+  Change(new("Staff","Viewer",password,"create"));
+  Race(()=>accounts.ResetAdministrator("Staff",Password()));
+  Require(accounts.Prune()==(1,1),"only administrator ticket and one origin remain");
+  clock.Now=clock.Now.AddMinutes(1);
+  Require(accounts.Prune()==(1,0),"failed attempts expired");
+  for(int i=1;i<=80;i++){
+   var context=Context(IPAddress.Parse($"192.0.2.{i}"));
+   Reject<Invalid>(()=>accounts.Login(context,new("staff","Viewer",null),false),"count failed attempts");
+  }
+  clock.Now=clock.Now.AddHours(12);
+  Require(accounts.Current(owner)==null,"expired ticket denied before housekeeping");
+  Require(accounts.Prune()==(0,16)&&accounts.Prune()==(0,0),"bounded cleanup drains expired origins and tickets");
+  Console.WriteLine("PASS: login races with role edit, replacement, removal and reset, bounded ticket and origin expiry");
+ }
+ static async Task Routes(){
+  // Upgrade readiness is handled before routing and does not depend on session state.
+  var probe=Context();
+  probe.Request.Path="/api/upgrade-ready";
+  probe.Request.Method="GET";
+  Require(RouteAccess.UpgradeProbe(probe),"loopback readiness");
+  probe.Request.Method="POST";
+  Require(!RouteAccess.UpgradeProbe(probe),"readiness requires GET");
+  probe.Request.Method="GET";
+  probe.Connection.RemoteIpAddress=IPAddress.Parse("192.0.2.1");
+  Require(!RouteAccess.UpgradeProbe(probe),"readiness requires loopback");
+  // Expected middleware result in anonymous, Viewer, Operator, Admin order.
+  var matrix=new (int[] Expected,string[] Endpoints)[]{
+   ([200,200,200,200],["GET /","GET /api/who","POST /api/setup","POST /api/login","POST /api/logout"]),
+   ([401,200,200,200],["GET /favicon.ico","GET /api/state","GET /api/series","GET /api/history","GET /api/history-limit",
+     "GET /api/events","GET /api/export","GET /api/activity","POST /api/reports","GET /api/reports/{id}",
+     "GET /api/reports/{id}/file","POST /api/reports/{id}/cancel"]),
+   ([401,403,200,200],["POST /api/config","POST /api/activity"]),
+   ([401,403,403,200],["GET /api/users","POST /api/users","GET /api/health"])
+  };
+  Session?[] users=[null,new("v","Viewer",DateTime.MaxValue),new("o","Operator",DateTime.MaxValue),new("a","Admin",DateTime.MaxValue)];
+  await using var app=WebApplication.CreateBuilder().Build();
+  foreach(var (expected,endpoints) in matrix){
+   foreach(var endpoint in endpoints){
+    var parts=endpoint.Split(' ');
+    app.MapMethods(parts[1],[parts[0]],()=>Results.NoContent());
+    for(int i=0;i<users.Length;i++)
+     Require(RouteAccess.Check(parts[0],parts[1],users[i])==expected[i],endpoint+" "+(users[i]?.Role??"anonymous"));
+   }
+  }
+  RouteAccess.Validate(app);
+  app.MapDelete("/api/users",()=>Results.NoContent());
+  Reject<InvalidOperationException>(()=>RouteAccess.Validate(app),"unclassified verb rejected at startup");
+  Require(RouteAccess.Check("DELETE","/api/users",users[3])==403,"unclassified verb denied");
+  Console.WriteLine("PASS: route and method access matrix, unclassified method denied");
+ }
+ // Opt in on an idle host. Keep wall-clock budgets out of shared-runner checks.
+ static async Task WriterLatency(string folder){
+  var db=new Db(folder);
+  var accounts=new Accounts(db);
+  var password=Password();
+  var login=Authenticate(accounts,"writer",password,true);
+  db.Save(new Config(1,2,1,1,50,[new(1,"127.0.0.1","Synthetic",[])],[]),accounts.Current(login)!);
+  void Write()=>db.Append([new(1,Db.Time,1,"",1)]);
+  for(int i=0;i<5;i++)Write();
+  var delays=new double[20];
+  for(int i=0;i<delays.Length;i++){
+   using var start=new ManualResetEventSlim();
+   var worker=Task.Factory.StartNew(()=>{
+    var ctx=Context();
+    start.Set();
+    Require(Status(accounts.Login(ctx,new("writer","Viewer",password),false))==200,"concurrent sign-in");
+   },TaskCreationOptions.LongRunning);
+   Require(start.Wait(TimeSpan.FromSeconds(5)),"concurrent sign-in started");
+   Thread.Sleep(15);
+   Require(!worker.IsCompleted,"sign-in still running");
+   var timer=System.Diagnostics.Stopwatch.StartNew();
+   Write();
+   delays[i]=timer.Elapsed.TotalMilliseconds;
+   await worker;
+  }
+  using var c=db.Open();
+  using var q=c.Cmd("select count(*) from samples");
+  Require((long)q.ExecuteScalar()! == 5+delays.Length,"all concurrent writes saved");
+  Array.Sort(delays);
+  double p95=delays[(int)Math.Ceiling(delays.Length*.95)-1];
+  Console.WriteLine($"Concurrent sign-in append ms (n={delays.Length}): p95={p95:F2}, max={delays[^1]:F2}");
+  Require(p95<25&&delays[^1]<100,"concurrent append latency budget");
+ }
  public static async Task Run(string folder){
+  if(Environment.GetEnvironmentVariable("PINGDESK_LOGIN_BENCHMARK")=="1")await WriterLatency(Path.Combine(folder,"contention"));
+  await Routes();
+  LoginRaceAndExpiry(Path.Combine(folder,"expiry"));
   await FirstConnection(Path.Combine(folder,"browser"));
   var db=new Db(folder);
   var accounts=new Accounts(db);
