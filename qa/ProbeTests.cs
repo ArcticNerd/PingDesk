@@ -1,7 +1,57 @@
 using System.Text.Json;
 
 static class ProbeTests {
+ static void RestartBoundary(Db db,Session user){
+  var devices=new[]{new Target(1,"192.0.2.1","Resumed",[]),new Target(2,"192.0.2.2","Continuous",[])};
+  db.Save(db.State with{Devices=devices},user);
+  long t=Db.Time;
+  void Pause(bool paused)=>db.Save(db.State with{Devices=[devices[0] with{Paused=paused},devices[1]]},user);
+  void Loss(int id)=>db.Append([new(id,t,null,"Request timed out",5)]);
+  void Success(int id)=>db.Append([new(id,t,7,"",5)]);
+  JsonElement Stats(int id)=>JsonSerializer.SerializeToElement(Readings.Snapshot(db,user,default),Db.Json)
+   .GetProperty("stats").GetProperty(id.ToString());
+  Loss(1);
+  Pause(true);Pause(false);
+  Loss(1);
+  var pending=db.BeginProbe(1)!.Value.Sequence;
+  Pause(true);Pause(false);
+  Success(1);
+  db.Append([new(1,t,null,"Request timed out",5){Sequence=pending}]);
+  Loss(2);Success(2);
+  string? Kind(int id)=>Stats(id).GetProperty("kind").GetString();
+  if(Kind(1)!="on"||Kind(2)!="critical")throw new Exception("Incorrect activation test setup");
+  db=new Db(db.Folder);
+  db.OnStart();Success(1);Success(2);
+  var resumed=Stats(1);
+  if(Kind(1)!="on"||Kind(2)!="critical"||resumed.GetProperty("sent").GetInt32()!=5||resumed.GetProperty("lost").GetInt32()!=3)
+   throw new Exception($"Restart classified resumed/continuous devices as {Kind(1)}/{Kind(2)} or lost raw history");
+  using(var c=db.Open())
+  using(var q=c.Cmd("select after_seq from resume_boundaries where id=1"))
+   if(q.ExecuteScalar() is not long cutoff||cutoff!=pending)throw new Exception("Resume did not retain the reservation high watermark");
+
+  string restored=Path.Combine(db.Folder,"restored");
+  Directory.CreateDirectory(restored);
+  string backup=db.Backup(Path.Combine(restored,"PingDesk.db"));
+  if(Db.InspectBackup(backup).Schema!=122)throw new Exception("Resume boundary changed backup schema");
+  db=new Db(restored);db.OnStart();Success(1);
+  if(Kind(1)!="on")throw new Exception("Restore lost resume boundary");
+  using var restoredConnection=db.Open();
+  using(var corrupt=restoredConnection.Cmd("update resume_boundaries set after_seq=(select high+1 from ledger)"))corrupt.ExecuteNonQuery();
+  try{Db.ValidateStore(restoredConnection);throw new Exception("Accepted resume boundary past the ledger");}catch(Invalid){}
+  // Existing schema-122 files have no boundary metadata. Preserve their rolling evidence.
+  using(var legacy=restoredConnection.Cmd("drop table resume_boundaries"))legacy.ExecuteNonQuery();
+  db=new Db(restored);db.OnStart();Success(1);
+  if(Kind(1)!="critical")throw new Exception("Guessed a boundary for an older schema-122 file");
+  Pause(true);Pause(false);
+  db.Save(db.State with{Devices=[devices[1]]},user);
+  using(var rows=restoredConnection.Cmd("select count(*) from resume_boundaries"))
+   if(rows.ExecuteScalar() is not 0L)throw new Exception("Removed device retained a resume boundary");
+  Console.WriteLine("PASS: active loss survives restart, pre-resume loss stays historical across restart and backup restore");
+ }
  public static async Task Run(Db db,Session user){
+  var restart=Directory.CreateTempSubdirectory("PingDesk-restart-");
+  try{RestartBoundary(new Db(restart.FullName),user);}
+  finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();restart.Delete(recursive:true);}
   var devices=Enumerable.Range(1,6).Select(i=>new Target(i,"192.0.2."+i,"Probe "+i,[])).ToArray();
   var cfg=db.Save(db.State with{Devices=devices,Limits=new(Misses:1)},user);
   using var c=db.Open();
