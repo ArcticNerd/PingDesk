@@ -581,12 +581,13 @@ static class Readings {
   }
   return q;
  }
- public static Summary Read(SqliteConnection c,Config cfg,Target d,long a,long z,int slots,bool stats,CancellationToken ct,bool current=false,bool live=false,Summary? active=null,long resumedAfter=0){
+ public static Summary Read(SqliteConnection c,Config cfg,Target d,long a,long z,int slots,bool stats,CancellationToken ct,bool current=false,bool live=false,Summary? active=null,long resumedAfter=0,Summary? overlay=null){
   // Standalone statistics also need one snapshot across the fallback sort.
   using var check=stats?c.CreateCommand():null;
   using var snapshot=stats&&check!.Transaction==null?c.BeginTransaction(deferred:true):null;
   Summary m=new(a,z,slots,stats);
   m.ReadGaps(c,d.Id,a,z,ct);
+  overlay?.ReadGaps(c,d.Id,a,z,ct);
   (long Seq,long At,double? Value,string Why) latest=(long.MinValue,0,null,""),activeLatest=latest;
   long lastSuccess=0;
   bool reordered=false;
@@ -599,7 +600,9 @@ static class Readings {
    if((visited++&1023)==0)ct.ThrowIfCancellationRequested();
    var at=rd.GetInt64(0);var value=rd.IsDBNull(1)?(double?)null:rd.GetDouble(1);var why=rd.GetString(2);var step=rd.GetInt32(3);var sequence=rd.GetInt64(4);
    var point=history.At(sequence);
-   m.Add(at,value,why,step,point,rd.IsDBNull(5)?null:rd.GetInt32(5));
+   int? ms=rd.IsDBNull(5)?null:rd.GetInt32(5);
+   m.Add(at,value,why,step,point,ms);
+   overlay?.Add(at,value,why,step,point,ms);
    if(sequence>latest.Seq)latest=(sequence,at,value,why);
    else reordered=true;
    if(value.HasValue)lastSuccess=Math.Max(lastSuccess,sequence);
