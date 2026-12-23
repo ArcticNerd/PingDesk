@@ -635,6 +635,36 @@ static class Readings {
   if(stats)m.FinishStats(c,d.Id,a,z,ct);
   return m;
  }
+ static string LiveAlert(SqliteConnection c,int id,long start,long t,long cutoff,Limits policy,double? loss){
+  string ReadRun(long from,out bool complete){
+   using var query=c.Cmd("select r,reason from samples where id=$id and t between $a and $z and seq>$seq order by seq desc limit $limit",
+    ("$id",id),("$a",from),("$z",t),("$seq",cutoff),("$limit",policy.Consecutive));
+   using var rows=query.ExecuteReader();
+   bool warning=true,critical=true,failed=true;
+   int count=0;
+   while(rows.Read()){
+    count++;
+    if(rows.IsDBNull(0)){
+     warning=critical=false;
+     failed&=!Sample.IsCheckError(rows.GetString(1));
+    }else{
+     double value=rows.GetDouble(0);
+     warning&=value>policy.Warn;
+     critical&=value>policy.Critical;
+     failed=false;
+    }
+    if(!warning&&!failed){complete=true;return "on";}
+   }
+   complete=count==policy.Consecutive;
+   if(!complete)return "on";
+   return critical||(failed&&loss>=policy.LossCritical)?"critical":warning||(failed&&loss>=policy.Loss)?"warn":"on";
+  }
+
+  var result=ReadRun(start,out var complete);
+  // A slow device may need readings older than the existing live chart and loss window.
+  long earlier=t-(policy.Consecutive+1L)*policy.Interval-5;
+  return !complete&&earlier<start?ReadRun(earlier,out _):result;
+ }
  public static object Snapshot(Db db,Session user,CancellationToken ct){
   ct.ThrowIfCancellationRequested();
   using var c=db.Open();
@@ -658,8 +688,7 @@ static class Readings {
     if(!r.IsDBNull(3)&&current.Success==0){m.Previous=r.GetInt64(3);m.PreviousValue=r.GetDouble(4);}
     m.Kind=t-r.GetInt64(1)>step+Math.Max(8,policy.Timeout/1000+3)?"hold":
      r.GetInt32(2)==0&&!r.IsDBNull(5)&&r.GetInt32(5)>=policy.Misses?"off":
-     current.CriticalCount>0||current.Loss>=policy.LossCritical?"critical":
-     current.Miss>0||current.High>0||current.Loss>=policy.Loss?"warn":"on";
+     checkError?"error":current.Value<=policy.Warn?"on":LiveAlert(c,d.Id,start,t,cutoff,policy,current.Loss);
    }
    if(checkError)m.Kind="error";
    if(!d.Paused&&tracking.TryGetValue(d.Id,out var progress)){

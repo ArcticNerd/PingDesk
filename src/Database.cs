@@ -37,6 +37,7 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
     if(merged.LossCritical!=options.LossCritical)fields.Add("critical loss");
     if(merged.Timeout!=options.Timeout)fields.Add("timeout");
     if(merged.Misses!=options.Misses)fields.Add("misses");
+    if(merged.Consecutive!=options.Consecutive)fields.Add("consecutive checks");
     if(merged.Interval!=options.Interval)fields.Add("interval");
     trace.Add(name+" ("+string.Join(", ",fields)+")");
    }
@@ -51,7 +52,7 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
     Apply(parent.Limits,trace==null?"":$"Parent {parent.Name} #{parent.Id}");
    }
   }
-  Apply(Limits,"Global");Apply(new(Limit,0,5,25,3,2000,Interval),"Global defaults");
+  Apply(Limits,"Global");Apply(new(Limit,0,5,25,3,2000,Interval,3),"Global defaults");
   if(options.Critical!=0)return options;
   trace?.Add("Critical = 2 × warning");
   return options with{Critical=options.Warn*2};
@@ -68,6 +69,7 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
   var index=Devices.ToDictionary(d=>d.Id);
   void Check(Target d){
    var p=Policy(d);
+   if(p.Consecutive is <1 or >100)throw new Invalid("Consecutive checks for "+d.Name+" must be from 1 to 100.");
    if(p.Warn<=0||p.Critical<=p.Warn||p.Critical>20000||p.Loss<=0||p.LossCritical<=p.Loss||p.LossCritical>100||
       p.Misses is <1 or >100||p.Timeout is <100 or >30000||p.Interval is <1 or >3600)
     throw new Invalid("Check thresholds for "+d.Name+". Critical must exceed warning.");
@@ -84,9 +86,10 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
   }
  }
 }
-record Limits(double Warn=0,double Critical=0,double Loss=0,double LossCritical=0,int Misses=0,int Timeout=0,int Interval=0){
+record Limits(double Warn=0,double Critical=0,double Loss=0,double LossCritical=0,int Misses=0,int Timeout=0,int Interval=0,int Consecutive=0){
  public Limits Over(Limits? b)=>b==null?this:new(Warn==0?b.Warn:Warn,Critical==0?b.Critical:Critical,
-  Loss==0?b.Loss:Loss,LossCritical==0?b.LossCritical:LossCritical,Misses==0?b.Misses:Misses,Timeout==0?b.Timeout:Timeout,Interval==0?b.Interval:Interval);
+  Loss==0?b.Loss:Loss,LossCritical==0?b.LossCritical:LossCritical,Misses==0?b.Misses:Misses,Timeout==0?b.Timeout:Timeout,Interval==0?b.Interval:Interval,
+  Consecutive==0?b.Consecutive:Consecutive);
 }
 record User(string Name,string Role,string? Password=null);
 record Session(string Name,string Role,DateTime Until);
@@ -239,7 +242,7 @@ class Db {
     ("$limits",JsonSerializer.Serialize(policy,Json)),("$source",source),("$actor",actor.Name));
    q.Transaction=tx;q.ExecuteNonQuery();
    if(old!=null&&prior!.ContainsKey(d.Id))
-    Log(c,tx,d.Id,actor,$"Threshold revision {next.Revision} · {policy.Warn}/{policy.Critical} ms · loss {policy.Loss}/{policy.LossCritical}% · {policy.Misses} misses · {policy.Timeout} ms timeout · {policy.Interval} s · {source}");
+    Log(c,tx,d.Id,actor,$"Threshold revision {next.Revision} · {policy.Warn}/{policy.Critical} ms · loss {policy.Loss}/{policy.LossCritical}% · {policy.Misses} misses · {policy.Consecutive} consecutive checks · {policy.Timeout} ms timeout · {policy.Interval} s · {source}");
   }
   using var mark=c.Cmd("update ledger set high=$h",("$h",high));mark.Transaction=tx;mark.ExecuteNonQuery();
  }

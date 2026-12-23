@@ -3,7 +3,7 @@ using System.Text.Json;
 static class ProbeTests {
  static void RestartBoundary(Db db,Session user){
   var devices=new[]{new Target(1,"192.0.2.1","Resumed",[]),new Target(2,"192.0.2.2","Continuous",[])};
-  db.Save(db.State with{Devices=devices},user);
+  db.Save(db.State with{Devices=devices,Limits=new(LossCritical:70,Misses:100)},user);
   long t=Db.Time;
   void Pause(bool paused)=>db.Save(db.State with{Devices=[devices[0] with{Paused=paused},devices[1]]},user);
   void Loss(int id)=>db.Append([new(id,t,null,"Request timed out",5)]);
@@ -17,13 +17,14 @@ static class ProbeTests {
   Pause(true);Pause(false);
   Success(1);
   db.Append([new(1,t,null,"Request timed out",5){Sequence=pending}]);
-  Loss(2);Success(2);
+  Loss(2);Loss(2);Success(2);
   string? Kind(int id)=>Stats(id).GetProperty("kind").GetString();
-  if(Kind(1)!="on"||Kind(2)!="critical")throw new Exception("Incorrect activation test setup");
+  if(Kind(1)!="on"||Kind(2)!="on")throw new Exception("Incorrect activation test setup");
   db=new Db(db.Folder);
   db.OnStart();Success(1);Success(2);
+  for(int i=0;i<3;i++){Loss(1);Loss(2);}
   var resumed=Stats(1);
-  if(Kind(1)!="on"||Kind(2)!="critical"||resumed.GetProperty("sent").GetInt32()!=5||resumed.GetProperty("lost").GetInt32()!=3)
+  if(Kind(1)!="warn"||Kind(2)!="critical"||resumed.GetProperty("sent").GetInt32()!=8||resumed.GetProperty("lost").GetInt32()!=6)
    throw new Exception($"Restart classified resumed/continuous devices as {Kind(1)}/{Kind(2)} or lost raw history");
   using(var c=db.Open())
   using(var q=c.Cmd("select after_seq from resume_boundaries where id=1"))
@@ -34,13 +35,15 @@ static class ProbeTests {
   string backup=db.Backup(Path.Combine(restored,"PingDesk.db"));
   if(Db.InspectBackup(backup).Schema!=122)throw new Exception("Resume boundary changed backup schema");
   db=new Db(restored);db.OnStart();Success(1);
-  if(Kind(1)!="on")throw new Exception("Restore lost resume boundary");
+  for(int i=0;i<3;i++)Loss(1);
+  if(Kind(1)!="warn")throw new Exception("Restore lost resume boundary");
   using var restoredConnection=db.Open();
   using(var corrupt=restoredConnection.Cmd("update resume_boundaries set after_seq=(select high+1 from ledger)"))corrupt.ExecuteNonQuery();
   try{Db.ValidateStore(restoredConnection);throw new Exception("Accepted resume boundary past the ledger");}catch(Invalid){}
   // Existing schema-122 files have no boundary metadata. Preserve their rolling evidence.
   using(var legacy=restoredConnection.Cmd("drop table resume_boundaries"))legacy.ExecuteNonQuery();
   db=new Db(restored);db.OnStart();Success(1);
+  for(int i=0;i<3;i++)Loss(1);
   if(Kind(1)!="critical")throw new Exception("Guessed a boundary for an older schema-122 file");
   Pause(true);Pause(false);
   db.Save(db.State with{Devices=[devices[1]]},user);
