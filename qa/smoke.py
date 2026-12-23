@@ -167,7 +167,10 @@ def exercise(binary, folder, data, scheme):
                 note = dict(id=device, note="Example maintenance")
                 for role in ("Viewer", "Operator"):
                     account = dict(name="test"+role, role=role, password=secrets.token_urlsafe(24))
-                    request("/api/users", account)
+                    request("/api/users", dict(account, action="create"))
+                    for duplicate in (account["name"], account["name"].upper()):
+                        request("/api/users", dict(action="create", name=duplicate, role="Admin",
+                                                   password=secrets.token_urlsafe(24)), 409)
                     request("/api/login", account)
                     if role == "Viewer":
                         request("/api/config", cfg, 403)
@@ -224,7 +227,50 @@ def exercise(binary, folder, data, scheme):
         assert db.execute("select * from samples where id=? and seq=?", (device, fresh[5])).fetchall() == [fresh]
     finally:
         db.close()
+    if not secure:
+        check_reset(cmd, path)
     print(f"PASS: checksum, {scheme}, admin setup, loopback ICMP, CSV, restart and SQLite backup")
+
+
+def check_reset(cmd, path):
+    def account():
+        with closing(sqlite3.connect(path)) as db:
+            return db.execute("select role,salt,hash from users where name='testViewer'").fetchone()
+
+    original = account()
+    assert original[0] == "Viewer"
+    reset = [*cmd, "--reset-admin"]
+    for args in ([], ["--http"], ["testViewer"]):
+        result = subprocess.run([*reset, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        assert result.returncode == 2 and account() == original
+    if os.name == "nt":
+        return  # A Windows console requires its own interactive fixture.
+
+    import pty
+    import select
+    for password in ("", " " * 12, secrets.token_urlsafe(24)):
+        master, slave = pty.openpty()
+        try:
+            with subprocess.Popen([*reset, "testViewer"], stdin=slave, stdout=slave, stderr=slave) as proc:
+                try:
+                    output = b""
+                    while b"New password: " not in output:
+                        assert select.select([master], [], [], 10)[0], "No reset prompt"
+                        output += os.read(master, 4096)
+                    os.write(master, (password + "\n").encode())
+                    status = proc.wait(timeout=15)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+        finally:
+            os.close(master)
+            os.close(slave)
+        if password.strip():
+            updated = account()
+            assert status == 0 and updated[0] == "Admin" and updated[1:] != original[1:]
+        else:
+            assert status == 2 and account() == original
+    print("PASS: offline administrator reset requires a valid interactive credential")
 
 
 def check_exports(request, device, now, start):
