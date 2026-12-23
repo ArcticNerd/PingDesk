@@ -286,7 +286,8 @@ async function loadSnapshot(force=false){
  try{x=await readSnapshot()}
  catch(e){
   if(ticket!==versionCounter)return;
-  if(!ready)throw e;
+  // A forced read also confirms uncertain saves. Its caller must see a failure.
+  if(force||!ready)throw e;
   liveUnavailable=true;
   syncError=(e.message==='Live update timed out'?e.message:'Live update failed')+' · last update '+clock(refreshAt);
   updateBar(filtered().length);updateLiveDetail();return

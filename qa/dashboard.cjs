@@ -173,3 +173,19 @@ test('a hung live poll expires, marks stale status and retries without losing th
   assert.equal(await last.textContent(),value);
   assert.doesNotMatch(await page.locator('#pd-bar').textContent(),/timed out/i);
 });
+for (const code of [409,500]) {
+  test('an unconfirmed save ('+code+') inhibits edits if the recovery read also fails',async t=>{
+    const {page,action}=await fixture(t);
+    let posts=0;
+    await page.route('**/api/config',async route=>{
+      posts++;
+      await route.fulfill({status:code,json:{error:'Synthetic save failure'}});
+    });
+    await page.route('**/api/state',route=>route.fulfill({status:500,json:{error:'Synthetic read failure'}}));
+    await action('pause:1');
+    await page.locator('#pd-bar').filter({hasText:'Save status unknown. Reload before editing.'}).waitFor({timeout:2000});
+    await action('pause:1');
+    await page.clock.runFor(1000);
+    assert.equal(posts,1);
+  });
+}
