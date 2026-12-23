@@ -331,7 +331,7 @@ app.Use(async (ctx,next)=>{
 app.MapGet("/",()=>Results.Content(page,"text/html; charset=utf-8"));
 app.MapGet("/favicon.ico",()=>Results.NoContent());
 app.MapGet("/api/who",(HttpContext c)=>accounts.Who(c));
-app.MapPost("/api/setup",(HttpContext c,FirstAdministrator u)=>accounts.Login(c,new User(u.Name,"Admin",u.Password),true,u.SetupCode));
+app.MapPost("/api/setup",(HttpContext c,FirstAdministrator u)=>accounts.Login(c,new User(u.Name,"Admin",u.Password),true));
 app.MapPost("/api/login",(HttpContext c,User u)=>accounts.Login(c,u,false));
 app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok(new{ok=true});});
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;

@@ -357,29 +357,9 @@ async function enter(){
  const data=await api('who');
  if(data.logged){await loadSnapshot(true);return}
  const first=data.setup;
- const remote=first&&!data.local;
- if(remote&&(!data.setupCodeAvailable||location.protocol!=='https:')){
-  modal('Create your first administrator',`<div class="form">
-   <p>${data.setupCodeRequired?'The server could not prepare a setup code. Check its data directory permissions.':'Remote account creation requires HTTPS.'} You can also create the account on the server or through an SSH tunnel.</p>
-   <details class="adv" open><summary>Headless Linux server</summary>
-    <p>Run this on your computer, replacing USER and SERVER with your SSH login and host.</p>
-    <code style="display:block;overflow-wrap:anywhere">ssh -N -L 127.0.0.1:18843:127.0.0.1:${location.port||(location.protocol==='https:'?'443':'80')} USER@SERVER</code>
-    <p>Keep the tunnel open and visit <a href="${location.protocol}//127.0.0.1:18843/" target="_blank" rel="noopener">${location.protocol}//127.0.0.1:18843/</a> to choose your administrator username and password.</p>
-   </details>
-   <small>Already created the account on the server? Reload to sign in.</small>
-   <a class="primary" href="/">Reload sign-in</a></div>`);
-  el('dialog').querySelector('button').remove();return
- }
- const proof=remote?`<div class="note" style="overflow-wrap:anywhere">
-  <b>Verify access to the server</b>
-  <p>Read the one-time code on the server. It expires after 10 minutes. Reload this page if it expires.</p>
-  <code>sudo cat /var/lib/pingdesk/first-admin.code</code>
-  <details><summary>Windows PowerShell (administrator)</summary>
-   <code>Get-Content "$env:ProgramData\\PingDesk\\first-admin.code"</code></details>
- </div>`+field('setupCode','One-time setup code','','text','required autocomplete="one-time-code" spellcheck="false" autocapitalize="characters"'):'';
- form(first?'Create the first administrator':'Sign in to PingDesk',`<div class="brand flex">${icon('pulse')} PingDesk</div>${location.protocol==='http:'?'<small>HTTP is unencrypted. Sign in only on a trusted network.</small>':''}`+proof+field('name',first?'Administrator username':'Username','','text','autocomplete="username" required maxlength="48"'+(first?' pattern="[a-zA-Z0-9._\\-]{1,48}" title="Use letters, numbers, dots, underscores or hyphens."':''))+field('password',first?'Password · at least 12 characters':'Password','','password',`${first?'minlength="12" maxlength="256" ':''}required autocomplete="${first?'new-password':'current-password'}"`)+(first?field('again','Confirm password','','password','required autocomplete="new-password"'):''),first?'Create account':'Sign in',f=>{
+ form(first?'Create the first administrator':'Sign in to PingDesk',`<div class="brand flex">${icon('pulse')} PingDesk</div>${location.protocol==='http:'?'<small>HTTP is unencrypted. Sign in only on a trusted network.</small>':''}`+field('name',first?'Administrator username':'Username','','text','autocomplete="username" required maxlength="48"'+(first?' pattern="[a-zA-Z0-9._\\-]{1,48}" title="Use letters, numbers, dots, underscores or hyphens."':''))+field('password',first?'Password · at least 12 characters':'Password','','password',`${first?'minlength="12" maxlength="256" ':''}required autocomplete="${first?'new-password':'current-password'}"`)+(first?field('again','Confirm password','','password','required autocomplete="new-password"'):''),first?'Create account':'Sign in',f=>{
   if(first&&f.again!==f.password)return 'Passwords do not match.';
-  api(first?'setup':'login',{name:f.name.trim(),password:f.password,role:'Admin',setupCode:f.setupCode?.trim()})
+  api(first?'setup':'login',{name:f.name.trim(),password:f.password,role:'Admin'})
    .then(()=>location.reload()).catch(e=>{
     if(first&&e.status===403)api('who').then(info=>{if(!info.setup)location.reload()}).catch(()=>{});
     el('error').hidden=false;el('error').textContent=e.message

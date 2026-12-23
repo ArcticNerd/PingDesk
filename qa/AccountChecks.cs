@@ -33,63 +33,45 @@ static class AccountChecks {
   Require(r.Read(),"stored account");
   return (r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3));
  }
- sealed class Clock:TimeProvider{
-  public long Ticks;
-  public override long TimestampFrequency=>TimeSpan.TicksPerSecond;
-  public override long GetTimestamp()=>Ticks;
- }
  static async Task FirstConnection(string folder){
-  var db=new Db(folder);
-  var clock=new Clock();
-  var accounts=new Accounts(db,true,clock);
-  var file=Path.Combine(folder,"first-admin.code");
-  var remote=Context(IPAddress.Parse("192.0.2.5"));
   var user=new User("initial","Viewer",Password());
-  Require(accounts.Who(remote) is {Setup:true,SetupCodeRequired:false}&&!File.Exists(file),"no code over HTTP");
-  remote.Request.Scheme="https";
-  Require(!new Accounts(db).Who(remote).SetupCodeAvailable,"local-only server");
-  Require(accounts.Who(Context(IPAddress.Loopback.MapToIPv6())).Local&&!File.Exists(file),"mapped loopback");
-  Directory.CreateDirectory(file);
-  Require(accounts.Who(remote) is {SetupCodeRequired:true,SetupCodeAvailable:false},"fail closed on storage conflict");
-  Directory.Delete(file);
-  var state=accounts.Who(remote);
-  var first=File.ReadAllText(file).Trim();
-  Require(state is {Setup:true,SetupCodeAvailable:true}&&first.Length==24,"remote browser offers code");
-  Require(!System.Text.Json.JsonSerializer.Serialize(state).Contains(first),"no code in response");
-  if(!OperatingSystem.IsWindows())Require(File.GetUnixFileMode(file)==(UnixFileMode.UserRead|UnixFileMode.UserWrite),"owner-only code");
-  Require(accounts.Who(remote)==state&&File.ReadAllText(file).Trim()==first,"repeat visits preserve code");
-  Require(Status(accounts.Login(remote,user,true))==403&&Status(accounts.Login(remote,user,true,new string('x',24)))==403,"proof required");
-  remote.Request.Scheme="http";
-  Require(Status(accounts.Login(remote,user,true,first))==403,"no setup over remote HTTP");
-  remote.Request.Scheme="https";
-  clock.Ticks=TimeSpan.FromMinutes(10).Ticks;
-  Require(Status(accounts.Login(remote,user,true,first))==403,"expired code");
-  accounts.Who(remote);
-  var second=File.ReadAllText(file).Trim();
-  Require(second!=first,"reload reissues after expiry");
-  accounts=new Accounts(db,true,clock);
-  Require(Status(accounts.Login(remote,user,true,second))==403&&accounts.Empty(),"stale file not trusted after restart");
-  accounts.Who(remote);
-  var current=File.ReadAllText(file).Trim();
-  Require(current!=second,"new process issues fresh code");
-  Reject<Invalid>(()=>accounts.Login(remote,user with{Password="short"},true,current),"invalid password");
-  Require(accounts.Empty(),"validation failure leaves setup open");
+  var address=IPAddress.Parse("192.0.2.5");
+  foreach(var scheme in new[]{"http","https"}){
+   var path=Path.Combine(folder,scheme);
+   var db=new Db(path);
+   var accounts=new Accounts(db,allowRemoteSetup:true);
+   var remote=Context(address);
+   remote.Request.Scheme=scheme;
+   var file=Path.Combine(path,"first-admin.code");
+   Require(accounts.Who(remote) is {Setup:true,Local:false,Logged:false}&&!File.Exists(file),"first visit needs only credentials");
+   Require(accounts.Who(Context(IPAddress.Loopback.MapToIPv6())).Local,"mapped loopback");
+   Reject<Invalid>(()=>accounts.Login(remote,user with{Password="short"},true),"invalid password");
+   Require(accounts.Empty(),"validation failure leaves setup open");
+   Require(Status(accounts.Login(remote,user,true))==200,"remote setup over "+scheme);
+   var cookie=remote.Response.Headers.SetCookie.Last()!.Split(';')[0];
+   remote.Request.Headers.Cookie=cookie;
+   Require(accounts.Current(remote)?.Role=="Admin"&&!accounts.Who(remote).Setup,"first user signed in as admin");
+   Require(!File.Exists(file),"no code file");
+   var restarted=new Accounts(db,allowRemoteSetup:true);
+   Require(!restarted.Who(remote).Setup&&Status(restarted.Login(remote,user,true))==403,"restart cannot reopen setup");
+   Require(Status(restarted.Login(remote,user,false))==200,"ordinary login after restart");
+  }
+  var race=new Db(Path.Combine(folder,"race"));
+  var shared=new Accounts(race,allowRemoteSetup:true);
   using var start=new Barrier(2);
-  Task<int?> Create(string name)=>Task.Run(()=>{
-   var ctx=Context(IPAddress.Parse("192.0.2.6"));ctx.Request.Scheme="https";
+  Task<int?> Create(string name,string scheme)=>Task.Run(()=>{
+   var ctx=Context(address);ctx.Request.Scheme=scheme;
    if(!start.SignalAndWait(TimeSpan.FromSeconds(5)))throw new TimeoutException("First connection barrier");
-   return Status(accounts.Login(ctx,user with{Name=name},true,current));
+   return Status(shared.Login(ctx,user with{Name=name},true));
   });
-  var results=await Task.WhenAll(Create("first"),Create("second"));
+  var results=await Task.WhenAll(Create("first","http"),Create("second","https"));
   Require(results.Order().SequenceEqual(new int?[]{200,403}),"exactly one browser creates an administrator");
-  Require(Stored(db,results[0]==200?"first":"second").Role=="Admin","first account always admin");
-  Require(!File.Exists(file)&&Status(accounts.Login(remote,user,true,current))==403,"code consumed");
-  Require(accounts.Who(remote) is {Setup:false,SetupCodeAvailable:false}&&!File.Exists(file),"configured server only offers login");
+  Require(Stored(race,results[0]==200?"first":"second").Role=="Admin","first account always admin");
   var throttled=new Accounts(new Db(Path.Combine(folder,"throttle")));
   for(int i=0;i<8;i++)Reject<Invalid>(()=>throttled.Login(Context(),user with{Password=null},false),"invalid login");
   Reject<Invalid>(()=>throttled.Login(Context(),user,true),"blocked before account creation");
   Require(throttled.Empty(),"no account committed on throttling");
-  Console.WriteLine("PASS: first connection, protected setup code, expiry, restart, replay, concurrent setup and throttling");
+  Console.WriteLine("PASS: first connection, LAN HTTP and HTTPS, restart, replay, concurrent setup and throttling");
  }
  public static async Task Run(string folder){
   await FirstConnection(Path.Combine(folder,"browser"));
