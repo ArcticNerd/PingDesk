@@ -36,16 +36,27 @@ tab dropped its Admin controls. These checks used local packages and synthetic a
 
 ### v1.3.4 release verification
 
-Independent QA on the interim candidate `1058516` used Ubuntu WSL and .NET
+Independent timing and outage QA on `3064432` used Ubuntu WSL and .NET
 SDK 10.0.405. Locked application restore, Release build and
 `dotnet run --project qa/Storage.csproj` passed. Targeted fixtures checked
 gap association, subsecond incident clipping, legacy timing, endpoint
 incident counts at 9,999, 10,000 and 10,001 and oversized CSV and PDF
 rejection. Nine Edge tests passed with `node --test qa/dashboard.cjs`,
-including outage navigation and expiry. On `3064432`, independent Ubuntu
-WSL and Edge checks covered exact incident totals at 9,999, 10,000 and 10,001,
-stop-time fractions in CSV, legacy timing estimates, stable pages and rejection
-of oversized reports. These results apply to the named interim source builds.
+including outage navigation and expiry. Checks covered exact incident totals
+at 9,999, 10,000 and 10,001, stop-time fractions in CSV, legacy timing
+estimates, stable pages and rejection of oversized reports.
+
+Independent export QA on `1480291` checked a 59-second delay with the
+original dashboard bounds, unsupported filter combinations, CSV under
+`en_US` and `fr_FR`, and a 530,000-row fixture that compared queued jobs
+with the database snapshot taken when generation began. All 12 Edge
+Playwright fixtures passed on `4dba843`. These results apply to the named
+interim source builds.
+
+Candidate `6027dbc` passed the storage suite, Linux dependency fixtures and
+12 Edge tests. Independent QA checked consecutive alert counts from 1 to 100.
+Both x64 archives built locally with .NET runtime 10.0.16. The matching
+`qa/smoke.py` runs passed on Windows and Ubuntu WSL.
 
 The release workflow is configured to build and smoke-test Windows x64 and
 Ubuntu 24.04 x64 packages and check fresh service startup. Native Windows

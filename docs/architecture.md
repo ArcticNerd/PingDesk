@@ -115,16 +115,23 @@ within retention at generation. The full-history option resolves the retained
 span when generation begins. The snapshot can include late commits whose
 timestamps are within the selected range. Comparison CSV aligns readings within
 UTC seconds by per-device sequence order. See [decision 020](decisions.md).
-File generation has a two-minute budget and a 256 MiB free-space floor.
+`POST /api/reports` accepts `fullHistory: true` for a range resolved when
+file generation starts. For fixed ranges, jobs recheck the selected devices
+and retention bounds before writing a file. Direct `GET /api/export` requires
+unique existing device IDs and a valid fixed range. File generation has a
+two-minute budget and a 256 MiB free-space floor.
 [CSV and snapshots](../src/Monitoring.cs), [Export jobs](../src/Reports.cs).
 
 An outage read returns recent rows and an exact count from one SQLite snapshot.
 The browser retains those rows while paging, using the selected range and
 device list from that read. The browser view expires after 15 minutes or a
-change in configuration revision. The
-server limits display rows to 10,000 and computes the longest selected
+change in configuration revision. The server limits display rows to 10,000
+and computes the longest selected
 interruption across all matching incidents when timing is known. An outage
-report rejects a selection with more than 10,000 matching incidents. See
+report rejects a selection with more than 10,000 matching incidents.
+`GET /api/events` returns the incident array by default, with `X-PingDesk-Total`
+and `X-PingDesk-Truncated` response headers. Pass `details=true` for a response
+with the range, `items`, `total` and `truncated` fields. See
 [decision 021](decisions.md). [Outage API](../src/Program.cs),
 [Incident queries](../src/Monitoring.cs).
 

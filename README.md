@@ -74,7 +74,7 @@ Open a device’s **⋯** menu and choose a **Parent device**. A device can have
 
 Use **Advanced settings** in Settings, the group editor or a device’s menu. Set warning and critical latency and loss, the consecutive alert count, consecutive misses before offline, and timeout. Groups can also set the default interval. Blank fields inherit individually. Device settings take priority, followed by the first assigned group with a value (including its parent group), then server defaults. The device editor shows group priority and effective limits.
 
-**Consecutive pings before warning or critical** accepts 1–100 and defaults to 3, including on upgrade. With a 50 ms warning threshold and a count of 3, a device warns after three consecutive replies above 50 ms. Critical latency needs three consecutive replies above the critical threshold. A reply at or below the warning threshold clears a latency alert. A loss alert needs the configured number of consecutive network failures and the corresponding rolling loss threshold. A local check error breaks the alert streak and has its own status. **Consecutive misses before offline** is evaluated separately and **Offline** takes precedence over a loss alert. Individual checks still appear in history.
+**Consecutive pings before warning or critical** accepts 1–100 and defaults to 3, including on upgrade. With a 50 ms warning threshold and a count of 3, a device warns after three consecutive replies above 50 ms. Critical latency needs three consecutive replies above the critical threshold. A reply at or below the warning threshold clears a latency alert. A loss alert needs the configured number of consecutive network failures and the corresponding rolling loss threshold. A local check error breaks the alert streak and has its own status. **Consecutive misses before offline** is evaluated separately and **Offline** takes precedence over a loss alert. Individual checks still appear in history. Gaps can delay alerts. For example, a run of 100 hourly checks spans more than four days, so keep at least five days of history for that setting.
 
 ### Work with several devices
 
@@ -177,7 +177,7 @@ Outage pages keep the selected period and incident list fixed as you page. Choos
 
 Packet loss divides network failures by replies plus network failures. Check errors, skipped slots and pauses are excluded. Coverage measures valid network outcomes among known slots. Check errors, skips and recorded collisions reduce coverage. A pause is outside the coverage denominator. Missing schedule evidence can make coverage unknown. Estimated no-reply time adds the recorded check interval for each network failure. The estimate can exceed the selected period. Outages show elapsed incident duration. Older records can include approximate durations and legacy failed-check counts.
 
-Each report uses the device selection, UTC range and threshold basis submitted with the job. The PDF, graphs and CSV in one job share the database snapshot taken when generation starts. Select **Full history** to resolve the retained span at generation. If a fixed period has aged out by then, choose a new period. A reading committed after the dashboard was loaded can appear in an export. Direct CSV uses its own database snapshot and stages a temporary file so slow downloads do not hold the database open.
+Each report uses the device selection, UTC range and threshold basis submitted with the job. The PDF, graphs and CSV in one job share the database snapshot taken when generation starts. Select **Full history at export start** to resolve the retained span when generation begins. If a fixed period has aged out by then, choose a new period. A reading committed after the dashboard was loaded can appear in an export. Direct CSV uses its own database snapshot and stages a temporary file so slow downloads do not hold the database open.
 
 CSV report jobs can still run if graphics are unavailable. After repairing fonts or graphics libraries, restart PingDesk to refresh the rendering result. For storage errors, check that the service can write to the `Exports` folder under the data directory.
 
@@ -214,7 +214,7 @@ Test the archive matching your current OS. The test starts a temporary loopback 
     python qa/smoke.py dist/PingDesk-v1.3.4-Windows-x64.zip
     python3 qa/smoke.py dist/PingDesk-v1.3.4-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.4`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.4`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
 
 ### Code guide
 
