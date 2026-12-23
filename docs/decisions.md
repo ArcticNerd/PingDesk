@@ -52,18 +52,20 @@ returns normally. Service-manager restart behavior needs platform tests.
 
 ## 005 · Verify settings in the backup copy
 
-**Accepted.** SQLite integrity can pass for a malformed configuration. Inspect
+**Original v1.3.0 decision, extended by 006.** SQLite integrity can pass for a malformed configuration. Inspect
 the staged database before publication, including unmarked copies passed to
 the inspection command. For schema 122 check the account columns, read the
 configuration and validate its policies. Fresh databases may have empty tables.
-Older layouts may lack settings tables. Check existing legacy JSON without
-applying current policy rules. This check cannot certify every stored value or
-replace a restore drill. Keep the original data when a backup is rejected.
+Older layouts may lack settings tables. Decision 006 now checks any stored
+legacy configuration against the policy rules needed after migration. These
+checks cannot certify every stored value or replace a restore drill. Keep
+the original data when a backup is rejected.
 
 ## 006 · Distinguish provisioning, opening and restoring
 
 The installer provisions a fresh database during preparation. Installed commands
-then pass `--existing` so a missing volume or database stops startup. Standalone
+then pass `--existing` so a missing volume or database stops startup. Previously
+installed launch commands gain this flag when the installer updates them. Standalone
 first launch still permits a new path. An existing empty file is never treated
 as permission to provision. Startup, preflight and backup verification share a
 schema-aware validator. Only inspection permits an unconfigured legacy layout
