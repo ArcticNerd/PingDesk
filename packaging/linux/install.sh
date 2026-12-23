@@ -65,6 +65,10 @@ recover() {
         systemctl stop pingdesk.service
     fi
     as_service --restore-update "$id"
+    if [ -f "$state/current" ] && [ ! -s "$data/PingDesk.db" ]; then
+        echo "Previous database missing. Check the data volume before recovery." >&2
+        exit 1
+    fi
     if [ -f "$state/current" ]; then activate "$(cat "$state/current")"; else rm -f "$root/current"; fi
     if [ -f "$state/unit" ]; then cp -p "$state/unit" "$unit"; else rm -f "$unit"; fi
     if [ -f "$state/config" ]; then cp -p "$state/config" "$config"; else rm -f "$config"; fi
