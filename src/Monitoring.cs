@@ -560,6 +560,7 @@ static class Readings {
    var row=rows[i];
    if((row.Z??row.Ended)<row.A)continue;
    foreach(var parent in cfg.Ancestors(devices[row.Id])){
+    ct.ThrowIfCancellationRequested();
     q.Parameters["$i"].Value=parent.Id;
     q.Parameters["$z"].Value=(row.Z??row.Ended) is long end
      ?Math.Max(row.A*1000+(row.StartMs??0),end*1000+(row.EndMs??0)-1)
@@ -597,10 +598,12 @@ static class Readings {
   long lastSuccess=0;
   bool reordered=false;
   using var q=Query(c,d.Id,a,z);using var rd=q.ExecuteReader();
-  var history=new PolicyHistory(c,cfg,d,current,live);
+  var history=new PolicyHistory(c,cfg,d,current,live,ct);
   if(!live)m.Thresholds=history.Range(a,z);
+  long visited=0;
+  ct.ThrowIfCancellationRequested();
   while(rd.Read()){
-   if((m.Sent&4095)==0)ct.ThrowIfCancellationRequested();
+   if((visited++&1023)==0)ct.ThrowIfCancellationRequested();
    var at=rd.GetInt64(0);var value=rd.IsDBNull(1)?(double?)null:rd.GetDouble(1);var why=rd.GetString(2);var step=rd.GetInt32(3);var sequence=rd.GetInt64(4);
    var point=history.At(sequence);
    m.Add(at,value,why,step,point,rd.IsDBNull(5)?null:rd.GetInt32(5));
@@ -613,6 +616,7 @@ static class Readings {
    }
   }
   rd.Close();
+  ct.ThrowIfCancellationRequested();
   (m.Last,m.Value,m.Why)=(latest.At,latest.Value,latest.Why);
   if(active!=null)(active.Last,active.Value,active.Why)=(activeLatest.At,activeLatest.Value,activeLatest.Why);
   if(live){
@@ -712,33 +716,31 @@ static class Readings {
   var latency=r.IsDBNull(1)?"":r.GetDouble(1).ToString("R",CultureInfo.InvariantCulture);
   return FormattableString.Invariant($"{prefix}{time:yyyy-MM-dd HH:mm:ss}{Fraction(r,5)},{latency},{Cell(point.Result(r))},{r.GetInt64(4)},{point.Basis},{(point.Revision==0?"":point.Revision.ToString())},{point.Limits?.Warn},{point.Limits?.Critical},{Cell(point.Source)}");
  }
- public const long ExportReserve=256L*1024*1024;
+ public const long ExportReserve=ExportStorage.Reserve;
  // Pin one WAL snapshot only while producing the file, never in the job queue
  // or while waiting for a download. The HTTP request has already validated cfg.
  public static void ExportSnapshot(Db db,CancellationToken stop,Action<SqliteConnection,CancellationToken> write){
   stop.ThrowIfCancellationRequested();
-  using var c=db.Open();
   using var budget=CancellationTokenSource.CreateLinkedTokenSource(stop);
   budget.CancelAfter(TimeSpan.FromMinutes(2));
-  var drive=new DriveInfo(OperatingSystem.IsLinux()?db.Folder:Path.GetPathRoot(db.Folder)!);
-  const long reserve=ExportReserve;
-  if(drive.AvailableFreeSpace<reserve)throw new Invalid("Insufficient free disk space for export.");
+  var storage=ExportStorage.For(db);
+  storage.Require();
   async Task WatchSpace(){
    try{
     while(true){
      await Task.Delay(1000,budget.Token);
-     if(drive.AvailableFreeSpace<reserve){budget.Cancel();return;}
+     storage.Require();
     }
    }catch(OperationCanceledException)when(budget.IsCancellationRequested){}
-   catch(IOException){budget.Cancel();}
+   catch(Exception e)when(e is IOException or UnauthorizedAccessException or Invalid){budget.Cancel();}
   }
   var monitor=WatchSpace();
   try{
-   using var tx=c.BeginTransaction(deferred:true);
-   using var interrupt=budget.Token.Register(()=>SQLitePCL.raw.sqlite3_interrupt(c.Handle!));
-   using(var pin=c.Cmd("select high from ledger"))pin.ExecuteScalar();
-   write(c,budget.Token);
-   budget.Token.ThrowIfCancellationRequested();
+   HistoryWork.Run(db,budget.Token,TimeSpan.FromMinutes(2),(c,ct)=>{
+    using(var pin=c.Cmd("select high from ledger"))pin.ExecuteScalar();
+    write(c,ct);
+    return true;
+   }).GetAwaiter().GetResult();
   }catch(Exception)when(budget.IsCancellationRequested){
    stop.ThrowIfCancellationRequested();
    throw new Invalid("Export exceeded two minutes or free disk space ran low. Choose a smaller range.");
@@ -746,26 +748,38 @@ static class Readings {
  }
  public static async Task Csv(Db db,Config cfg,HttpContext ctx,int[] ids,long a,long z,string filter,double min,string filename,bool current=false,Action? validateSelection=null){
   var resp=ctx.Response;
-  var path=Path.Combine(db.Folder,"Exports",Guid.NewGuid().ToString("N")+".tmp");
-  using var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536,FileOptions.DeleteOnClose);
-  ExportSnapshot(db,ctx.RequestAborted,(c,ct)=>{
-   validateSelection?.Invoke();
-   using var writer=new StreamWriter(file,new UTF8Encoding(true),65536,true){NewLine="\r\n"};
-   writer.WriteLine(CsvHeader);
-   foreach(var d in cfg.Devices.Where(x=>ids.Contains(x.Id))){
-    string prefix=Cell(d.Name)+","+Cell(d.Ip)+",";
-    using var q=Query(c,d.Id,a,z,filter,min);using var r=q.ExecuteReader();
-    var history=new PolicyHistory(c,cfg,d,current);
-    while(r.Read()){
-     ct.ThrowIfCancellationRequested();
-     writer.WriteLine(CsvRow(prefix,r,history.At(r.GetInt64(4))));
+  var storage=ExportStorage.For(db);
+  var path=storage.PathFor(Guid.NewGuid().ToString("N"));
+  Stream? file=null;
+  try{
+   ExportSnapshot(db,ctx.RequestAborted,(c,ct)=>{
+    validateSelection?.Invoke();
+    file=storage.Create(path);
+    using var writer=new StreamWriter(file,new UTF8Encoding(true),65536,true){NewLine="\r\n"};
+    writer.WriteLine(CsvHeader);
+    foreach(var d in cfg.Devices.Where(x=>ids.Contains(x.Id))){
+     string prefix=Cell(d.Name)+","+Cell(d.Ip)+",";
+     using var q=Query(c,d.Id,a,z,filter,min);using var r=q.ExecuteReader();
+     var history=new PolicyHistory(c,cfg,d,current,ct:ct);
+     while(r.Read()){
+      ct.ThrowIfCancellationRequested();
+      writer.WriteLine(CsvRow(prefix,r,history.At(r.GetInt64(4))));
+     }
     }
+   });
+   storage.BeginDownload();
+   try{
+    file!.Position=0;
+    resp.ContentType="text/csv; charset=utf-8";
+    resp.Headers.ContentDisposition=$"attachment; filename*=UTF-8''{Uri.EscapeDataString(filename)}";
+    resp.ContentLength=file.Length;
+    await file.CopyToAsync(resp.Body,ctx.RequestAborted);
+   }finally{storage.EndDownload();}
+  }finally{
+   if(file!=null){
+    try{file.Dispose();}
+    finally{storage.Delete(path);}
    }
-  });
-  file.Position=0;
-  resp.ContentType="text/csv; charset=utf-8";
-  resp.Headers.ContentDisposition=$"attachment; filename*=UTF-8''{Uri.EscapeDataString(filename)}";
-  resp.ContentLength=file.Length;
-  await file.CopyToAsync(resp.Body,ctx.RequestAborted);
+  }
  }
 }

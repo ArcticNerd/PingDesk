@@ -172,7 +172,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    int[] widths=[225,120,130,295];int i=0;
    using var q=Readings.Query(db,item.Device.Id,req.From,req.To,req.Filter,req.Threshold,"order by t desc,seq desc limit 100");
    using var r=q.ExecuteReader();
-   var history=new PolicyHistory(db,cfg,item.Device,req.Current);
+   var history=new PolicyHistory(db,cfg,item.Device,req.Current,ct:token);
    while(r.Read()){
     if(i%17==0){
      Page("Ping history · "+item.Device.Name);

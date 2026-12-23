@@ -361,25 +361,25 @@ static int[] Ids(Config s,string ids){
  var valid=ids.Split(',',StringSplitOptions.RemoveEmptyEntries).Select(x=>int.TryParse(x,out int i)?i:-1).ToHashSet();
  return s.Devices.Where(d=>valid.Contains(d.Id)).Select(d=>d.Id).ToArray();
 }
-using var heavy=new SemaphoreSlim(3);
+var historyDeadline=TimeSpan.FromSeconds(30);
 app.MapGet("/api/series",async (HttpContext ctx,int id,long from,long to,int slots,bool stats,bool? current)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);var d=GetTarget(s,id);
- var ct=ctx.RequestAborted;await heavy.WaitAsync(ct);
- try{
-  using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
+ using var abort=app.Lifetime.ApplicationStopping.Register(ctx.Abort);
+ return await HistoryWork.Run<IResult>(db,ctx.RequestAborted,historyDeadline,(c,ct)=>{
   var m=Readings.Read(c,s,d,a,z,Math.Clamp(slots,1,1200),stats,ct,current==true);
   long nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
   long? Duration(Incident e)=>e.OverlapMs(a,z,nowMs);
   var view=Readings.EventWindow(c,a,z,[id],ct,Duration);
   return Results.Ok(new{m,from=a,to=z,outageCount=view.Total,longestMs=view.LongestMs,estimated=view.Estimated,truncated=view.Total>view.Rows.Count,
    outages=view.Rows.Select(e=>new{a=Math.Max(a,e.A),durationMs=Duration(e),uncertain=e.Uncertain,end=Math.Max(Math.Max(a,e.A),Math.Min(z+1,e.Z??e.Ended??e.Last+1))})});
- }finally{heavy.Release();}
+ });
 });
-app.MapGet("/api/history",(int id,long from,long to,string filter,double threshold,int page,string? through,bool? current,long? beforeTime,long? beforeId)=>{
+app.MapGet("/api/history",async (HttpContext ctx,int id,long from,long to,string filter,double threshold,int page,string? through,bool? current,long? beforeTime,long? beforeId)=>{
  var s=db.State;
  if(page<0||beforeTime.HasValue!=beforeId.HasValue)throw new Invalid("Invalid history cursor.");
  if(through==null&&page!=0)throw new HistoryExpired();
- using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
+ using var abort=app.Lifetime.ApplicationStopping.Register(ctx.Abort);
+ return await HistoryWork.Run(db,ctx.RequestAborted,historyDeadline,(c,ct)=>{
  // Pin the reader before copying the exclusions, never between their lookup and the page query.
  using(var pin=c.Cmd("select high from ledger"))pin.ExecuteScalar();
  long a,z,high;long[] late;
@@ -398,12 +398,14 @@ app.MapGet("/api/history",(int id,long from,long to,string filter,double thresho
  if(beforeTime.HasValue){q.Parameters.AddWithValue("$t",beforeTime.Value);q.Parameters.AddWithValue("$seq",beforeId!.Value);}
  else q.Parameters.AddWithValue("$o",Math.Min(page,6500000)*50L);
  using var r=q.ExecuteReader();List<object[]> rows=[];
- var history=new PolicyHistory(c,s,GetTarget(s,id),current==true);
+ var history=new PolicyHistory(c,s,GetTarget(s,id),current==true,ct:ct);
  while(r.Read()){
+  ct.ThrowIfCancellationRequested();
   var point=history.At(r.GetInt64(4));
   rows.Add([r.GetInt64(0),r.IsDBNull(1)?null!:r.GetDouble(1),r.GetString(2),r.GetInt64(4).ToString(),Readings.Fraction(r,5),point.Result(r),point]);
  }
  return rows;
+ });
 });
 app.MapGet("/api/history-limit",(int? id,long? from)=>{
  var cfg=db.State;
@@ -415,16 +417,15 @@ app.MapGet("/api/history-limit",(int? id,long? from)=>{
 });
 app.MapGet("/api/events",async (HttpContext ctx,string ids,long from,long to,bool? details)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);
- var ct=ctx.RequestAborted;await heavy.WaitAsync(ct);
- try{
-  using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
+ using var abort=app.Lifetime.ApplicationStopping.Register(ctx.Abort);
+ return await HistoryWork.Run<IResult>(db,ctx.RequestAborted,historyDeadline,(c,ct)=>{
   var view=Readings.EventWindow(c,a,z,Ids(s,ids),ct);
   var rows=Readings.Correlate(c,s,view.Rows,ct);
   ctx.Response.Headers["X-PingDesk-Total"]=view.Total.ToString();
   ctx.Response.Headers["X-PingDesk-Truncated"]=view.Total>rows.Count?"true":"false";
   if(details==true)return Results.Ok(new{from=a,to=z,items=rows,total=view.Total,truncated=view.Total>rows.Count});
   return Results.Ok(rows);
- }finally{heavy.Release();}
+ });
 });
 app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold,bool? current)=>{
  var s=db.State;
@@ -435,12 +436,10 @@ app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,strin
  var names=list.Select(id=>devices[id]).Select(d=>d.Name+(d.Ip==d.Name?"":"_"+d.Ip));
  string name=Regex.Replace(string.Join("_vs_",names),@"[^\p{L}\p{N}.-]+","_");
  name=name[..Math.Min(135,name.Length)];
- await heavy.WaitAsync(c.RequestAborted);
- try{
-  Reports.RequireStorage(db);
-  await Readings.Csv(db,s,c,list,from,to,filter,threshold,$"PingDesk_{name}_pings_{ReportJob.Date(from,"yyyyMMdd-HHmmss")}_{ReportJob.Date(to,"yyyyMMdd-HHmmss")}_UTC.csv",current==true,
-   ()=>Reports.ValidateSelection(db.State,list,from,to,Db.Time));
- }finally{heavy.Release();}
+ Reports.RequireStorage(db);
+ using var abort=app.Lifetime.ApplicationStopping.Register(c.Abort);
+ await Readings.Csv(db,s,c,list,from,to,filter,threshold,$"PingDesk_{name}_pings_{ReportJob.Date(from,"yyyyMMdd-HHmmss")}_{ReportJob.Date(to,"yyyyMMdd-HHmmss")}_UTC.csv",current==true,
+  ()=>Reports.ValidateSelection(db.State,list,from,to,Db.Time));
 });
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
 app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});

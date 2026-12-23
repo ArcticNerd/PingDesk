@@ -114,13 +114,17 @@ record PolicyPoint(long First,long At,int Revision,Limits? Limits,string Source,
 class PolicyHistory {
  readonly List<PolicyPoint> points=[];
  static readonly PolicyPoint Unknown=new(0,0,0,null,"Unknown","Unverified");
- public PolicyHistory(SqliteConnection c,Config cfg,Target d,bool current,bool live=false){
+ public PolicyHistory(SqliteConnection c,Config cfg,Target d,bool current,bool live=false,CancellationToken ct=default){
+  ct.ThrowIfCancellationRequested();
   if(current){
    points.Add(new(0,0,cfg.Revision,cfg.Policy(d),live?"":cfg.Sources(d),"Current"));return;
   }
   using var q=c.Cmd("select first_seq,at,revision,limits_json,source from policies where id=$id order by first_seq,revision",("$id",d.Id));
   using var r=q.ExecuteReader();
-  while(r.Read())points.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetInt32(2),JsonSerializer.Deserialize<Limits>(r.GetString(3),Db.Json)!,r.GetString(4),"Historical"));
+  while(r.Read()){
+   ct.ThrowIfCancellationRequested();
+   points.Add(new(r.GetInt64(0),r.GetInt64(1),r.GetInt32(2),JsonSerializer.Deserialize<Limits>(r.GetString(3),Db.Json)!,r.GetString(4),"Historical"));
+  }
  }
  public PolicyPoint At(long seq){
   if(points.Count==1&&points[0].Basis=="Current")return points[0];
