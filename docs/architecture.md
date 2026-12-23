@@ -70,6 +70,16 @@ configuration at submission and uses one database snapshot when generation
 starts. File generation has a two-minute budget and a 256 MiB free-space floor.
 [CSV and snapshots](../src/Monitoring.cs), [Export jobs](../src/Reports.cs).
 
+## Export readiness
+
+Installer preflight draws text and generates PDF and PNG samples in memory.
+The packaged `--check-exports` command runs the same graphics check without
+opening the database. At runtime, administrator health requests and graphical
+report jobs share a cached result from a child process. Restart after repairing
+fonts or native libraries. Health requests and report submissions separately
+check free space and write access in `Exports`. CSV report jobs skip the graphics
+requirement. [Report jobs](../src/Reports.cs), [command line](../src/Program.cs).
+
 ## Schema and recovery
 
 PingDesk validates supported layouts for schemas 0, 121, and 122. Installed
@@ -90,6 +100,8 @@ enabled if absent. See [decisions 009–011](decisions.md) for replacement,
 first-account creation and Windows service policy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 
+On Ubuntu 24.04 the Linux installer checks required packages before staging.
+It requests permission before using APT unless `--install-deps` was supplied.
 Windows and Linux installers stage and preflight the candidate. The readiness
 gate holds probes and edits until acceptance. An interrupted update can resume
 recovery from its journal. Before acceptance, failed startup can trigger recovery

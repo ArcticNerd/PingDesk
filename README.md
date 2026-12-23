@@ -2,20 +2,20 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## Download PingDesk v1.3.0
+## Download PingDesk v1.3.1
 
-**Upgrading from v1.2.0?** PingDesk v1.3.0 migrates the database to **schema 122**. Keep the previous package and a verified pre-upgrade backup together. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. Restore the matching pre-upgrade copy before starting the older service.
+**Upgrading from v1.3.0?** The database stays on schema 122. Save a verified backup before upgrading and refresh open dashboards afterward.
+
+**Upgrading from v1.2.0?** PingDesk v1.3.1 migrates the database to **schema 122**. Keep the previous package and a verified pre-upgrade backup together. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. Restore the matching pre-upgrade copy before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.0/PingDesk-v1.3.0-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.1/PingDesk-v1.3.1-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.1/PingDesk-v1.3.1-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.1/PingDesk-v1.3.1-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.1/PingDesk-v1.3.1-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.0)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md#maintain-and-upgrade)
-
-**Building from this checkout?** The source includes changes after v1.3.0. Use the current [Windows](packaging/START%20HERE.txt) or [Linux](packaging/linux/README.md) guide for a local build. The release downloads above use their tagged guides.
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.1)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/linux/README.md#maintain-and-upgrade)
 
 ## How AI was used
 
@@ -55,16 +55,11 @@ Choose the devices, time range and report sections. Here, four access points sha
 
 ![Export options for four devices over the last hour with Preview PDF and Export report buttons](docs/screenshots/export.png)
 
-## What’s new in v1.3.0
+## What’s new in v1.3.1
 
-- **History and thresholds.** Paged history keeps a consistent set of readings. View thresholds as they were when a check started, or select **Current thresholds** to apply today's limits. Legacy readings with no matching policy record show unverified thresholds.
-- **Coverage and check errors.** PingDesk separates DNS failures, local ping errors and skipped checks from packet loss. Settings → Server health shows scheduler progress, pending writes and stale devices.
-- **Pause and resume.** Late readings from before a pause stay in history. They can no longer reopen an outage or overwrite a fresh reply after monitoring resumes.
-- **Exports.** A report job uses one consistent database view for its PDF, charts and CSV. Raw CSV includes UTC timestamps, reading IDs, result labels and threshold provenance.
-- **Updates and backups.** Installers check the new application before pausing monitoring. Backups verify the stored configuration before publication and include database schema and build metadata.
-
-## Changes after v1.3.0 in this checkout
-
+- **Linux prerequisites.** On Ubuntu 24.04, setup lists missing packages and asks before installing them. Press Enter to decline. Use `--install-deps` to authorize installation in advance.
+- **PDF and PNG checks.** Both installers test rendering before stopping a running service. Administrators can check storage, rendering and CSV in **Settings → Server health → Export readiness**. To test rendering alone, run `.\App\PingDesk.exe --check-exports` on Windows or `./App/PingDesk --check-exports` on Linux from the extracted folder.
+- **Database and account safeguards.** Installed services refuse to start if their database is missing. Startup and backup checks catch more invalid settings and storage layouts. Creating an account in the dashboard rejects a duplicate username. Password replacement is a separate action.
 - **Headless Linux setup.** A fresh interactive installation prompts for the first administrator before starting the service. Unattended installs defer account creation. For an installed server without accounts, use [interactive SSH setup or a browser through a tunnel](packaging/linux/README.md#first-login). Existing users sign in as usual.
 - **Automatic backups.** With devices configured, the server keeps one `Backups/Daily.db` and one `Backups/Weekly.db`. Each verified replacement overwrites its own file at the first opportunity from 02:00 server time each day or week starting Monday. Older dated files stay in place. Backups default to on for new and upgraded installations without a saved preference. Administrators can clear **Settings → Advanced settings → Automatic database backups** and save. This keeps existing files and allows manual and upgrade backups. Check **Settings → Server health** for both schedules and any errors.
 - **Windows upgrades.** Set a disabled service to Manual before upgrading. Setup briefly starts a stopped service to validate it, then leaves it stopped. It checks the installer-managed firewall rule and preserves configured service recovery actions.
@@ -109,7 +104,7 @@ Reports use UTC. Statistics use the original readings. Graphs retain the peak of
 - **Investigate an outage.** Zoom into a time range, compare two devices, and filter individual checks by failed replies or a latency threshold.
 - **Share results.** Preview a PDF, download a PNG graph, or export CSV files for multiple devices.
 - **Monitor on separate schedules.** Checks run independently for each device. The default interval is five seconds, with per-device settings from 1 to 3,600 seconds.
-- **Keep history locally.** PingDesk retains 90 days of readings by default. The published v1.3.0 packages keep three daily backups once devices are configured. See [changes in this checkout](#changes-after-v130-in-this-checkout) for the new schedule.
+- **Keep history locally.** PingDesk retains 90 days of readings by default. With devices configured, automatic backups keep one daily and one weekly copy by default.
 
 ## Choose HTTP or HTTPS
 
@@ -117,24 +112,26 @@ HTTPS is the default. You can opt into HTTP for an internal server. Both use por
 
 ## Install on Linux
 
-On Ubuntu 24.04 x64 with systemd, install the [Linux prerequisites](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md). Download both the archive and checksum above, then run these commands from the download folder.
+On Ubuntu 24.04 x64 with systemd, download the archive and checksum above. Run these commands from the download folder.
 
 ```sh
-sha256sum -c PingDesk-v1.3.0-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.0-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.1-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.1-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh --local --https
 ```
 
-Open `https://127.0.0.1:8843/` on the server, verify the certificate fingerprint printed by setup, and create an administrator. On a headless server, use the [SSH tunnel instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md#first-login).
+If packages are missing, review the list and enter **Y** to install them with APT. For unattended setup, preinstall the [prerequisites](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/linux/README.md#prerequisites) or add `--install-deps` on Ubuntu 24.04.
 
-Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restrict port 8843 to trusted clients yourself. The Linux installer leaves firewall rules unchanged. See the [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md) for first login over SSH, backups, upgrades and Windows migration.
+On a fresh interactive install, create the administrator at the terminal prompts. Open `https://127.0.0.1:8843/` on the server, verify the certificate fingerprint printed by setup, and sign in. On a headless server, use the [SSH tunnel instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/linux/README.md#first-login).
+
+Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restrict port 8843 to trusted clients yourself. The Linux installer leaves firewall rules unchanged. See the [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.1/packaging/linux/README.md) for first login over SSH, backups, upgrades and Windows migration.
 
 ## Install on Windows Server
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.3.0-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.3.1-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, choose **N** for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -172,7 +169,9 @@ Ping history keeps the same set of saved readings as you page back and forth. A 
 
 Each export uses the device settings selected at submission and the database contents visible when file generation starts. The PDF, graphs and CSV in one job share that view. Separate exports can include different readings. Direct CSV downloads use temporary disk space on the server so slow downloads do not hold the database open.
 
-File generation has a two-minute time budget and checks for at least 256 MiB of free space on the data drive. If an export stops at either limit, free disk space or select fewer devices or a shorter period.
+CSV report jobs can still run if graphics are unavailable. After repairing fonts or graphics libraries, restart PingDesk to refresh the rendering result. For storage errors, check that the service can write to the `Exports` folder under the data directory.
+
+File generation has a two-minute time budget and checks for at least 256 MiB of free space on the export volume. If an export stops at either limit, free disk space or select fewer devices or a shorter period.
 
 ## Upgrade recovery and rollback
 
@@ -200,10 +199,10 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.3.0-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.3.0-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.1-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.1-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.0`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.1`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
 
 ### Code guide
 
@@ -218,6 +217,6 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
   after editing it because it is embedded into the application.
 - packaging contains the setup scripts, user guide and third-party notices.
 
-See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.0 release notes](docs/releases/v1.3.0.md).
+See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.1 release notes](docs/releases/v1.3.1.md).
 
 </details>

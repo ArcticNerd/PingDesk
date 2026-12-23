@@ -1,8 +1,31 @@
 # PingDesk reliability roadmap
 
-This roadmap covers PingDesk v1.3.0 and its follow-up reliability work. The
-release uses database schema 122. Priorities reflect impact on an unattended
-monitor.
+[PingDesk v1.3.1](releases/v1.3.1.md) keeps database schema 122. Priorities
+reflect impact on an unattended monitor.
+
+## v1.3.1 installation and export checks
+
+| Scope | Acceptance checks |
+| --- | --- |
+| Ubuntu 24.04 packages | List missing prerequisites before installation. Verify no APT activity when complete, declined or unattended without opt-in. Exercise consent, `--install-deps`, failed APT and post-install recheck. |
+| Windows and Linux rendering | Test `--check-exports` on extracted archives with working and missing graphics dependencies. A failed staged check must leave a running service online. |
+| Export readiness | Compare administrator health with real downloads. With broken graphics, allow CSV when storage works. With unwritable storage, report a storage error. Repair, restart and repeat on both platforms. |
+
+Local v1.3.1 testing used synthetic data and loopback connections. On a
+disposable Ubuntu 24.04 WSL2 systemd guest, removing `fonts-dejavu-core`
+caused unattended setup to stop before creating the service data directory.
+With `--install-deps`, APT restored the font and the service started. Both
+that guest and a network-disabled Windows 11 Sandbox reported working
+storage and graphics from the installed service. Removing the native SkiaSharp
+library from the candidate package blocked an upgrade on each platform.
+The previous process stayed online with its original PID.
+
+The [Linux harness](../qa/linux_dependencies.sh) exercises consent, refusal,
+failed package installation and recovery without modifying host packages.
+The [archive tests](../qa/smoke.py) cover disabled graphics, blocked storage,
+CSV fallback, role checks and normal PDF and PNG output. Edge also displayed
+the correct readiness status on desktop and narrow layouts. These checks
+do not cover every distribution or Windows Server configuration.
 
 ## Fixes included in v1.3.0
 
@@ -19,10 +42,11 @@ Checks live in [service tests](../qa/ServiceChecks.cs), [probe tests](../qa/Prob
 [backup tests](../qa/BackupChecks.cs) and [package smoke tests](../qa/smoke.py).
 See the [decision record](decisions.md) for the tradeoffs.
 
-## Local Phase 1 follow-up
+## Local verification before v1.3.1
 
-The combined v1.3.0 source candidate `81999d8` uses schema 122. This evidence
-applies to local builds. The published release assets are unchanged.
+The following results apply to local builds through `81999d8`, which still
+reported v1.3.0 and used schema 122. They cover the database, backup, upgrade
+and account changes included in v1.3.1.
 
 | Task | Implemented and exercised locally | Remaining verification |
 | --- | --- | --- |
