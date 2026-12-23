@@ -16,8 +16,9 @@ sealed class ExportStorage(string folder,Func<long>? available=null,long limit=l
  bool initialized;
  void EnsureScratch(){
   var root=Directory.CreateDirectory(folder);
+  if((root.Attributes&FileAttributes.ReparsePoint)!=0)throw new Invalid("The export root must be an ordinary directory.");
   var dir=Directory.CreateDirectory(scratch);
-  if(((root.Attributes|dir.Attributes)&FileAttributes.ReparsePoint)!=0)
+  if((dir.Attributes&FileAttributes.ReparsePoint)!=0)
    throw new Invalid("Export storage and its scratch directory must be ordinary directories.");
   string? current=null;
   if(Path.Exists(Marker)){
@@ -32,6 +33,9 @@ sealed class ExportStorage(string folder,Func<long>? available=null,long limit=l
    if(current!=ownerToken)throw new Invalid("The export scratch directory changed while files were in use.");
    return;
   }
+  // Never adopt old files just because the directory and names match our convention.
+  if(current==null&&Directory.EnumerateFileSystemEntries(scratch).Any())
+   throw new Invalid("Export scratch contains unrecognized files. Preserve those files and provide an empty directory.");
   string token=MarkerPrefix+Guid.NewGuid().ToString("N");
   string staged=Path.Combine(scratch,".owner-"+Guid.NewGuid().ToString("N")+".new");
   using(var file=new FileStream(staged,FileMode.CreateNew,FileAccess.Write,FileShare.None))

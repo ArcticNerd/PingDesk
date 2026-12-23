@@ -52,6 +52,13 @@ static class WorkloadChecks {
    blocked.Prepare(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
    Reject(blocked.CheckWritable);
   }
+  var foreign=new ExportStorage(Path.Combine(folder,"unknown"),()=>available);
+  var existing=foreign.PathFor(Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+  File.WriteAllText(existing,"preserve");
+  foreign.Prepare(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+  Reject(foreign.CheckWritable);
+  if(File.ReadAllText(existing)!="preserve")throw new Exception("Adopted an unmarked scratch directory");
   var db=new Db(folder);
   var target=new Target(1,"192.0.2.1","Error workload",[]);
   var cfg=db.Save(db.State with{Devices=[target]},new("qa","Admin",DateTime.MaxValue));
