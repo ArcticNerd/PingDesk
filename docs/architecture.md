@@ -164,7 +164,9 @@ fonts or native libraries. Health requests and report submissions separately
 check free space and write access in `Exports`. CSV report jobs skip the graphics
 requirement. Direct CSV and report jobs account for in-progress and ready files
 from one scratch directory and stop growth at the shared budget or free-space
-reserve. Background cleanup retires expired reports and retries failed removals.
+reserve. A nonempty scratch directory without a valid ownership marker blocks
+export readiness and leaves its files in place. Background cleanup retires
+expired reports and retries failed removals.
 Health exposes scratch usage, cleanup state and reader metrics. [Report jobs](../src/Reports.cs), [command line](../src/Program.cs).
 
 ## Schema and recovery
