@@ -208,9 +208,6 @@ class Db {
    return schedules[d.Id]=new(step,Health.Devices.GetOrAdd(d.Id,_=>new()));
   }
  }
- public (Config Config,long Sequence,DateTimeOffset Stamp) BeginProbe(){
-  lock(ordering)return (State,checked(++high),DateTimeOffset.UtcNow);
- }
  public (Config Config,long Sequence,DateTimeOffset Stamp)? BeginProbe(int id,long due=0,long lag=0,ProbeSchedule? schedule=null){
   lock(ordering){
    if(schedule?.Retired==true||!State.Devices.Any(d=>d.Id==id&&!d.Paused))return null;
@@ -223,7 +220,7 @@ class Db {
   lock(ordering)Health.Finished(id,sequence>resumedAfter.GetValueOrDefault(id)&&State.Devices.Any(d=>d.Id==id&&!d.Paused));
  }
  public void WatchHealth(){
-  lock(ordering)Health.Watch(State,Time);
+  lock(ordering)Health.Watch(State);
  }
  public (Config Config,Dictionary<int,long> ResumedAfter,Dictionary<int,SchedulerHealth.Progress> Progress,long At) LiveSettings(SqliteTransaction tx){
   // BEGIN DEFERRED alone does not acquire a WAL snapshot. Pin it while settings,

@@ -53,13 +53,13 @@ using(var childDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(5))){
  var observed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
  var run=DeviceScheduler.Run(()=>db.State,(_,target,scheduleRun,due,lag,ct)=>{
   if(target.Id==leaf.Id){
-   var reservation=db.BeginProbe(target.Id,due,lag)??throw new Exception("Child not active");
+   var reservation=db.BeginProbe(target.Id,due,lag,scheduleRun)??throw new Exception("Child not active");
    db.FinishProbe(target.Id,reservation.Sequence);
    db.Append([new(leaf.Id,t+1,4,"",scheduleRun.Step){Sequence=reservation.Sequence}]);
    observed.SetResult();
   }
   return Task.CompletedTask;
- },childDeadline.Token);
+ },childDeadline.Token,startSchedule:db.StartSchedule);
  try{await observed.Task.WaitAsync(childDeadline.Token);}
  finally{childDeadline.Cancel();await run;}
  if(Readings.Read(c,tree,leaf,t,t+1,2,true,default).Success!=1)throw new Exception("Child stopped probing");
@@ -71,14 +71,23 @@ await ProbeTests.Run(new Db(Path.Combine(db.Folder,"probes")),user);
 // Exercise the production scheduler with no network access. Leave twenty
 // checks pending throughout, while the other eighty complete after 100 ms.
 var targets=Enumerable.Range(1,100).Select(i=>new Target(i,"host"+i,"target"+i,[])).ToArray();
-var schedule=new Config(1,101,1,90,100,targets,[]);
+var schedulerDb=new Db(Path.Combine(db.Folder,"capacity"));
+var schedule=schedulerDb.Save(new Config(1,101,1,90,100,targets,[]),user);
+var metadata=System.Text.Json.JsonSerializer.SerializeToElement(schedulerDb.Health.Report());
+if(metadata.GetProperty("collisions").GetInt64()!=0||metadata.GetProperty("collisionTracking").GetBoolean())
+ throw new Exception("Unsupported collision telemetry must be identified");
 var runs=targets.ToDictionary(x=>x.Id,x=>new List<double>());
 var clock=System.Diagnostics.Stopwatch.StartNew();
 using var end=new CancellationTokenSource(4900);
-await DeviceScheduler.Run(()=>schedule,async (_,target,step,ct)=>{
+await DeviceScheduler.Run(()=>schedule,async (_,target,run,due,lag,ct)=>{
+ if(schedulerDb.BeginProbe(target.Id,due,lag,run) is not {} slot)return;
+ if(run.Step!=1)throw new Exception("Unexpected schedule cadence");
  runs[target.Id].Add(clock.Elapsed.TotalMilliseconds);
  await Task.Delay(target.Id<=20?Timeout.Infinite:100,ct);
-},end.Token);
+ schedulerDb.FinishProbe(target.Id,slot.Sequence);
+},end.Token,health:schedulerDb.Health,startSchedule:schedulerDb.StartSchedule);
+if(schedulerDb.Health.Attempts!=schedulerDb.Health.Completed+schedulerDb.Health.Cancelled)
+ throw new Exception("Unaccounted scheduled check");
 var fast=runs.Where(x=>x.Key>20).Select(x=>x.Value).ToArray();
 var intervals=fast.SelectMany(x=>x.Zip(x.Skip(1),(a,b)=>b-a)).Order().ToArray();
 Console.WriteLine($"Fast targets: {fast.Length}, checks: {fast.Sum(x=>x.Count)}, interval median {intervals[intervals.Length/2]:F2} ms, max {intervals.Last():F2} ms");

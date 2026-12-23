@@ -10,15 +10,15 @@ using System.Text;
 // Live process counters supplement the durable observation and gap records.
 sealed class SchedulerHealth {
  public sealed class Progress {
-  public long Since=Db.Time,Due,Started,Completed,Saved,DelayMs,Skipped;
+  public long Due,Started,Completed,Saved,DelayMs,Skipped;
   public long LastTick=Environment.TickCount64;
   public Progress Copy()=>(Progress)MemberwiseClone();
-  public bool Stale(long now,int step,int timeout)=>(Environment.TickCount64-Interlocked.Read(ref LastTick))/1000.0>step+Math.Max(8,timeout/1000+3);
+  public bool Stale(int step,int timeout)=>(Environment.TickCount64-Interlocked.Read(ref LastTick))/1000.0>step+Math.Max(8,timeout/1000+3);
  }
  public readonly System.Collections.Concurrent.ConcurrentDictionary<int,Progress> Devices=new();
- public long Attempts,Completed,Persisted,Skipped,Collisions=0,Cancelled,Discarded;
+ public long Attempts,Completed,Persisted,Skipped,Cancelled,Discarded;
  public int Backlog,Stale;
- public object Report()=>new{attempts=Attempts,completed=Completed,persisted=Persisted,skipped=Skipped,collisions=Collisions,cancelled=Cancelled,discarded=Discarded,backlog=Backlog,stale=Stale};
+ public object Report()=>new{attempts=Attempts,completed=Completed,persisted=Persisted,skipped=Skipped,collisions=0L,collisionTracking=false,cancelled=Cancelled,discarded=Discarded,backlog=Backlog,stale=Stale};
  public void Started(int id,long due,long lag){
   var p=Devices.GetOrAdd(id,_=>new Progress());
   p.Due=due;p.Started=Db.Time;p.DelayMs=lag;
@@ -35,13 +35,13 @@ sealed class SchedulerHealth {
  public void Saved(Sample p){
   if(Devices.TryGetValue(p.Id,out var progress)){Interlocked.Exchange(ref progress.Saved,p.At);Interlocked.Exchange(ref progress.LastTick,p.Tick);}
  }
- public void Watch(Config cfg,long now){
+ public void Watch(Config cfg){
   var active=cfg.Devices.Where(d=>!d.Paused).ToDictionary(d=>d.Id);
   foreach(var id in Devices.Keys)if(!active.ContainsKey(id))Devices.TryRemove(id,out _);
   int stale=0;
   foreach(var d in active.Values){
    var policy=cfg.Policy(d);
-   if(Devices.GetOrAdd(d.Id,_=>new Progress()).Stale(now,d.Interval==0?policy.Interval:d.Interval,policy.Timeout))stale++;
+   if(Devices.GetOrAdd(d.Id,_=>new Progress()).Stale(policy.Interval,policy.Timeout))stale++;
   }
   Stale=stale;
  }
@@ -66,12 +66,6 @@ sealed class ProbeSchedule(int step,SchedulerHealth.Progress? progress){
 // and retires loops. It never waits for a device reply or a database write.
 static class DeviceScheduler {
  record Worker(ProbeSchedule Schedule,CancellationTokenSource Cancel,Task Job);
- public static Task Run(Func<Config> settings,Func<Ping,Target,int,CancellationToken,Task> check,CancellationToken stop,
-  Func<Sample,CancellationToken,ValueTask>? gap=null,SchedulerHealth? health=null)=>
-  Run(settings,(ping,target,schedule,due,lag,token)=>{
-   health?.Started(target.Id,due,lag);
-   return check(ping,target,schedule.Step,token);
-  },stop,gap,health);
  public static async Task Run(Func<Config> settings,Func<Ping,Target,ProbeSchedule,long,long,CancellationToken,Task> check,CancellationToken stop,
   Func<Sample,CancellationToken,ValueTask>? gap=null,SchedulerHealth? health=null,Action<Exception>? onFailure=null,
   Func<Config,Target,int,ProbeSchedule?>? startSchedule=null){
@@ -81,7 +75,7 @@ static class DeviceScheduler {
    while(!stop.IsCancellationRequested){
     var cfg=settings();
     var active=cfg.Devices.Where(d=>!d.Paused).ToDictionary(d=>d.Id);
-    int Interval(Target d)=>d.Interval==0?cfg.Policy(d).Interval:d.Interval;
+    int Interval(Target d)=>cfg.Policy(d).Interval;
     foreach(var (id,w) in running.ToArray()){
      if(w.Job.IsCompleted){
       running.Remove(id);w.Cancel.Dispose();await w.Job;
@@ -678,7 +672,7 @@ static class Readings {
   foreach(var d in s.Devices){
    ct.ThrowIfCancellationRequested();
    var policy=s.Policy(d);
-   var step=d.Interval==0?policy.Interval:d.Interval;
+   var step=policy.Interval;
    long start=t-Math.Max(300,step+5)+1,cutoff=resumedAfter.GetValueOrDefault(d.Id);
    Summary? active=!d.Paused&&cutoff>0?new(start,t,1):null;
    var m=Read(c,s,d,start,t,60,false,ct,current:true,live:true,active:active,resumedAfter:cutoff);
@@ -697,7 +691,7 @@ static class Readings {
    if(checkError)m.Kind="error";
    if(!d.Paused&&tracking.TryGetValue(d.Id,out var progress)){
     m.Tracking=new{due=progress.Due,started=progress.Started,completed=progress.Completed,saved=progress.Saved,delayMs=progress.DelayMs,skipped=progress.Skipped};
-    if(progress.Stale(t,step,policy.Timeout))m.Kind="stale";
+    if(progress.Stale(step,policy.Timeout))m.Kind="stale";
    }
    stats.Add(d.Id,m);
   }
@@ -746,6 +740,25 @@ static class Readings {
    throw new Invalid("Export exceeded two minutes or free disk space ran low. Choose a smaller range.");
   }finally{budget.Cancel();monitor.GetAwaiter().GetResult();}
  }
+ // The three raw CSV transports share one ordered device traversal.
+ // The caller owns admission, snapshot, output stream and download lifetime.
+ public static void WriteRaw(TextWriter writer,SqliteConnection c,Config cfg,IEnumerable<Target> devices,
+   long from,long to,string filter,double threshold,bool current,CancellationToken ct,Action<int,long>? progress=null){
+  writer.WriteLine(CsvHeader);
+  int completed=0;
+  foreach(var d in devices){
+   ct.ThrowIfCancellationRequested();
+   string prefix=Cell(d.Name)+","+Cell(d.Ip)+",";
+   using var q=Query(c,d.Id,from,to,filter,threshold);using var rows=q.ExecuteReader();
+   var history=new PolicyHistory(c,cfg,d,current,ct:ct);
+   while(rows.Read()){
+    ct.ThrowIfCancellationRequested();
+    progress?.Invoke(completed,rows.GetInt64(0));
+    writer.WriteLine(CsvRow(prefix,rows,history.At(rows.GetInt64(4))));
+   }
+   completed++;
+  }
+ }
  public static async Task Csv(Db db,Config cfg,HttpContext ctx,int[] ids,long a,long z,string filter,double min,string filename,bool current=false,Action? validateSelection=null){
   var resp=ctx.Response;
   var storage=ExportStorage.For(db);
@@ -756,16 +769,7 @@ static class Readings {
     validateSelection?.Invoke();
     file=storage.Create(path);
     using var writer=new StreamWriter(file,new UTF8Encoding(true),65536,true){NewLine="\r\n"};
-    writer.WriteLine(CsvHeader);
-    foreach(var d in cfg.Devices.Where(x=>ids.Contains(x.Id))){
-     string prefix=Cell(d.Name)+","+Cell(d.Ip)+",";
-     using var q=Query(c,d.Id,a,z,filter,min);using var r=q.ExecuteReader();
-     var history=new PolicyHistory(c,cfg,d,current,ct:ct);
-     while(r.Read()){
-      ct.ThrowIfCancellationRequested();
-      writer.WriteLine(CsvRow(prefix,r,history.At(r.GetInt64(4))));
-     }
-    }
+    WriteRaw(writer,c,cfg,cfg.Devices.Where(d=>ids.Contains(d.Id)),a,z,filter,min,current,ct);
    });
    storage.BeginDownload();
    try{

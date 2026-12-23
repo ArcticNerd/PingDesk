@@ -234,10 +234,10 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
   if(pdf||png||req.Csv=="summary"){
    foreach(var d in devices){
     Message="Reading "+d.Name;Progress=5+45*reports.Count/devices.Length;
-    var step=d.Interval==0?cfg.Policy(d).Interval:d.Interval;
+    var policy=cfg.Policy(d);var step=policy.Interval;
     var bins=(int)Math.Clamp((req.To-req.From+step)/step,1,700);
     var stats=Readings.Read(c,cfg,d,req.From,req.To,bins,!png,Token,req.Current);
-    reports.Add(new(d,stats,cfg.Policy(d)));
+    reports.Add(new(d,stats,policy));
    }
   }
   Progress=52;Message="Preparing report";
@@ -288,20 +288,9 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
  }
  int done;
  void Raw(StreamWriter w,SqliteConnection c,Target[] selected){
-  w.WriteLine(Readings.CsvHeader);
-  foreach(var d in selected){
-   var prefix=Readings.Cell(d.Name)+","+Readings.Cell(d.Ip)+",";
-   using var q=Readings.Query(c,d.Id,req.From,req.To,req.Filter,req.Threshold);
-   using var r=q.ExecuteReader();
-   var history=new PolicyHistory(c,cfg,d,req.Current,ct:Token);
-   while(r.Read()){
-    Token.ThrowIfCancellationRequested();
-    var t=r.GetInt64(0);
-    Progress=55+(int)(44*(done+(t-req.From)/(double)(req.To-req.From+1))/devices.Length);
-    w.WriteLine(Readings.CsvRow(prefix,r,history.At(r.GetInt64(4))));
-   }
-   done++;
-  }
+  Readings.WriteRaw(w,c,cfg,selected,req.From,req.To,req.Filter,req.Threshold,req.Current,Token,
+   (index,t)=>Progress=55+(int)(44*(done+index+(t-req.From)/(double)(req.To-req.From+1))/devices.Length));
+  done+=selected.Length;
  }
  void Compare(StreamWriter w,SqliteConnection c){
   w.WriteLine("Timestamp (UTC) ["+req.Basis+" thresholds],"+string.Join(",",devices.Select(d=>Readings.Cell(d.Name+" ("+d.Ip+") ms"))));
