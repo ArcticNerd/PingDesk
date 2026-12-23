@@ -218,6 +218,11 @@ def seed_history(path, device):
     start = int(time.time()) - 600
     with closing(sqlite3.connect(path)) as db:
         high = db.execute("select high from ledger").fetchone()[0]
+        # Sparse comparison traces on the six additional paused fixtures.
+        others = [(device + i, start + i % 3, 10.25 + i, "", 1, high + i - 1, 250)
+                  for i in range(2, 8)]
+        db.executemany("insert into samples values(?,?,?,?,?,?,?)", others)
+        high += len(others)
         rows = [(device + 1, start + i // 2, i + 0.5, "", 1, high + i + 1, 100 + 500 * (i % 2))
                 for i in range(53)]
         rows += [(device, start, 7.25, "", 1, high + 54, 100),
@@ -330,6 +335,8 @@ def exercise(binary, folder, data, scheme, missing_graphics=False, build=None):
                     else:
                         request("/api/config", dict(cfg, devices=[]), 400)
                         cfg["devices"].append(dict(id=device+1, ip="192.0.2.1", name='Demo, "quoted"', groups=[], paused=True))
+                        cfg["devices"].extend(dict(id=device+i, ip=f"192.0.2.{i}", name=f"Trace {i}",
+                                                   groups=[], paused=True) for i in range(2, 8))
                         cfg["devices"][0]["info"] = dict(type="Router", notes="=example", url="javascript:alert(1)")
                         request("/api/config", cfg, 400)
                         assert len(request("/api/state")["config"]["devices"]) == 1
@@ -516,6 +523,18 @@ def check_exports(request, device, now, start, high, keep):
     fields = {"ids": [device, device + 1], "from": start, "to": start + 2, "current": True}
     def parse(data):
         return list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+
+    panel = dict(fields, ids=list(range(device, device + 8)), sections=["comparison"])
+    traces = parse(generate("csv", "comparison", **panel))
+    assert traces[0][1:3] == rows[0][1:3]
+    assert traces[0][3:] == [f"Trace {i} (192.0.2.{i}) ms" for i in range(2, 8)]
+    assert traces[1:] == [
+        row + [str(10.25 + i) if occurrence == 2 * (i % 3) else "" for i in range(2, 8)]
+        for occurrence, row in enumerate(expected)
+    ]
+    assert generate("png", "combined", **panel).startswith(b"\x89PNG")
+    assert generate("pdf", "combined", **panel).startswith(b"%PDF")
+    print("PASS: eight-device comparison CSV, sparse occurrence alignment, single PNG and PDF")
 
     direct = (f"/api/export?ids={device},{device+1}&from={start}&to={start+2}&current=true")
     baseline = parse(request(direct + "&filter=all&threshold=0"))
