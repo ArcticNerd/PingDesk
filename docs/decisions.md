@@ -377,3 +377,22 @@ startup and retry pending deletions. Validate the scratch ownership marker
 before adopting existing files. Preserve unmarked nonempty directories and
 report that export storage is unavailable. Health exposes current use, cleanup
 failures and read counters.
+
+## 029 · Record release inputs and keep licensing scopes distinct
+
+Keep each target's build manifest with its archive. Record source input
+hashes and the resolved tool and dependency versions so operators can
+compare the package with runtime and backup identities. Archive checksums
+cover the distributed bytes. The input fingerprint alone cannot establish
+the authenticity of a download.
+
+The owner chose to retain PingDesk's existing terms. Third-party notices
+describe bundled components and do not assign a license to PingDesk.
+
+## 030 · Test production paths and preserve historical evidence
+
+Exercise real schedule activation and device-aware reservations with
+synthetic probes. Keep the legacy numeric collisions field for API clients
+and signal that live collision tracking is unavailable. Continue reading
+historical collision records. Share raw CSV traversal across transports
+while retaining their separate resource lifetimes and comparison layout.

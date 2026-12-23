@@ -233,3 +233,14 @@ smoke tests exercise loopback HTTP and HTTPS, roles, readings, exports, restart,
 and backup. Hosted service checks exercise fresh installation and startup. The
 [roadmap](roadmap.md) tracks interrupted upgrades and sustained load. [Storage QA](../qa/Program.cs),
 [Package smoke test](../qa/smoke.py), [Development guide](../README.md#development).
+
+## Scheduling and reporting boundaries
+
+Scheduler reconciliation checks explicit device intervals before resolving
+inherited policy. Storage tests enter the device-aware reservation path.
+A zero in the legacy live collisions field has no measurement behind it
+when `collisionTracking` is false. Stored historical events remain valid.
+
+`Readings.WriteRaw` owns raw CSV headers, traversal, filtering and policy
+lookup. Each caller owns its snapshot, cancellation, scratch storage and
+download lifetime. Comparison CSV has separate row alignment rules.
