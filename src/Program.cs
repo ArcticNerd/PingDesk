@@ -453,19 +453,20 @@ app.MapGet("/api/events",async (HttpContext ctx,string ids,long from,long to,boo
   return Results.Ok(rows);
  });
 });
-app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold,bool? current)=>{
+app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold,bool? current,string? timeZone)=>{
  var s=db.State;
  var parts=ids.Split(',');var list=new int[parts.Length];
  for(int i=0;i<parts.Length;i++)if(!int.TryParse(parts[i],out list[i]))throw new Invalid("Invalid device ID.");
  var devices=Reports.ValidateSelection(s,list,from,to,Db.Time).ToDictionary(d=>d.Id);
  Reports.ValidateFilter(filter,threshold);
+ var zone=ExportTime.Resolve(timeZone);
  var names=list.Select(id=>devices[id]).Select(d=>d.Name+(d.Ip==d.Name?"":"_"+d.Ip));
  string name=Regex.Replace(string.Join("_vs_",names),@"[^\p{L}\p{N}.-]+","_");
  name=name[..Math.Min(135,name.Length)];
  Reports.RequireStorage(db);
  using var abort=app.Lifetime.ApplicationStopping.Register(c.Abort);
- await Readings.Csv(db,s,c,list,from,to,filter,threshold,$"PingDesk_{name}_pings_{ReportJob.Date(from,"yyyyMMdd-HHmmss")}_{ReportJob.Date(to,"yyyyMMdd-HHmmss")}_UTC.csv",current==true,
-  ()=>Reports.ValidateSelection(db.State,list,from,to,Db.Time));
+ await Readings.Csv(db,s,c,list,from,to,filter,threshold,$"PingDesk_{name}_pings_{zone.FileStamp(from)}_{zone.FileStamp(to)}_{zone.FileId}.csv",current==true,
+  ()=>Reports.ValidateSelection(db.State,list,from,to,Db.Time),zone);
 });
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
 app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});

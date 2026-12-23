@@ -7,8 +7,8 @@ let browser;
 before(async () => { browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL}); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, setup=()=>{}) {
-  const page = await browser.newPage();
+async function fixture(t, setup=()=>{}, options={}) {
+  const page = await browser.newPage(options);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
@@ -420,6 +420,70 @@ test('ordinary polls preserve the fixed history cursor and date bounds', async t
   await action('prevpage');
   await page.locator('#pd-content tr').filter({hasText:'#100'}).waitFor();
   assert.equal(model.history.at(-1).through,first.through);
+});
+test('export defaults to browser local and preserves the selected instants in UTC and custom previews', async t => {
+  const {page,action,model}=await fixture(t,undefined,{timezoneId:'America/Halifax'});
+  await page.setViewportSize({width:390,height:720});
+  const requests=[];
+  await page.route('**/api/reports',r=>{
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({json:{id:'fixture'}});
+  });
+  await page.route('**/api/reports/fixture',r=>r.fulfill({json:{state:'ready',name:'Fixture.pdf'}}));
+  await page.route('**/api/reports/fixture/file*',r=>r.fulfill({body:'Preview fixture'}));
+  await action('reports');
+  const form=page.locator('#pd-export'),mode=form.locator('[name=zoneMode]'),custom=form.locator('[name=customZone]');
+  const {from,to}=model.series.at(-1);
+  assert.equal(await mode.inputValue(),'local');
+  assert.match(await mode.locator('option:checked').innerText(),/America\/Halifax/);
+  assert.equal(await custom.isVisible(),false);
+  async function preview(zone){
+    const before=await mode.inputValue();
+    await form.getByRole('button',{name:'Preview PDF'}).click();
+    await page.getByRole('button',{name:'Edit options'}).click();
+    assert.equal(await mode.inputValue(),before);
+    const p=requests.at(-1);
+    assert.deepEqual([p.format,p.timeZone,p.from,p.to],['pdf',zone,from,to]);
+  }
+  await preview('America/Halifax');
+  await mode.selectOption('utc');
+  await preview('UTC');
+  await mode.selectOption('custom');
+  await custom.fill('Bad/Unknown');
+  await form.getByRole('button',{name:'Preview PDF'}).click();
+  await form.locator('[role=alert]').filter({hasText:/time zone/i}).waitFor({timeout:2000});
+  assert.equal(requests.length,2);
+  assert.ok(await form.locator('datalist option[value="America/Halifax"]').count());
+  await custom.fill('Australia/Adelaide');
+  await preview('Australia/Adelaide');
+  assert.equal(await custom.inputValue(),'Australia/Adelaide');
+  assert.equal(await form.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+  await form.locator('[name=format]').selectOption('both');
+  const request=page.waitForRequest('**/api/reports');
+  await form.getByRole('button',{name:'Export report'}).click();
+  const p=(await request).postDataJSON();
+  assert.deepEqual([p.format,p.timeZone,p.from,p.to],['both','Australia/Adelaide',from,to]);
+});
+test('export accepts a typed IANA name without a browser zone list and visibly falls back to UTC when local detection fails', async t => {
+  const {page,action}=await fixture(t);
+  await page.evaluate(()=>{
+    Intl.supportedValuesOf=undefined;
+    const format=Intl.DateTimeFormat;
+    Intl.DateTimeFormat=function(...args){
+      if(!args.length)throw Error('No local zone');
+      return new format(...args);
+    };
+  });
+  await action('image');
+  const form=page.locator('#pd-export'),mode=form.locator('[name=zoneMode]');
+  assert.equal(await mode.inputValue(),'utc');
+  assert.equal(await mode.locator('option[value=local]').evaluate(option=>option.disabled),true);
+  await mode.selectOption('custom');
+  await form.locator('[name=customZone]').fill('America/Chicago');
+  const request=page.waitForRequest('**/api/reports');
+  await form.getByRole('button',{name:'Export report'}).click();
+  const p=(await request).postDataJSON();
+  assert.deepEqual([p.timeZone,p.format],['America/Chicago','png']);
 });
 test('export keeps the seven-day period shown before a 59-second delay', async t => {
   const {page,model,action,metricValue} = await fixture(t);

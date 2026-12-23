@@ -10,7 +10,7 @@ fail() {
 
 check_packages() {
     missing=
-    for package in libfontconfig1 fonts-dejavu-core iputils-ping "$icu" "$ssl" libgssapi-krb5-2 libstdc++6 zlib1g; do
+    for package in libfontconfig1 fonts-dejavu-core iputils-ping "$icu" "$ssl" libgssapi-krb5-2 libstdc++6 zlib1g tzdata; do
         if ! dpkg-query -W -f='${db:Status-Status} ${Architecture}\n' "$package" 2>/dev/null |
             grep -Eq '^installed (amd64|all)$'; then
             missing="$missing $package"

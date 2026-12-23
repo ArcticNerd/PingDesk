@@ -3,6 +3,17 @@
 [PingDesk v1.3.6](releases/v1.3.6.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## Unreleased · Export time zones
+
+- Default to the browser zone and support UTC and custom output with unchanged
+  UTC range membership. Keep direct and queued API defaults compatible.
+- Check daylight-saving changes, fractional offsets, identical totals, every
+  CSV layout, PDF preview and PNG panels with [export QA](../qa/export_timezones.py).
+  Exercise browser selection separately in [dashboard QA](../qa/dashboard.cjs).
+- Recheck the Linux package and installed timezone database on a disposable
+  Linux host before release. The Windows tests and simulated installer checks
+  are independent of the running Phase 5 endurance study.
+
 ## v1.3.6 · Phase 4 build evidence and consistency
 
 | Audit task | Change and checks |

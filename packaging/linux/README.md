@@ -38,7 +38,7 @@ On supported Ubuntu versions, setup checks packages before installing or upgradi
 
 Use `sudo ./install.sh --no-install-deps` to manage packages yourself. If any are missing, setup lists them and stops before staging the service. The previous `--install-deps` flag still works.
 
-All three releases require `libfontconfig1`, `fonts-dejavu-core`, `iputils-ping`, `libgssapi-krb5-2`, `libstdc++6` and `zlib1g`, plus these runtime packages.
+All three releases require `libfontconfig1`, `fonts-dejavu-core`, `iputils-ping`, `libgssapi-krb5-2`, `libstdc++6`, `zlib1g` and `tzdata`, plus these runtime packages. Keep the timezone database current so the service can render named zones and daylight-saving transitions.
 
 | Ubuntu | ICU | OpenSSL |
 | --- | --- | --- |
@@ -62,7 +62,9 @@ Editing a device's details preserves its saved interval. Server warning and inte
 
 ### Use report and outage views
 
-Export from a graph to keep its displayed UTC period. Report data comes from the database when generation begins, so readings saved after the graph loaded can appear in the file. Ping filters apply to combined CSV, per-device CSV and the individual ping tables in PDF reports. Charts break lines across empty or interrupted buckets and mark the type of interruption. A bucket with both replies and an interruption can still show its measured point.
+Export from a graph to keep the period you selected. Files and previews use your browser's time zone by default, even on a remote server. Choose UTC or Custom to change the output. Custom accepts a named zone such as `Europe/London`. Date inputs stay in browser local time.
+
+Report data comes from the database when generation begins, so readings saved after the graph loaded can appear in the file. Ping filters apply to combined CSV, per-device CSV and the individual ping tables in PDF reports. Charts break lines across empty or interrupted buckets and mark the type of interruption. A bucket with both replies and an interruption can still show its measured point.
 
 Outage pages keep the same period and rows while you page. Choose **Refresh** for new incidents or after the view expires at 15 minutes. Lists and timelines show up to 10,000 recent incidents and include the exact count. When an outage report exceeds 10,000 matches, choose a shorter period or fewer devices.
 

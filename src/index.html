@@ -1167,6 +1167,14 @@ async function outagesMenu(first=false){const seq=++outageSeq;
  el('og').onchange=e=>{groupOutages=null;outGroup=+e.target.value;outPage=0;outagesMenu()};
  el('od').onchange=e=>{groupOutages=null;outDuration=+e.target.value;outPage=0;outagesMenu()}
 }
+// The server renders a named zone at each observation, including either side of a DST change.
+function exportZone(name){
+ try{
+  const zone=name===undefined?Intl.DateTimeFormat().resolvedOptions().timeZone:
+   new Intl.DateTimeFormat('en',{timeZone:name}).resolvedOptions().timeZone;
+  return zone&&/^[A-Za-z][A-Za-z0-9_+\/-]{0,63}$/.test(zone)?zone:''
+ }catch{return ''}
+}
 let activeExport=null;
 function reportDialog(opts={}){
  if(activeExport){watchReport(activeExport);return}
@@ -1185,7 +1193,9 @@ function reportDialog(opts={}){
  const range=opts.range||(current?'shown':String(day));
  const periods=[[3600,'Last hour'],[day,'Last 24 hours'],[7*day,'Last 7 days'],[30*day,'Last 30 days']].filter(([n])=>n<=state.keep*day||String(n)===range);
  const formats=[['pdf','PDF report'],['csv','CSV data'],['both','PDF + CSV (ZIP)'],['png','PNG graph']];
- const modes=[['combined','Combined pings · exact observations'],['individual','One file per device (ZIP)'],['summary','Summary statistics'],['comparison','Side by side · UTC second buckets'],['outages','Outage history']];
+ const modes=[['combined','Combined pings · exact observations'],['individual','One file per device (ZIP)'],['summary','Summary statistics'],['comparison','Side by side · one-second buckets'],['outages','Outage history']];
+ const localZone=exportZone(),initialMode=opts.zoneMode||'local';
+ const zones=[['local',localZone?'Local · '+localZone:'Local unavailable'],['utc','UTC'],['custom','Custom']];
  const filter=opts.viewFilter??(tab==='Ping history'&&current&&rowFilter!=='All pings'?rowFilter:'');
  const threshold=opts.threshold??minLatency;
  const unavailable=picked.filter(id=>!dev(id)).map(id=>({id,name:'Unavailable device #'+id,ip:''}));
@@ -1195,17 +1205,21 @@ function reportDialog(opts={}){
   [...state.devices,...unavailable].map(d=>'<label class="flex"><input name="ids" type="checkbox" value="'+d.id+'" '+(picked.includes(d.id)?'checked':'')+'><span class="cut">'+esc(d.name)+' <small>'+esc(d.ip)+'</small></span></label>').join('')+'</div></div>'+
   '<strong id="pd-rcount" class="teal"></strong>'+
   select('range','Time period',[...(current||shown?[['shown','Period shown in dashboard']]:[]),...periods,['full','Full history at export start'],['custom','Custom']],range)+
-  '<div id="pd-rdates">'+field('start','From · local time',inputTime(custom[0]),'datetime-local','step="1"')+field('end','To · local time',inputTime(custom[1]),'datetime-local','step="1"')+'</div><small id="pd-rtime"></small></div><div>'+
+  '<div id="pd-rdates">'+field('start','From · local time',inputTime(custom[0]),'datetime-local','step="1"')+field('end','To · local time',inputTime(custom[1]),'datetime-local','step="1"')+'</div><small id="pd-rtime"></small>'+
+  select('zoneMode','Export time zone',zones,!localZone&&initialMode==='local'?'utc':initialMode)+
+  '<div id="pd-rzone">'+field('customZone','Custom time zone',opts.customZone,'text','list="pd-zones" placeholder="America/Halifax" autocomplete="off" spellcheck="false" maxlength="64"')+'<datalist id="pd-zones"></datalist></div>'+
+  '<small>'+(localZone?'':'Local time zone unavailable. UTC is the default. ')+'The time zone applies to files and previews. Date inputs stay in local time.</small></div><div>'+
   select('basis','Latency classification',bases,(opts.current??shown?.current??useCurrent)?'current':'historical')+'<small>Historical uses the settings at probe start. Earlier readings may be unverified. Current uses settings at submission. Outages stay as recorded.</small>'+
   select('format','Format',formats,opts.format||'pdf')+'<div id="pd-rcsv">'+select('csv','CSV layout',modes,opts.csv||(current&&tab==='Outages'?'outages':current&&tab==='Statistics'?'summary':'combined'))+'</div>'+
   '<div id="pd-rpdf"><p>Include in PDF</p><div class="reportlist">'+sections.map(([k,v])=>tick(k,v,opts.sections?opts.sections.includes(k):k!=='raw'||!!filter)).join('')+'</div></div>'+
   '<label class="flex"><input type="checkbox" name="information" '+(opts.information?'checked':'')+'>Include device information and notes</label><small id="pd-infohint">Includes management URLs and device notes. CSV adds a device file in a ZIP. Activity entries are excluded.</small>'+
   '<small id="pd-rhint"></small>'+
   (filter?'<label class="flex"><input name="useFilter" type="checkbox" '+(opts.filter===undefined||opts.filter?'checked':'')+'>Filter individual readings · '+esc(filter)+(filter==='Above threshold'?' '+threshold+' ms':'')+'</label>':'')+
-  '<small>Files use UTC. Export data can include readings committed after the dashboard view loaded and before export generation starts. Downloads expire after 15 minutes.</small></div></div>'+
+  '<small>Export data can include readings committed after the dashboard view loaded and before export generation starts. Downloads expire after 15 minutes.</small></div></div>'+
   '<p class="err" role="alert" id="pd-rerror" hidden></p><div class="actions flex wrap">'+b('dismiss','Cancel')+'<button type="submit" name="preview" class="border">Preview PDF</button><button type="submit" class="primary">Export report</button></div></form>');
  el('dialog').classList.add('report');
  const form=el('export'),f=form.elements;
+ if(!localZone)f.zoneMode.options[0].disabled=true;
  const checks=Array.from(form.querySelectorAll('[name=ids]'));
  const ids=()=>{
   const v=f.scope.value,g=+f.group.value;
@@ -1237,11 +1251,16 @@ function reportDialog(opts={}){
   el('rgroup').hidden=f.scope.value!=='group';el('rchoose').hidden=f.scope.value!=='selected';
   el('rcsv').hidden=!['csv','both'].includes(fmt);el('rpdf').hidden=f.preview.hidden=!['pdf','both'].includes(fmt);
   el('rdates').hidden=f.range.value!=='custom';
+  el('rzone').hidden=f.zoneMode.value!=='custom';
+  // Older browsers without zone suggestions still accept a typed IANA name.
+  if(!el('rzone').hidden&&!el('zones').childElementCount&&globalThis.Intl?.supportedValuesOf){
+   el('zones').innerHTML=choices(Intl.supportedValuesOf('timeZone'))
+  }
   const [lo,hi]=period();el('rtime').textContent=f.range.value==='full'?'The full retained period is resolved when export generation starts.':Number.isFinite(lo+hi)?dateTime(lo)+' – '+dateTime(hi)+' local':f.range.value==='shown'?'Displayed period unavailable. Choose another period or reopen after the view loads.':'Choose valid local dates';
   el('rcount').textContent=ids().length+' of '+state.devices.length+' selected';
   f.information.parentElement.hidden=fmt==='png';el('infohint').hidden=fmt==='png'||!f.information.checked;
   const comparison=f.csv.value==='comparison'&&!el('rcsv').hidden;
-  el('rhint').textContent=[comparison?'Each UTC second pairs the first reading per device, then the second, and so on. A blank means that occurrence is absent. Use Combined pings for UTC fractions and reading IDs.':'',fmt==='png'?'Graphs split into a ZIP for more than eight devices.':'',f.useFilter?.checked?(unsupportedFilter(fmt,f.csv.value,new FormData(form).getAll('sections'))?filterError:'The filter applies to ping rows. Reports compute summaries, outages and graphs over the full period.'):''].filter(Boolean).join(' ')
+  el('rhint').textContent=[comparison?'Each UTC second pairs the first reading per device, then the second, and so on. A blank means that occurrence is absent. Use Combined pings for fractional seconds and reading IDs.':'',fmt==='png'?'Graphs split into a ZIP for more than eight devices.':'',f.useFilter?.checked?(unsupportedFilter(fmt,f.csv.value,new FormData(form).getAll('sections'))?filterError:'The filter applies to ping rows. Reports compute summaries, outages and graphs over the full period.'):''].filter(Boolean).join(' ')
  }
  el('rsearch').oninput=e=>checks.forEach(x=>x.parentNode.hidden=!x.parentNode.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
  for(const action of ['pickall','picknone'])form.querySelector('[data-do='+action+']').onclick=()=>{checks.forEach(x=>{if(action==='picknone'||!x.parentNode.hidden)x.checked=action==='pickall'});sync()};
@@ -1250,13 +1269,16 @@ function reportDialog(opts={}){
   e.preventDefault();const [from,to]=period(),preview=e.submitter===f.preview;
   const req={from,to,fullHistory:f.range.value==='full',current:f.basis.value==='current',information:f.information.checked,ids:ids(),scope:f.scope.value,group:f.scope.value==='group'?+f.group.value:0,range:f.range.value,format:f.format.value,csv:f.csv.value,sections:new FormData(form).getAll('sections'),filter:f.useFilter?.checked?filter:'',threshold};
   try{
+   const zoneMode=f.zoneMode.value,customZone=f.customZone.value.trim();
+   req.timeZone=zoneMode==='local'?localZone:zoneMode==='utc'?'UTC':exportZone(customZone);
+   if(!req.timeZone)throw Error('Enter a valid IANA time zone such as America/Halifax.');
    if(!req.ids.length)throw Error('Select at least one device.');
    if(req.ids.some(id=>!dev(id)))throw Error('A selected device is unavailable. Update the selection.');
    if(!Number.isFinite(from+to)||from>to)throw Error('Select a valid range within retained history.');
    if(req.filter&&unsupportedFilter(preview?'pdf':req.format,req.csv,req.sections))throw Error(filterError);
    if(form.dataset.busy)return;form.dataset.busy='1';
    const res=await api('reports',{...req,format:preview?'pdf':req.format});
-   activeExport={id:res.id,req:{...req,viewFilter:filter},preview};top();watchReport(activeExport)
+   activeExport={id:res.id,req:{...req,zoneMode,customZone,viewFilter:filter},preview};top();watchReport(activeExport)
   }catch(err){delete form.dataset.busy;el('rerror').textContent=err.message;el('rerror').hidden=false}
  }
 }

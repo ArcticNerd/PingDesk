@@ -706,11 +706,12 @@ static class Readings {
  public static string Cell(string? s){
   s??="";if(s.TrimStart().Length>0&&"=+-@".Contains(s.TrimStart()[0]))s="'"+s;return "\""+s.Replace("\"","\"\"")+"\"";
  }
- public const string CsvHeader="Device,Address,Timestamp (UTC),Latency_ms,Result,Reading_ID,Threshold_basis,Revision,Warning_ms,Critical_ms,Threshold_source";
- public static string CsvRow(string prefix,SqliteDataReader r,PolicyPoint point){
-  var time=DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(0)).UtcDateTime;
+ public static string CsvHeader=>RawHeader(ExportTime.Utc);
+ static string RawHeader(ExportTime zone)=>$"Device,Address,Timestamp ({zone.Id}),Latency_ms,Result,Reading_ID,Threshold_basis,Revision,Warning_ms,Critical_ms,Threshold_source";
+ static string CsvRow(string prefix,SqliteDataReader r,PolicyPoint point,ExportTime zone){
+  var time=zone.Stamp(r.GetInt64(0),r.IsDBNull(5)?null:r.GetInt32(5));
   var latency=r.IsDBNull(1)?"":r.GetDouble(1).ToString("R",CultureInfo.InvariantCulture);
-  return FormattableString.Invariant($"{prefix}{time:yyyy-MM-dd HH:mm:ss}{Fraction(r,5)},{latency},{Cell(point.Result(r))},{r.GetInt64(4)},{point.Basis},{(point.Revision==0?"":point.Revision.ToString())},{point.Limits?.Warn},{point.Limits?.Critical},{Cell(point.Source)}");
+  return FormattableString.Invariant($"{prefix}{time},{latency},{Cell(point.Result(r))},{r.GetInt64(4)},{point.Basis},{(point.Revision==0?"":point.Revision.ToString())},{point.Limits?.Warn},{point.Limits?.Critical},{Cell(point.Source)}");
  }
  public const long ExportReserve=ExportStorage.Reserve;
  // Pin one WAL snapshot only while producing the file, never in the job queue
@@ -745,8 +746,8 @@ static class Readings {
  // The three raw CSV transports share one ordered device traversal.
  // The caller owns admission, snapshot, output stream and download lifetime.
  public static void WriteRaw(TextWriter writer,SqliteConnection c,Config cfg,IEnumerable<Target> devices,
-   long from,long to,string filter,double threshold,bool current,CancellationToken ct,Action<int,long>? progress=null){
-  writer.WriteLine(CsvHeader);
+   long from,long to,string filter,double threshold,bool current,CancellationToken ct,ExportTime zone,Action<int,long>? progress=null){
+  writer.WriteLine(RawHeader(zone));
   int completed=0;
   foreach(var d in devices){
    ct.ThrowIfCancellationRequested();
@@ -756,12 +757,12 @@ static class Readings {
    while(rows.Read()){
     ct.ThrowIfCancellationRequested();
     progress?.Invoke(completed,rows.GetInt64(0));
-    writer.WriteLine(CsvRow(prefix,rows,history.At(rows.GetInt64(4))));
+    writer.WriteLine(CsvRow(prefix,rows,history.At(rows.GetInt64(4)),zone));
    }
    completed++;
   }
  }
- public static async Task Csv(Db db,Config cfg,HttpContext ctx,int[] ids,long a,long z,string filter,double min,string filename,bool current=false,Action? validateSelection=null){
+ public static async Task Csv(Db db,Config cfg,HttpContext ctx,int[] ids,long a,long z,string filter,double min,string filename,bool current=false,Action? validateSelection=null,ExportTime? zone=null){
   var resp=ctx.Response;
   var storage=ExportStorage.For(db);
   var path=storage.PathFor(Guid.NewGuid().ToString("N"));
@@ -771,7 +772,7 @@ static class Readings {
     validateSelection?.Invoke();
     file=storage.Create(path);
     using var writer=new StreamWriter(file,new UTF8Encoding(true),65536,true){NewLine="\r\n"};
-    WriteRaw(writer,c,cfg,cfg.Devices.Where(d=>ids.Contains(d.Id)),a,z,filter,min,current,ct);
+    WriteRaw(writer,c,cfg,cfg.Devices.Where(d=>ids.Contains(d.Id)),a,z,filter,min,current,ct,zone??ExportTime.Utc);
    });
    storage.BeginDownload();
    try{

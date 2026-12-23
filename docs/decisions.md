@@ -404,3 +404,15 @@ additional devices. This matches the number of traces in one PNG or PDF
 comparison panel. Use the same time bounds and bins for each series.
 Limit simultaneous reads to two so one dashboard does not take all three
 shared history permits. Export selection can still include more devices.
+
+## 032 · Choose the output time zone at export submission
+
+The dashboard defaults to browser local time and offers UTC and a custom
+IANA zone. Resolve the name once per job or direct CSV request. Convert each
+timestamp separately so both occurrences of a repeated hour remain distinct.
+The same choice applies to preview, graphics and CSV. Use numeric offsets
+for non-UTC timestamps and filesystem-safe names for downloads.
+
+Keep range inputs in the browser's local time and persist instants as before.
+This preserves the selected readings across formats and avoids changing
+existing clients that omit the time zone and expect UTC.

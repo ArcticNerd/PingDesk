@@ -28,12 +28,12 @@ cat > bin/dpkg-query <<'EOF'
 echo "$3" >> queries
 if [ ! -f ready ]; then
     case "$3" in
-        fonts-dejavu-core) exit 1 ;;
+        fonts-dejavu-core|tzdata) exit 1 ;;
         libicu*) echo 'installed i386'; exit ;;
     esac
 fi
 case "$3" in
-    fonts-dejavu-core) echo 'installed all' ;;
+    fonts-dejavu-core|tzdata) echo 'installed all' ;;
     libicu*) printf 'installed i386\ninstalled amd64\n' ;;
     *) echo 'installed amd64' ;;
 esac
@@ -55,7 +55,7 @@ reject() {
     fi
 }
 reject install.sh --no-install-deps
-grep -F 'Missing Ubuntu packages: fonts-dejavu-core libicu74' out
+grep -F 'Missing Ubuntu packages: fonts-dejavu-core libicu74 tzdata' out
 grep -F 'Install the listed packages manually' out
 [ ! -e apt.log ] && [ ! -e root/update.pending ] || exit 1
 
@@ -88,7 +88,7 @@ for version in 22.04 24.04 26.04; do
     printf 'ID=ubuntu\nVERSION_ID="%s"\n' "$version" >os-release
     rm -f queries
     PATH="$tmp/bin" sh dependencies.sh </dev/null
-    printf '%s\n' update "install -y --no-install-recommends --no-remove fonts-dejavu-core $icu" >expected
+    printf '%s\n' update "install -y --no-install-recommends --no-remove fonts-dejavu-core $icu tzdata" >expected
     cmp expected apt.log
     grep -Fx "$ssl" queries
     rm apt.log

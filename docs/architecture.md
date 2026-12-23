@@ -121,7 +121,7 @@ sequence. Views expire after at most 30 minutes or earlier when invalidated.
 [History API](../src/Program.cs), [View lifecycle](../src/Database.cs).
 
 Direct CSV uses the requested range, filters and threshold basis with its own
-read snapshot. It exports UTC timestamps, reading IDs, result labels and policy
+read snapshot. It exports formatted timestamps, reading IDs, result labels and policy
 provenance. The server writes a temporary file before sending the response so
 download speed cannot hold the database snapshot open. A report captures the
 submitted selection, UTC bounds, filters and configuration, then opens one
@@ -130,6 +130,16 @@ within retention at generation. The full-history option resolves the retained
 span when generation begins. The snapshot can include late commits whose
 timestamps are within the selected range. Comparison CSV aligns readings within
 UTC seconds by per-device sequence order. See [decision 020](decisions.md).
+
+The dashboard sends the detected browser time zone by default. The optional
+`timeZone` field in `POST /api/reports` and query parameter on `GET /api/export`
+accept UTC or a named IANA zone such as `America/Halifax`. Omitted or null
+means UTC for compatibility. Invalid or unavailable names return HTTP 400.
+The report status includes the resolved ID in `selection.timeZone`.
+[ExportTime](../src/ExportTime.cs) formats each instant using the server's
+time zone rules. Offsets can change inside a report. Selection, sort order,
+comparison buckets and durations are independent of presentation.
+
 `POST /api/reports` accepts `fullHistory: true` for a range resolved when
 file generation starts. For fixed ranges, jobs recheck the selected devices
 and retention bounds before writing a file. Direct `GET /api/export` requires

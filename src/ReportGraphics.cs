@@ -1,6 +1,5 @@
 using SkiaSharp;
 using Microsoft.Data.Sqlite;
-using static ReportJob;
 
 sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceReport> data,CancellationToken token){
  public const int PanelSize=8;
@@ -13,7 +12,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
  SKCanvas canvas=null!;
  SKDocument? document;
  int page;
- string Range=>Date(req.From)+"  –  "+Date(req.To)+" UTC";
+ string Range=>req.Zone.Stamp(req.From)+"  –  "+req.Zone.Stamp(req.To)+(req.Zone.IsUtc?" UTC":"");
  bool Has(string key)=>req.Sections.Contains(key);
  static string F(double? n)=>n?.ToString("0.###")??"—";
  static string Coverage(Summary m)=>m.Coverage is >99.999 and <100?">99.999":F(m.Coverage);
@@ -43,10 +42,12 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   canvas.Clear(SKColors.White);
   Rect(0,0,W,5,colors[0]);
   Text(req.Basis+" thresholds"+(data.Any(d=>d.Stats.Unverified>0)?" · Unverified legacy replies excluded from threshold counts":""),120,31,9,Muted,390);
-  Text("PingDesk",32,31,14,colors[0],150,true);Text(Range,515,31,10,Muted,300);
+  Text("PingDesk",32,31,14,colors[0],150,true);
+  Text(Range,515,31,req.Zone.IsUtc?10:9,Muted,300);
+  if(!req.Zone.IsUtc)Text(req.Zone.Id,515,45,9,Muted,300);
   Text(title,32,68,22,Ink,775,true);
   Rect(32,557,778,1,"D6E2E9");
-  Text("ICMP monitoring    /    UTC    /    "+data.Count+" device"+(data.Count==1?"":"s"),32,578,9,Muted);
+  Text("ICMP monitoring    /    "+(req.Zone.IsUtc?"UTC    /    ":"")+data.Count+" device"+(data.Count==1?"":"s"),32,578,9,Muted);
   Text("Includes readings committed by export start"+(req.HasFilter?" · Ping filter applies to individual readings":""),258,578,9,Muted,480);
   if(document!=null)Text("Page "+page,752,578,9,Muted);
  }
@@ -74,7 +75,10 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   }
   for(int j=0;j<=5;j++){
    long t=req.From+(req.To-req.From)*j/5;
-   Text(Date(t,req.To-req.From>=86400?"MM-dd HH:mm":"HH:mm:ss"),x0+w*j/5-24,bottom+15,8,Muted);
+   // The same local hour can occur twice. Label each tick with its own offset.
+   var label=req.Zone.Format(t,req.To-req.From>=86400?"MM-dd HH:mm":"HH:mm:ss");
+   if(!req.Zone.IsUtc)label+=" "+req.Zone.Offset(t);
+   Text(label,x0+w*j/5-(req.Zone.IsUtc?24:43),bottom+15,8,Muted,90);
   }
   if(!loss){
    Text("Dashed warning / dotted critical",213,top-17,8,Muted,142);
@@ -172,7 +176,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    if(Has("loss"))Graph([item],Has("graphs")?410:205,Has("graphs")?110:315,true);
   }
   if(Has("outages")){
-   int[] widths=[102,57,136,136,61,48,110,128];
+   int[] widths=req.Zone.IsUtc?[102,57,136,136,61,48,110,128]:[86,53,170,170,62,43,91,103];
    for(int i=0;i<Math.Max(1,events.Count);i+=17){
     Page("Outage history");
     Text("Full durations in seconds. ~ marks estimated durations. * marks legacy failed-check counts. Other counts are network failures.",32,91,9,Muted);
@@ -180,12 +184,12 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
     if(events.Count==0)Text("No outages recorded.",38,150);
     int y=144;
     foreach(var e in events.Skip(i).Take(17)){
-     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),Date(e.A)+(e.StartMs is int start?"."+start.ToString("000"):""),e.Z.HasValue?Date(e.Z.Value)+(e.EndMs is int end?"."+end.ToString("000"):""):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString()+(e.LegacyCount?"*":""),e.Why,e.Upstream??"—"]);y+=24;
+     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),req.Zone.Stamp(e.A,e.StartMs),e.Z.HasValue?req.Zone.Stamp(e.Z.Value,e.EndMs):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString()+(e.LegacyCount?"*":""),e.Why,e.Upstream??"—"]);y+=24;
     }
    }
   }
   if(Has("raw"))foreach(var item in data){
-   int[] widths=[225,120,130,295];int i=0;
+   int[] widths=req.Zone.IsUtc?[225,120,130,295]:[285,120,130,235];int i=0;
    using var q=Readings.Query(db,item.Device.Id,req.From,req.To,req.Filter,req.Threshold,"order by t desc,seq desc limit 100");
    using var r=q.ExecuteReader();
    var history=new PolicyHistory(db,cfg,item.Device,req.Current,ct:token);
@@ -193,9 +197,9 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
     if(i%17==0){
      Page("Ping history · "+item.Device.Name);
      Text(req.FilterLabel+" · Latest 100 matching readings per device. Use raw CSV for all matching readings.",32,93,10,Muted);
-     Row(120,widths,["Timestamp (UTC)","Reading ID","Latency (ms)","Result"],true);
+     Row(120,widths,["Timestamp ("+req.Zone.Id+")","Reading ID","Latency (ms)","Result"],true);
     }
-    Row(144+i%17*24,widths,[Date(r.GetInt64(0))+Readings.Fraction(r,5),r.GetInt64(4).ToString(),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),history.At(r.GetInt64(4)).Result(r)]);i++;
+    Row(144+i%17*24,widths,[req.Zone.Stamp(r.GetInt64(0),r.IsDBNull(5)?null:r.GetInt32(5)),r.GetInt64(4).ToString(),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),history.At(r.GetInt64(4)).Result(r)]);i++;
    }
    if(i==0){Page("Ping history · "+item.Device.Name);Text(req.FilterLabel+" · No matching readings.",32,93,10,Muted);}
   }

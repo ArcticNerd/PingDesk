@@ -138,8 +138,10 @@ period or fewer devices for an outage report with more than 10,000 matches.
 
 Export opens a device selector and range picker. When you export from a
 graph, its displayed dates stay fixed in the dialog. Choose PDF, CSV, both
-or PNG. Use Preview PDF to review and print. Reports use UTC. The dashboard
-uses browser local time. Graphs break at empty buckets and mark network
+or PNG. Use Preview PDF to review and print. Export time zone defaults to
+your browser's local time zone. Choose UTC or Custom to change the output.
+Date inputs stay in local time. Numeric offsets distinguish repeated hours
+during daylight-saving changes. Graphs break at empty buckets and mark network
 failures, pauses, skips, check errors and unknown coverage. A mixed bucket
 can still show a measured point. Use Outages > Export for group incidents. A report
 can include readings saved within the selected period before generation

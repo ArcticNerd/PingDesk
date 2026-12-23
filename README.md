@@ -98,11 +98,14 @@ Open **⋯** to copy the address, open an HTTP or HTTPS management link or read 
 
 1. Open **Export** from the dashboard or a device graph. Choose one device, a group, selected devices or all devices. Export from a graph to reuse its displayed time range. The dates stay fixed while the export dialog is open. You can also choose a preset or custom range.
 2. Choose **PDF** for a printable report, **CSV** for data, **PDF + CSV** for a ZIP, or **PNG** for a graph. CSV layouts include combined readings, per-device files, summary statistics, timestamp-aligned comparisons and outage history.
-3. Choose **Preview PDF** to inspect or print the report. Select **Edit options** to change sections. Reopen **View export** to check progress or cancel background work.
+3. **Export time zone** defaults to **Local**, the time zone detected by your browser. Select **UTC** for the original timestamp format or **Custom** to search for a named zone such as `America/Halifax`. If detection is unavailable, the dialog defaults to UTC.
+4. Choose **Preview PDF** to inspect or print the report. Select **Edit options** to change sections. Reopen **View export** to check progress or cancel background work.
 
 **Include device information and notes** is off by default. It adds device details, including management URLs and notes, to the PDF and a separate CSV in a ZIP. Activity entries are excluded.
 
-Reports use UTC. Statistics and charts use the full selected period. Graphs retain the peak of each time bucket. Dashboard graphs and PDF and PNG charts break lines across empty or interrupted buckets. Markers distinguish network failures, pauses, skipped checks, check errors and unknown coverage. A bucket with both replies and an interruption can still show its measured point. Comparison charts split after eight devices. Ping filters apply to combined and per-device CSV rows and to the **Individual pings** section of a PDF. Clear the ping filter to export PNG, summary CSV, comparison CSV or outage CSV. PDF ping tables show up to 100 recent matching readings per device. Use combined or per-device CSV for all matching readings.
+The time zone controls timestamps in files, previews and download names. Date inputs stay in browser local time. Changing the output zone keeps the same readings and durations. Outside UTC, numeric offsets distinguish repeated times during daylight-saving changes. In New York, for example, `01:30:00 -04:00` and `01:30:00 -05:00` are an hour apart. If a zone is unavailable on the server, select UTC or another supported zone.
+
+Statistics and charts use the full selected period. Graphs retain the peak of each time bucket. Dashboard graphs and PDF and PNG charts break lines across empty or interrupted buckets. Markers distinguish network failures, pauses, skipped checks, check errors and unknown coverage. A bucket with both replies and an interruption can still show its measured point. Comparison charts split after eight devices. Ping filters apply to combined and per-device CSV rows and to the **Individual pings** section of a PDF. Clear the ping filter to export PNG, summary CSV, comparison CSV or outage CSV. PDF ping tables show up to 100 recent matching readings per device. Use combined or per-device CSV for all matching readings.
 
 Comparison CSV pairs readings within each UTC second by reading sequence within each device. If one device has more readings in that second, the other columns are blank on the extra rows. Use a raw CSV layout when you need exact timestamps or reading IDs. Outage reports allow up to 10,000 matching incidents. For a larger result, select a shorter period or fewer devices.
 
@@ -246,6 +249,11 @@ Test the archive matching your current OS. The test starts a temporary loopback 
 
     python qa/smoke.py dist/PingDesk-v1.3.6-Windows-x64.zip
     python3 qa/smoke.py dist/PingDesk-v1.3.6-Linux-x64.tar.gz
+
+Run `python qa/export_timezones.py <published-executable>` for the dedicated
+export checks. Supply the extracted `App/PingDesk.exe` or `App/PingDesk` path.
+The test uses Python 3.12+, Pillow, pypdfium2 and IANA time zone data
+(`tzdata` on Windows). These are test dependencies only.
 
 Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.6`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
 
