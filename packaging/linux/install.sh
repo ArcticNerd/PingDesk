@@ -10,26 +10,17 @@ cd "$(dirname "$0")"
     echo "Extract the full Linux tar.gz with tar first." >&2; exit 1;
 }
 config=/etc/default/pingdesk
-access=--local
-protocol=--https
-if [ -f "$config" ]; then
-    if grep -qx 'PINGDESK_ACCESS=--lan' "$config"; then access=--lan; fi
-    if grep -qx 'PINGDESK_PROTOCOL=--http' "$config"; then protocol=--http; fi
-fi
-previous_protocol=$protocol
+requested_access=
+requested_protocol=
 deps=
 for flag in "$@"; do
     case "$flag" in
         --install-deps|--no-install-deps) deps=$flag ;;
-        --local|--lan) access=$flag ;;
-        --http|--https) protocol=$flag ;;
+        --local|--lan) requested_access=$flag ;;
+        --http|--https) requested_protocol=$flag ;;
         *) echo "Usage: sudo ./install.sh [--local|--lan] [--http|--https] [--install-deps|--no-install-deps]" >&2; exit 1 ;;
     esac
 done
-scheme=${protocol#--}
-if [ "$scheme" = http ]; then
-    echo "Warning: HTTP sends passwords and session cookies without encryption." >&2
-fi
 for tool in systemctl runuser flock; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
@@ -98,6 +89,26 @@ if [ -L "$root/current" ]; then
 elif [ -e "$root/current" ] || systemctl cat pingdesk.service >/dev/null 2>&1 || { id pingdesk >/dev/null 2>&1 && [ ! -f "$root/managed-account" ]; }; then
     echo "Check for a conflicting pingdesk account, unit or directory." >&2; exit 1
 fi
+# Only a fresh service gets LAN/HTTP. On upgrade the unit's fallback is local HTTPS.
+access=--local
+protocol=--https
+if [ -f "$config" ]; then
+    if grep -qx 'PINGDESK_ACCESS=--lan' "$config"; then access=--lan; fi
+    if grep -qx 'PINGDESK_PROTOCOL=--http' "$config"; then protocol=--http; fi
+elif [ "$existing" = --new-install ] && [ ! -e "$data/PingDesk.db" ]; then
+    access=--lan
+    protocol=--http
+fi
+previous_protocol=$protocol
+access=${requested_access:-$access}
+protocol=${requested_protocol:-$protocol}
+scheme=${protocol#--}
+if [ "$scheme" = http ]; then
+    echo "Warning: HTTP sends passwords and session cookies without encryption." >&2
+fi
+if [ "$access" = --lan ]; then
+    echo "Listening on all interfaces. Restrict TCP 8843 to trusted clients before first use." >&2
+fi
 sh ./dependencies.sh "$deps" 9>&-
 if ! id pingdesk >/dev/null 2>&1; then
     command -v useradd >/dev/null || { echo "Missing useradd for service account creation." >&2; exit 1; }
@@ -145,14 +156,10 @@ systemctl start pingdesk.service
 as_service --check-update "$id" "$protocol"
 trap - EXIT HUP INT TERM
 finish_record
-echo "PingDesk is running at $scheme://127.0.0.1:8843/"
-echo "Access: $access. Firewall rules have not been changed."
-if [ "$access" = --lan ] && [ "$scheme" = https ]; then
-    echo "Open https://SERVER:8843/ in your browser. Replace SERVER with this server's hostname."
-    echo "If the first administrator form asks for a code, run this on the server after opening the page:"
-    echo "  sudo cat /var/lib/pingdesk/first-admin.code"
+if [ "$access" = --lan ]; then
+    echo "Open $scheme://SERVER:8843/ in your browser. Replace SERVER with this server's name or IP address."
 else
-    echo "Open PingDesk in a browser on this server or use an SSH tunnel. Create the first administrator if prompted."
-    echo "From another computer, run: ssh -L 127.0.0.1:18843:127.0.0.1:8843 USER@SERVER"
-    echo "Keep SSH open and visit $scheme://127.0.0.1:18843/ in your browser."
+    echo "On this server, open $scheme://127.0.0.1:8843/ in your browser."
 fi
+echo "Create the first administrator now if prompted. Otherwise, sign in as usual."
+echo "Access: $access. Firewall rules have not been changed."
