@@ -81,8 +81,13 @@ history. Backups are written to a temporary file beside the destination. Checks
 cover SQLite integrity, required keys, sequence and device counters, settings
 and account shape before publication with schema and build metadata. Inspection
 of an unconfigured legacy copy permits missing settings tables. Startup and
-installer preflight require them. Rotation verifies the daily stamp and local
-date before counting or deleting any copy. [Database](../src/Database.cs),
+installer preflight require them.
+
+Maintenance checks two independent backup files about once per minute.
+Each period uses server local time, with Monday as the start of the week.
+The automatic backup preference lives in configuration and defaults to
+enabled if absent. See [decisions 009–011](decisions.md) for replacement,
+first-account creation and Windows service policy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 
 Windows and Linux installers stage and preflight the candidate. The readiness
@@ -92,7 +97,7 @@ of the previous installation and verified database. After acceptance, recovery
 preserves candidate data. Manual rollback pairs the matching executable with a
 copy of the verified pre-upgrade database in a clean data location. Preserve the
 current data directory and its SQLite sidecars separately. [Deployment](../src/Deployment.cs),
-[Windows installer](../src/Installer.cs), [Windows guide](../packaging/START%20HERE.txt),
+[Windows installer](../src/Installer.cs), [Windows policy](../src/WindowsPolicy.cs), [Windows guide](../packaging/START%20HERE.txt),
 [Linux installer](../packaging/linux/install.sh), [Linux guide](../packaging/linux/README.md).
 
 ## Release and verification

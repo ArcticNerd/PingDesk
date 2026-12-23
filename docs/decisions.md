@@ -78,7 +78,7 @@ from the small offline fixtures.
 
 ## 007 · Retain only backups known to be automatic
 
-A daily name is insufficient evidence of ownership. Match the calendar date
+**Dated rotation, superseded by 009.** A daily name is insufficient evidence of ownership. Match the calendar date
 against verified daily metadata in server local time. Preserve manual, upgrade,
 unmarked, inconsistent and future files. A collision at today's destination
 reports a backup error. Health rechecks metadata on cached files. Rotation uses
@@ -98,3 +98,47 @@ For compatibility, a legacy password-bearing request without an action still
 edits an exact existing username. A case-only mismatch returns a conflict.
 Refresh older dashboards after upgrading. Clients creating accounts should
 always specify `create` to prevent accidental replacement.
+
+## 009 · Replace only the daily and weekly automatic copies
+
+Keep one recovery point per day and one per week in fixed files `Daily.db`
+and `Weekly.db`. This bounds automatic storage while keeping a second
+recovery interval. Both can contain the same data on Monday. Leave older
+dated files and manual and upgrade backups untouched.
+
+With devices configured, each period becomes eligible from 02:00 local
+time. Weeks start Monday. Verify the existing file and its kind before
+replacement. Reject future periods, mismatched metadata and SQLite sidecars.
+Stage and verify the new copy beside the destination. Recheck the destination
+and configuration before switching files. A conflict in one file does not
+prevent the other schedule from running.
+
+Only administrators can change the shared switch. A missing preference
+defaults to enabled. A client omitting it on save preserves the previous
+choice. Disabling it leaves existing files and manual and upgrade operations
+intact. The configuration change requires no schema migration.
+
+## 010 · Create the first administrator from an interactive terminal
+
+A headless server can establish its first account without a browser on the
+host. The Linux installer prompts only for an interactive new installation
+with no accounts, bound to the pending installation ID. Unattended setup
+defers creation. The separate `--setup-admin` command requires a stopped
+instance, an existing store and no pending update. Passwords are entered
+twice with echo disabled. Browser setup still requires loopback. Both paths
+check for an empty account table inside the creation transaction. Account
+recovery remains a separate operation.
+
+## 011 · Preserve Windows service intent during upgrades
+
+Validate a stopped service behind the readiness gate, then stop it before
+acceptance. Preserve Manual or Automatic startup and require an administrator
+to enable a disabled service before updating. Supply default restart actions
+only when missing. After monitoring shutdown and writer drain, a fatal Windows
+service fault exits the process so the service manager can apply recovery.
+
+Check firewall ownership and scope before changing a rule. Windows removes
+rules by name, so ambiguous duplicates can affect unrelated access. Stop on
+ownership conflicts. Record the prior valid rule for rollback and the chosen
+access mode for recovery after acceptance. Native service, reboot and firewall
+tests remain necessary.

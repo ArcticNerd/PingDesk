@@ -13,7 +13,11 @@ Install.cmd as administrator. Confirm the update and choose your protocol
 and network access settings again. PingDesk migrates the existing database
 with its accounts and history to schema 122. Keep the previous package and
 verified database backup together for rollback. Refresh any open dashboards.
-Check for PingDesk v1.3.0 at the bottom of Settings.
+Check the build revision in Settings > Server health. If the service is
+Disabled, set its startup type to Manual before upgrading. Setup preserves
+Manual or Automatic startup. A stopped service starts briefly for readiness
+checks with monitoring and edits blocked, then stays stopped. Start it in
+Services when ready. A previously running service resumes after acceptance.
 
 FIRST INSTALL
 -------------
@@ -29,10 +33,12 @@ FIRST INSTALL
 6. Open Settings > User accounts to create a Viewer or Operator for each user.
 7. Share the address printed by setup, for example https://SERVER01:8843/
 
-The service starts automatically at boot. Closing a browser does not stop it.
+A fresh install starts at boot. Closing a browser does not stop monitoring.
 A remote browser cannot create the initial administrator. If you use Server
-Core, arrange a local first sign-in or use the administrator recovery command
-below from an elevated console on the server before sharing access.
+Core with no accounts, stop PingDesk in Services. From an elevated Command
+Prompt in this extracted package, run App\PingDesk.exe --setup-admin
+and enter a username, then enter the password twice. Restart PingDesk
+and sign in. For a forgotten password, see recovery below.
 
 BROWSER CERTIFICATE
 -------------------
@@ -131,6 +137,17 @@ all interfaces and creates a Windows Firewall rule for LocalSubnet on Domain
 and Private profiles. Existing firewall rules still apply. If users on another
 subnet need access, have IT restrict access to the intended client subnets.
 
+Setup checks the rule named PingDesk Web (8843) [PingDesk Installer].
+Setup removes its rule for server-only access or service removal.
+If setup reports conflicting rules, review ownership, duplicate names and
+scope in Windows Defender Firewall before retrying. Check other rules
+separately, including any unmarked rules left by an earlier installation.
+
+If service recovery actions are absent, setup configures restarts after
+15, 30 and 60 seconds, with the failure count reset after a day without
+failures. Existing recovery actions are preserved. Check the Recovery tab
+in Services and investigate repeated failures in the Application log.
+
 The SQLite database and its backups are unencrypted. They include network
 addresses, account names, password hashes and history. Protect them with file
 permissions. Passwords are stored as salted hashes. HTTPS protects sign-in in transit.
@@ -147,9 +164,18 @@ can permanently remove history. Previously created backups remain separate.
 
 BACKUP, RESTORE AND UPDATES
 ---------------------------
-With targets configured, the service checks hourly for a daily backup after
-02:00 server time. It keeps three verified daily database copies. Check
-Settings > Server health for the most recent daily backup and any errors.
+With devices configured, PingDesk checks about once a minute. From 02:00
+server time it writes Daily.db once a day and Weekly.db once a week in
+Backups. The week starts Monday. A missed run catches up at the next
+eligible check. Each verified copy replaces its own previous file. Allow
+space for both copies and a temporary full copy. Older dated backups
+remain on disk. Check Settings > Server health for both files and errors.
+
+Automatic backups default to on, including upgrades with no saved choice.
+To stop both schedules as an administrator, open Settings > Advanced
+settings, clear Automatic database backups and save. Existing files remain.
+Manual and upgrade backups still work.
+
 Right-click Backup.cmd and run as administrator for a separate manual copy.
 Manual backups are kept until you remove them. Keep a copy off the server.
 Backup files include accounts, device configuration and readings. Store any

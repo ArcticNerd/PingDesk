@@ -13,7 +13,9 @@ Monitor network devices from one Windows or Linux server and review the results 
 
 Both packages include .NET and SQLite. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.0)** · [Upgrade on Windows](#windows-maintenance-and-upgrades) · [Upgrade on Linux](packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.0)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md#maintain-and-upgrade)
+
+**Building from this checkout?** The source includes changes after v1.3.0. Use the current [Windows](packaging/START%20HERE.txt) or [Linux](packaging/linux/README.md) guide for a local build. The release downloads above use their tagged guides.
 
 ## How AI was used
 
@@ -61,6 +63,12 @@ Choose the devices, time range and report sections. Here, four access points sha
 - **Exports.** A report job uses one consistent database view for its PDF, charts and CSV. Raw CSV includes UTC timestamps, reading IDs, result labels and threshold provenance.
 - **Updates and backups.** Installers check the new application before pausing monitoring. Backups verify the stored configuration before publication and include database schema and build metadata.
 
+## Changes after v1.3.0 in this checkout
+
+- **Headless Linux setup.** A fresh interactive installation prompts for the first administrator before starting the service. Unattended installs defer account creation. For an installed server without accounts, use [interactive SSH setup or a browser through a tunnel](packaging/linux/README.md#first-login). Existing users sign in as usual.
+- **Automatic backups.** With devices configured, the server keeps one `Backups/Daily.db` and one `Backups/Weekly.db`. Each verified replacement overwrites its own file at the first opportunity from 02:00 server time each day or week starting Monday. Older dated files stay in place. Backups default to on for new and upgraded installations without a saved preference. Administrators can clear **Settings → Advanced settings → Automatic database backups** and save. This keeps existing files and allows manual and upgrade backups. Check **Settings → Server health** for both schedules and any errors.
+- **Windows upgrades.** Set a disabled service to Manual before upgrading. Setup briefly starts a stopped service to validate it, then leaves it stopped. It checks the installer-managed firewall rule and preserves configured service recovery actions.
+
 ## Configure devices and export reports
 
 ### Track upstream outages
@@ -101,7 +109,7 @@ Reports use UTC. Statistics use the original readings. Graphs retain the peak of
 - **Investigate an outage.** Zoom into a time range, compare two devices, and filter individual checks by failed replies or a latency threshold.
 - **Share results.** Preview a PDF, download a PNG graph, or export CSV files for multiple devices.
 - **Monitor on separate schedules.** Checks run independently for each device. The default interval is five seconds, with per-device settings from 1 to 3,600 seconds.
-- **Keep history locally.** PingDesk retains 90 days of readings by default and keeps three daily database backups once devices are configured.
+- **Keep history locally.** PingDesk retains 90 days of readings by default. The published v1.3.0 packages keep three daily backups once devices are configured. See [changes in this checkout](#changes-after-v130-in-this-checkout) for the new schedule.
 
 ## Choose HTTP or HTTPS
 
@@ -109,7 +117,7 @@ HTTPS is the default. You can opt into HTTP for an internal server. Both use por
 
 ## Install on Linux
 
-On Ubuntu 24.04 x64 with systemd, install the [Linux prerequisites](packaging/linux/README.md). Download both the archive and checksum above, then run these commands from the download folder.
+On Ubuntu 24.04 x64 with systemd, install the [Linux prerequisites](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md). Download both the archive and checksum above, then run these commands from the download folder.
 
 ```sh
 sha256sum -c PingDesk-v1.3.0-Linux-x64.tar.gz.sha256
@@ -118,7 +126,7 @@ cd PingDesk
 sudo ./install.sh --local --https
 ```
 
-Open `https://127.0.0.1:8843/` on the server, verify the certificate fingerprint printed by setup, and create an administrator. On a headless server, use the [SSH tunnel instructions](packaging/linux/README.md#first-login).
+Open `https://127.0.0.1:8843/` on the server, verify the certificate fingerprint printed by setup, and create an administrator. On a headless server, use the [SSH tunnel instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md#first-login).
 
 Use `--lan` to listen on all interfaces and `--http` for unencrypted HTTP. Restrict port 8843 to trusted clients yourself. The Linux installer leaves firewall rules unchanged. See the [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.0/packaging/linux/README.md) for first login over SSH, backups, upgrades and Windows migration.
 
@@ -152,7 +160,7 @@ All checks originate on the server. A missed reply can also mean a firewall or d
 
 Keep PingDesk on a trusted internal network. The application is unsigned. The SQLite database and backups contain network addresses, account names, password hashes, device notes, and history in unencrypted files. Restrict access to `%ProgramData%\PingDesk` and protect off-server copies.
 
-- **Back up** by running `Backup.cmd` as administrator. Check **Settings → Server health** for daily backup status and certificate expiry.
+- **Back up** by running `Backup.cmd` as administrator. Check **Settings → Server health** for backup status and certificate expiry.
 - **Upgrade** by making a manual backup, extracting the new ZIP to a new folder, and running `Install.cmd` as administrator. Confirm the update, choose the protocol and network access, and refresh the dashboard. Keep the previous package and backup for rollback.
 - **Remove the service** with `Remove Service.cmd`. Data and program folders remain on disk.
 
