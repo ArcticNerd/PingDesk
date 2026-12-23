@@ -2,7 +2,6 @@ using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using System.Net;
 using System.Text.RegularExpressions;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Collections.Concurrent;
 
@@ -21,7 +20,9 @@ record DeviceInfo(string Type="",string Location="",string Description="",string
 }
 record Target(int Id,string Ip,string Name,int[] Groups,int Interval=0,bool Paused=false,int Parent=0,Limits? Limits=null,DeviceInfo? Info=null);
 record Group(int Id,string Name,int Parent,Limits? Limits=null);
-record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] Devices,Group[] Groups,Limits? Limits=null){
+record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] Devices,Group[] Groups,Limits? Limits=null,bool? AutomaticBackups=null){
+ [System.Text.Json.Serialization.JsonIgnore]
+ public bool AutomaticBackupsEnabled=>AutomaticBackups??true;
  public Limits Policy(Target d,List<string>? trace=null){
   var options=new Limits(Interval:d.Interval);
   if(d.Interval!=0)trace?.Add("Device (interval)");
@@ -506,8 +507,8 @@ class Db {
  }
  public SqliteConnection Open(){var c=new SqliteConnection(connection);c.Open();using var q=c.Cmd("PRAGMA busy_timeout=20000;PRAGMA synchronous=NORMAL;PRAGMA temp_store=FILE;");q.ExecuteNonQuery();return c;}
  public sealed record BackupInfo(long Schema,string SourceBuild,string CreatedBy,string Kind,long CreatedUtc);
- static SqliteConnection OpenBackup(string path,SqliteOpenMode mode){
-  var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false}.ToString());
+ static SqliteConnection OpenBackup(string path,SqliteOpenMode mode,int timeout=30){
+  var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false,DefaultTimeout=timeout}.ToString());
   try{c.Open();return c;}catch{c.Dispose();throw;}
  }
  public static BackupInfo InspectBackup(string path){
@@ -540,8 +541,8 @@ class Db {
   }
  }
  public string Backup(string? dest=null,string kind="manual")=>Backup(dest,kind,null);
- string Backup(string? dest,string kind,long? created){
-  if(dest!=null&&(File.Exists(dest)||Directory.Exists(dest)))throw new Invalid("Choose a new backup filename.");
+ string Backup(string? dest,string kind,long? created,Action<string,string,BackupInfo>? publish=null){
+  if(publish==null&&dest!=null&&(File.Exists(dest)||Directory.Exists(dest)))throw new Invalid("Choose a new backup filename.");
   if(dest==null)Directory.CreateDirectory(BackupDir);
   var dir=dest==null?BackupDir:Path.GetDirectoryName(Path.GetFullPath(dest))!;
   var temp=Path.Combine(dir,$".pingdesk-{Guid.NewGuid():N}.partial");
@@ -570,8 +571,10 @@ class Db {
    if(InspectBackup(temp)!=info)throw new Invalid("Backup verification failed.");
    string prefix=kind=="upgrade"?$"Before-{SchemaVersion}":"Manual";
    var final=Path.GetFullPath(dest??Path.Combine(dir,$"{prefix}-schema{info.Schema}-by-v{AppVersion}-{DateTime.UtcNow:yyyyMMdd-HHmmss}Z-{Guid.NewGuid():N}.db"));
-   if(new[]{"","-wal","-shm","-journal"}.Any(s=>File.Exists(final+s)))throw new Invalid("Choose a new backup filename without existing SQLite files.");
-   PublishBackup(temp,final);
+   if(publish==null){
+    if(new[]{"","-wal","-shm","-journal"}.Any(s=>File.Exists(final+s)))throw new Invalid("Choose a new backup filename without existing SQLite files.");
+    PublishBackup(temp,final);
+   }else publish(temp,final,info);
    return final;
   }finally{
    foreach(string suffix in new[]{"","-wal","-shm","-journal"}){
@@ -580,66 +583,125 @@ class Db {
   }
  }
  string BackupDir=>Path.Combine(Folder,"Backups");
- // Custom backup destinations can look exactly like automatic backups. Require
- // a verified standalone daily copy for that local day before counting it.
- sealed record DailyFile(string Path,long Length,DateTime Written);
- volatile DailyFile? latest;
- DailyFile? rotated;
- static BackupInfo CachedMetadata(string path){
-  using var c=OpenBackup(path,SqliteOpenMode.ReadOnly);
+ sealed class BackupSlot(string name,string kind){
+  public string Name=>name;
+  public string Kind=>kind;
+  public volatile RollingBackup? Verified;
+  public DateTime Period(DateTime date)=>kind=="weekly"?date.Date.AddDays(-(((int)date.DayOfWeek+6)%7)):date.Date;
+ }
+ readonly BackupSlot Daily=new("Daily","daily"),Weekly=new("Weekly","weekly");
+ sealed record BackupFile(long Length,DateTime Created,DateTime Written);
+ sealed record RollingBackup(BackupFile File,BackupInfo Stamp);
+ sealed class BackupCollision(string path,Exception? inner=null):IOException(
+  $"Backup destination is occupied by an unverified file or SQLite sidecar: {path}",inner);
+ sealed class FutureBackup(string path):IOException($"Backup is from a future local period: {path}");
+ readonly object automaticBackupGate=new();
+ string SlotPath(BackupSlot slot)=>Path.Combine(BackupDir,slot.Name+".db");
+ static FileAttributes? Attributes(string path){
+  try{return File.GetAttributes(path);}
+  catch(FileNotFoundException){return null;}
+  catch(DirectoryNotFoundException){return null;}
+ }
+ static BackupFile? IdentifySlot(string path){
+  if(new[]{"-wal","-shm","-journal"}.Any(s=>Attributes(path+s)!=null))throw new BackupCollision(path);
+  var attrs=Attributes(path);
+  if(attrs==null)return null;
+  if((attrs.Value&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)throw new BackupCollision(path);
+  var file=new FileInfo(path);
+  if(file.Length==0)throw new BackupCollision(path);
+  return new(file.Length,file.CreationTimeUtc,file.LastWriteTimeUtc);
+ }
+ static BackupInfo ReadBackupStamp(string path){
+  using var c=OpenBackup(path,SqliteOpenMode.ReadOnly,timeout:1);
   return BackupMetadata(c,VersionOf(c));
  }
- static DailyFile? Identify(string path){
-  var file=new FileInfo(path);
-  if(!file.Exists||file.Attributes.HasFlag(FileAttributes.ReparsePoint)
-   ||File.Exists(path+"-wal")||File.Exists(path+"-shm")||File.Exists(path+"-journal"))return null;
-  return new(path,file.Length,file.LastWriteTimeUtc);
+ static RollingBackup? ReadSlot(string path,BackupSlot slot,bool verify=false){
+  var file=IdentifySlot(path);
+  if(file==null)return null;
+  BackupInfo stamp;
+  try{
+   stamp=verify?InspectBackup(path):ReadBackupStamp(path);
+   if(stamp.Kind!=slot.Kind||stamp.CreatedUtc<=0||file!=IdentifySlot(path))throw new BackupCollision(path);
+   _=DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc);
+  }catch(Exception e)when(e is Invalid or SqliteException or InvalidCastException or InvalidOperationException
+   or ArgumentOutOfRangeException or FormatException or OverflowException){
+   throw new BackupCollision(path,e);
+  }
+  return new(file,stamp);
  }
- IEnumerable<DailyFile> DailyCopies(DateTime today,bool useCache){
-  if(!Directory.Exists(BackupDir))yield break;
-  foreach(string path in Directory.EnumerateFiles(BackupDir,"Daily-????????.db").OrderDescending(StringComparer.Ordinal)){
-   var name=Path.GetFileName(path);
-   if(name.Length!=17||!DateTime.TryParseExact(name.Substring(6,8),"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)
-    ||day>today||name!="Daily-"+day.ToString("yyyyMMdd",CultureInfo.InvariantCulture)+".db")continue;
-   DailyFile? file;
-   try{
-    file=Identify(path);
-    if(file==null)continue;
-    var stamp=useCache&&file==latest?CachedMetadata(path):InspectBackup(path);
-    if(stamp.Kind!="daily"||DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc).LocalDateTime.Date!=day||file!=Identify(path))continue;
-   }catch(Exception e)when(e is Invalid or SqliteException or IOException or UnauthorizedAccessException
-    or InvalidCastException or InvalidOperationException or ArgumentOutOfRangeException or FormatException or OverflowException){
-    continue; // An unreadable or unrecognized file is never eligible for deletion.
+ string? LatestBackup(BackupSlot slot){
+  var verified=slot.Verified;
+  if(verified==null)return null;
+  var path=SlotPath(slot);
+  try{
+   var saved=DateTimeOffset.FromUnixTimeSeconds(verified.Stamp.CreatedUtc).LocalDateTime;
+   return slot.Period(saved)<=slot.Period(DateTime.Now)&&IdentifySlot(path)==verified.File?Path.GetFileName(path):null;
+  }
+  catch(Exception e)when(e is IOException or UnauthorizedAccessException){return null;}
+ }
+ public string? LatestBackup()=>LatestBackup(Daily);
+ public string? LatestWeeklyBackup()=>LatestBackup(Weekly);
+ internal void AutomaticBackup(DateTimeOffset now,CancellationToken stop=default){
+  lock(automaticBackupGate){
+   List<Exception> failures=[];
+   List<string> errors=[];
+   foreach(var slot in new[]{Daily,Weekly}){
+    stop.ThrowIfCancellationRequested();
+    try{RefreshBackup(slot,now,stop);}
+    catch(Exception e)when(e is not OperationCanceledException){
+     failures.Add(new IOException($"{slot.Name} backup failed.",e));
+     errors.Add(e switch{
+      BackupCollision=>$"{slot.Name} backup destination is occupied. Check Backups.",
+      FutureBackup=>$"{slot.Name} backup is dated in the future. Check the server clock and Backups.",
+      _=>$"{slot.Name} backup failed. Check disk space and the service log."
+     });
+    }
    }
-   yield return file;
+   lock(Gate)BackupError=State.AutomaticBackupsEnabled&&errors.Count>0?string.Join(" ",errors):null;
+   if(failures.Count>0)throw new AggregateException(failures);
   }
  }
- public string? LatestBackup(){
-  var newest=DailyCopies(DateTime.Today,true).FirstOrDefault();
-  latest=newest;
-  return newest==null?null:Path.GetFileName(newest.Path);
- }
- public void DailyBackup()=>DailyBackup(DateTimeOffset.Now);
- internal void DailyBackup(DateTimeOffset now){
-  var local=now.LocalDateTime;
-  if(local.Hour<2||!State.Devices.Any())return;
-  var path=Path.Combine(BackupDir,"Daily-"+local.ToString("yyyyMMdd",CultureInfo.InvariantCulture)+".db");
-  if(rotated?.Path==path&&rotated==DailyCopies(local.Date,true).FirstOrDefault())return;
-  if(!File.Exists(path)){
-   var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
-   if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
-   Directory.CreateDirectory(BackupDir);
-   Backup(path,"daily",now.ToUnixTimeSeconds());
-   latest=Identify(path); // Backup already inspected the staged copy.
+ void RefreshBackup(BackupSlot slot,DateTimeOffset now,CancellationToken stop){
+  var path=SlotPath(slot);
+  var cached=slot.Verified;
+  RollingBackup? previous;
+  try{
+   var identity=IdentifySlot(path);
+   previous=identity==cached?.File?cached:ReadSlot(path,slot,verify:true);
+   if(previous!=null){
+    var saved=DateTimeOffset.FromUnixTimeSeconds(previous.Stamp.CreatedUtc).LocalDateTime;
+    if(slot.Period(saved)>slot.Period(now.LocalDateTime))throw new FutureBackup(path);
+   }
+   slot.Verified=previous;
+  }catch{
+   slot.Verified=null;
+   throw;
   }
-  var copies=DailyCopies(local.Date,false).ToArray();
-  if(copies.FirstOrDefault()?.Path!=path)throw new IOException("Daily backup destination is occupied by an unverified file. Preserve it and check Backups.");
-  latest=copies[0];
-  foreach(var older in copies.Skip(3)){
-   if(Identify(older.Path)==older)File.Delete(older.Path);
+  if(now.LocalDateTime.Hour<2||!State.AutomaticBackupsEnabled||State.Devices.Length==0)return;
+  if(previous!=null){
+   var saved=DateTimeOffset.FromUnixTimeSeconds(previous.Stamp.CreatedUtc).LocalDateTime;
+   if(slot.Period(saved)==slot.Period(now.LocalDateTime))return;
+   slot.Verified=null;
+   if(ReadSlot(path,slot,verify:true)!=previous)throw new BackupCollision(path);
+   slot.Verified=previous;
   }
-  rotated=copies[0];
-  BackupError=null;
+  var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
+  if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
+  Directory.CreateDirectory(BackupDir);
+  Backup(path,slot.Kind,now.ToUnixTimeSeconds(),(temp,final,stamp)=>{
+   if(ReadSlot(final,slot)!=previous)throw new BackupCollision(final);
+   lock(Gate){
+    stop.ThrowIfCancellationRequested();
+    if(!State.AutomaticBackupsEnabled||State.Devices.Length==0)return;
+    if(IdentifySlot(final)!=previous?.File)throw new BackupCollision(final);
+    // Both paths are in the same directory. Keep the old name until the
+    // verified replacement can be installed by one filesystem operation.
+    if(previous==null)PublishBackup(temp,final);
+    else File.Move(temp,final,overwrite:true);
+    var published=IdentifySlot(final);
+    slot.Verified=published==null?null:new(published,stamp);
+   }
+  });
  }
  public void OnStart(){
   using var db=Open();
@@ -711,6 +773,11 @@ class Db {
    var old=State;
    if(old.Revision!=next.Revision)throw new Conflict();
    next.ValidateEnvelope();
+   next=next with{AutomaticBackups=next.AutomaticBackups??old.AutomaticBackups};
+   if(next.AutomaticBackupsEnabled!=old.AutomaticBackupsEnabled&&actor.Role!="Admin")
+    throw new Invalid("Only an administrator can change automatic backups.");
+   if(next.AutomaticBackupsEnabled==old.AutomaticBackupsEnabled)
+    next=next with{AutomaticBackups=old.AutomaticBackups};
    if(actor.Role!="Admin"&&(next.Keep!=old.Keep||next.Interval!=old.Interval||next.Limits!=old.Limits||next.Limit!=old.Limit||old.Devices.Any(x=>!next.Devices.Any(d=>d.Id==x.Id))))throw new Invalid("Only an administrator can remove devices or change server settings.");
    var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var ids=new HashSet<int>();
    foreach(var g in next.Groups){
@@ -758,7 +825,9 @@ class Db {
      if(current==null)resumedAfter.Remove(d.Id);
      else if(!current.Paused)resumedAfter[d.Id]=high;
     }
-    State=result;return result;
+    State=result;
+    if(!result.AutomaticBackupsEnabled)BackupError=null;
+    return result;
    }
   }
  }
