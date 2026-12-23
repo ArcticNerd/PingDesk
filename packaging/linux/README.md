@@ -29,9 +29,33 @@ Choose access and protocol independently. The installer remembers both choices i
 
 ## First login
 
-Open `https://127.0.0.1:8843/` on the server. For a headless server, forward the loopback port from your workstation with `ssh -N -L 18843:127.0.0.1:8843 user@server` and open `https://127.0.0.1:18843/` on the workstation. Substitute `http://` if you selected HTTP.
+**Fresh interactive installation.** From a console or interactive SSH session, run `sudo ./install.sh --local --https`. Before starting the service, setup asks for the first administrator username and password. Use 1–48 ASCII letters, digits, dots, underscores or hyphens for the name. Wait for each password prompt and enter the same 12–256 character password twice. Input is hidden. After installation, use that account to sign in.
 
-For HTTPS, compare the browser certificate's SHA-256 fingerprint with the installer output. Stop if they differ. Create the first administrator locally, then add `127.0.0.1` to test monitoring. For LAN users, share the server's DNS name and port. A trusted certificate matching that name can replace `/var/lib/pingdesk/server.pfx` while stopped. Use an empty-password PFX owned by pingdesk with mode 0600.
+**Unattended installation.** If standard input or output is redirected, setup starts the service and prints instructions for creating the first account later. Do this promptly. Anyone with access to a browser on the server or the ability to forward its loopback port could otherwise claim the first account.
+
+**Already installed with no accounts.** Upgrades skip the prompt. In an interactive SSH session on the server, use the following commands with a build that supports `--setup-admin`. Wait for setup to finish before starting the service again.
+
+```sh
+sudo systemctl stop pingdesk
+sudo -u pingdesk /opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --setup-admin
+sudo systemctl start pingdesk
+```
+
+The command requires an existing database, no accounts and exclusive access. Complete any interrupted update first. Enter the username and confirm the hidden password at the prompts. If accounts already exist, sign in or follow the password reset instructions below.
+
+### Open the dashboard
+
+On the server, open `https://127.0.0.1:8843/`. For a headless server, run this on your workstation, replacing `USER` and `SERVER` with your SSH login and host.
+
+```sh
+ssh -N -L 127.0.0.1:18843:127.0.0.1:8843 USER@SERVER
+```
+
+Keep SSH open and visit `https://127.0.0.1:18843/` on the workstation. If you use the tunnel printed by setup instead, its local port is 8843. Substitute `http://` if you selected HTTP. For HTTPS, compare the browser certificate's SHA-256 fingerprint with the installer output. Stop if they differ.
+
+Sign in or reload if you just created the account. With no accounts, you can also create the administrator directly in this loopback browser session while the service is running. A direct LAN connection shows setup instructions until an account exists. Add `127.0.0.1` to test monitoring.
+
+For LAN users, share the server's DNS name and port. A trusted certificate matching that name can replace `/var/lib/pingdesk/server.pfx` while stopped. Use an empty-password PFX owned by pingdesk with mode 0600.
 
 ## Maintain and upgrade
 
@@ -41,7 +65,13 @@ sudo journalctl -u pingdesk -n 50
 sudo -u pingdesk /opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --backup-now
 ```
 
-Keep the unencrypted database and backups private. Manual copies go into `/var/lib/pingdesk/Backups`. Save one off the server before updating. Extract the next archive in a new folder and rerun `sudo ./install.sh`. The installer retains data, accounts, prior program directories and protocol preferences.
+Keep the unencrypted database and backups private. Manual copies go into `/var/lib/pingdesk/Backups`. Save one off the server before updating. Extract the next archive in a new folder and rerun `sudo ./install.sh`. The installer retains data, accounts, prior program directories and protocol preferences. A successful installation or upgrade enables and starts the service, even if it was previously disabled or stopped. Plan for monitoring to resume. Refresh open dashboards after upgrading.
+
+### Automatic backups
+
+With devices configured, PingDesk checks about once a minute and writes `Daily.db` and `Weekly.db` in `/var/lib/pingdesk/Backups` at the first opportunity from 02:00 server time each day and each week starting Monday. Each verified copy replaces the previous copy of the same kind. Older dated backups, manual copies and upgrade backups remain on disk. Allow space for both files and a temporary full copy. Check **Settings → Server health** for both backups and errors.
+
+Automatic backups default to on, including for upgrades with no preference. As an administrator, clear **Settings → Advanced settings → Automatic database backups** and save to stop both schedules. Existing copies stay in place. Manual and upgrade backups still work.
 
 ### If setup fails
 
