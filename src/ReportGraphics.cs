@@ -20,7 +20,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   canvas.DrawRect(x,y,w,h,p);
  }
  void Text(string text,float x,float y,float size=10,string color=Ink,float width=750,bool bold=false){
-  using var face=SKTypeface.FromFamilyName(OperatingSystem.IsWindows()?"Segoe UI":"DejaVu Sans",bold?SKFontStyle.Bold:SKFontStyle.Normal);
+  using var face=SKTypeface.FromFamilyName(ExportGraphics.Family,bold?SKFontStyle.Bold:SKFontStyle.Normal);
   using var font=new SKFont(face,size);
   using var paint=new SKPaint{Color=Color(color),IsAntialias=true};
   if(font.MeasureText(text)>width){
@@ -185,7 +185,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   pdf.EndPage();pdf.Close();
  }
  void Information(){
-  using var face=SKTypeface.FromFamilyName(OperatingSystem.IsWindows()?"Segoe UI":"DejaVu Sans");
+  using var face=SKTypeface.FromFamilyName(ExportGraphics.Family);
   using var font=new SKFont(face,10);
   int y=560;
   foreach(var item in data){

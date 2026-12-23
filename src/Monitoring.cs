@@ -526,6 +526,7 @@ static class Readings {
   var latency=r.IsDBNull(1)?"":r.GetDouble(1).ToString("R",CultureInfo.InvariantCulture);
   return FormattableString.Invariant($"{prefix}{time:yyyy-MM-dd HH:mm:ss}{Fraction(r,5)},{latency},{Cell(point.Result(r))},{r.GetInt64(4)},{point.Basis},{(point.Revision==0?"":point.Revision.ToString())},{point.Limits?.Warn},{point.Limits?.Critical},{Cell(point.Source)}");
  }
+ public const long ExportReserve=256L*1024*1024;
  // Pin one WAL snapshot only while producing the file, never in the job queue
  // or while waiting for a download. The HTTP request has already validated cfg.
  public static void ExportSnapshot(Db db,CancellationToken stop,Action<SqliteConnection,CancellationToken> write){
@@ -534,7 +535,7 @@ static class Readings {
   using var budget=CancellationTokenSource.CreateLinkedTokenSource(stop);
   budget.CancelAfter(TimeSpan.FromMinutes(2));
   var drive=new DriveInfo(OperatingSystem.IsLinux()?db.Folder:Path.GetPathRoot(db.Folder)!);
-  const long reserve=256L*1024*1024;
+  const long reserve=ExportReserve;
   if(drive.AvailableFreeSpace<reserve)throw new Invalid("Insufficient free disk space for export.");
   async Task WatchSpace(){
    try{

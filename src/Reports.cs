@@ -18,12 +18,36 @@ static class Reports {
   if(!jobs.TryGetValue(id,out var job)||job.Owner!=(Session)c.Items["session"]!)throw new Invalid("Export expired. Start another export.");
   return job;
  }
+ static string? Storage(string folder){
+  try{
+   Directory.CreateDirectory(folder);
+   var drive=new DriveInfo(OperatingSystem.IsLinux()?folder:Path.GetPathRoot(Path.GetFullPath(folder))!);
+   if(drive.AvailableFreeSpace<Readings.ExportReserve)return "Free at least 256 MiB on the export volume.";
+   using var file=new FileStream(Path.Combine(folder,Path.GetRandomFileName()),FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
+   file.WriteByte(1);file.Flush();
+   return null;
+  }catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){
+   return "Check free space and service write permissions on the Exports directory.";
+  }
+ }
+ public static void RequireStorage(Db db){
+  if(Storage(Path.Combine(db.Folder,"Exports")) is string error)throw new Invalid(error);
+ }
+ public static async Task<object> Health(Db db){
+  var graphics=await ExportGraphics.Status;
+  var error=Storage(Path.Combine(db.Folder,"Exports"));
+  return new{graphics.GraphicsReady,graphics.GraphicsMessage,storageReady=error==null,storageMessage=error??"Export storage is writable."};
+ }
  public static void Map(WebApplication app,Db db){
   var folder=Path.Combine(db.Folder,"Exports");
-  Directory.CreateDirectory(folder);
-  foreach(var f in Directory.EnumerateFiles(folder,"*.tmp"))
-   if(Guid.TryParseExact(Path.GetFileNameWithoutExtension(f),"N",out _))File.Delete(f);
-  app.MapPost("/api/reports",(HttpContext c,ReportOptions req)=>{
+  try{
+   Directory.CreateDirectory(folder);
+   foreach(var f in Directory.EnumerateFiles(folder,"*.tmp"))
+    if(Guid.TryParseExact(Path.GetFileNameWithoutExtension(f),"N",out _))File.Delete(f);
+  }catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+   app.Logger.LogWarning(e,"Cannot prepare export directory");
+  }
+  app.MapPost("/api/reports",async (HttpContext c,ReportOptions req)=>{
    var cfg=db.State;
    var user=(Session)c.Items["session"]!;
    if(req.Ids is not {Length:>0 and <=500}||req.Sections==null||req.From>req.To||req.From<Db.Time-cfg.Keep*86400L-60||req.To>Db.Time+60||
@@ -32,6 +56,8 @@ static class Reports {
    var devices=cfg.Devices.Where(d=>req.Ids.Contains(d.Id)).ToArray();
    if(devices.Length!=req.Ids.Length)throw new Invalid("Refresh the device list.");
    if(req.Format is "pdf" or "both" && !req.Sections.Intersect(["summary","graphs","comparison","loss","outages","raw"]).Any())throw new Invalid("Choose PDF content.");
+   if(req.Format!="csv"&&await ExportGraphics.Status is {GraphicsReady:false} graphics)throw new Invalid(graphics.GraphicsMessage);
+   RequireStorage(db);
    var id=Guid.NewGuid().ToString("N");
    var j=new ReportJob(db,cfg,user,devices,req,Path.Combine(folder,id+".tmp"));
    lock(gate){
