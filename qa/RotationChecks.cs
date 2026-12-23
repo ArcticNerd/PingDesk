@@ -17,6 +17,12 @@ static class RotationChecks {
     using var q=c.Cmd("drop table pingdesk_backup");q.ExecuteNonQuery();
    }
    keep.Add(unmarked);
+   var invalid=db.Backup(FileAt("Daily-20010105.db"),"daily");
+   using(var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=invalid,Pooling=false}.ToString())){
+    c.Open();
+    using var q=c.Cmd("update pingdesk_backup set created_utc=NULL");q.ExecuteNonQuery();
+   }
+   keep.Add(invalid);
    foreach(string name in new[]{"Daily-20010104.db","Daily-20230229.db","Daily-ZZZZZZZZ.db","Daily-20200101.db.partial"}){
     File.WriteAllText(FileAt(name),"unrelated");keep.Add(FileAt(name));
    }
@@ -33,6 +39,13 @@ static class RotationChecks {
    }
    if(File.Exists(Daily(0))||Enumerable.Range(1,3).Any(i=>!File.Exists(Daily(i)))||!keep.All(File.Exists))
     throw new Exception("Daily rotation changed a protected file or retained the wrong count");
+   var modified=File.GetLastWriteTimeUtc(Daily(3));
+   using(var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Daily(3),Pooling=false}.ToString())){
+    c.Open();
+    using var q=c.Cmd("update pingdesk_backup set kind='manual'");q.ExecuteNonQuery();
+   }
+   File.SetLastWriteTimeUtc(Daily(3),modified);
+   if(db.LatestBackup()!=Path.GetFileName(Daily(2)))throw new Exception("Cached a changed backup kind");
    File.WriteAllText(Daily(3),"damaged");
    if(db.LatestBackup()!=Path.GetFileName(Daily(2)))throw new Exception("Cached a damaged backup");
    string conflict=db.Backup(Daily(4));

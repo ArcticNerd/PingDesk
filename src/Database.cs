@@ -424,11 +424,15 @@ class Db {
   if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup failed SQLite quick_check.");
   long schema=VersionOf(c);ValidateLayout(c,schema);
   CheckBackupSettings(c,schema);
+  return BackupMetadata(c,schema);
+ }
+ static BackupInfo BackupMetadata(SqliteConnection c,long schema){
   using var exists=c.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_backup'");
   if((long)exists.ExecuteScalar()! == 0)return new(schema,"unknown","unknown","unmarked",0);
   using var q=c.Cmd("select schema_id,source_build,created_by,kind,created_utc from pingdesk_backup where id=1");
   using var r=q.ExecuteReader();
-  if(!r.Read()||r.GetInt64(0)!=schema)throw new Invalid("Backup metadata does not match the database schema.");
+  if(!r.Read()||Enumerable.Range(0,5).Any(r.IsDBNull)||r.GetInt64(0)!=schema)
+   throw new Invalid("Incomplete or inconsistent backup metadata.");
   return new(schema,r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4));
  }
  // File.Move(overwrite:false) can race on Linux. Ask the kernel to test
@@ -490,6 +494,10 @@ class Db {
  sealed record DailyFile(string Path,long Length,DateTime Written);
  volatile DailyFile? latest;
  DailyFile? rotated;
+ static BackupInfo CachedMetadata(string path){
+  using var c=OpenBackup(path,SqliteOpenMode.ReadOnly);
+  return BackupMetadata(c,VersionOf(c));
+ }
  static DailyFile? Identify(string path){
   var file=new FileInfo(path);
   if(!file.Exists||file.Attributes.HasFlag(FileAttributes.ReparsePoint)
@@ -506,11 +514,10 @@ class Db {
    try{
     file=Identify(path);
     if(file==null)continue;
-    if(!useCache||file!=latest){
-     var stamp=InspectBackup(path);
-     if(stamp.Kind!="daily"||DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc).LocalDateTime.Date!=day||file!=Identify(path))continue;
-    }
-   }catch(Exception e)when(e is Invalid or SqliteException or IOException or UnauthorizedAccessException or InvalidCastException or ArgumentOutOfRangeException){
+    var stamp=useCache&&file==latest?CachedMetadata(path):InspectBackup(path);
+    if(stamp.Kind!="daily"||DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc).LocalDateTime.Date!=day||file!=Identify(path))continue;
+   }catch(Exception e)when(e is Invalid or SqliteException or IOException or UnauthorizedAccessException
+    or InvalidCastException or InvalidOperationException or ArgumentOutOfRangeException or FormatException or OverflowException){
     continue; // An unreadable or unrecognized file is never eligible for deletion.
    }
    yield return file;
@@ -526,7 +533,7 @@ class Db {
   var local=now.LocalDateTime;
   if(local.Hour<2||!State.Devices.Any())return;
   var path=Path.Combine(BackupDir,"Daily-"+local.ToString("yyyyMMdd",CultureInfo.InvariantCulture)+".db");
-  if(rotated?.Path==path&&rotated==Identify(path))return;
+  if(rotated?.Path==path&&rotated==DailyCopies(local.Date,true).FirstOrDefault())return;
   if(!File.Exists(path)){
    var drive=new DriveInfo(OperatingSystem.IsLinux()?Folder:Path.GetPathRoot(Folder)!);
    if(drive.AvailableFreeSpace<new FileInfo(Path.Combine(Folder,"PingDesk.db")).Length+1024L*1024*1024)throw new IOException("Insufficient space for backup.");
@@ -534,7 +541,7 @@ class Db {
    Backup(path,"daily",now.ToUnixTimeSeconds());
    latest=Identify(path); // Backup already inspected the staged copy.
   }
-  var copies=DailyCopies(local.Date,true).ToArray();
+  var copies=DailyCopies(local.Date,false).ToArray();
   if(copies.FirstOrDefault()?.Path!=path)throw new IOException("Daily backup destination is occupied by an unverified file. Preserve it and check Backups.");
   latest=copies[0];
   foreach(var older in copies.Skip(3)){
