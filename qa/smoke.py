@@ -1,4 +1,7 @@
 """Test the host platform's packaged release without installing a service. Python 3.12+."""
+import csv
+from contextlib import closing
+from datetime import datetime, timezone
 import hashlib
 import http.client
 import json
@@ -16,6 +19,9 @@ import io
 import tempfile
 import time
 import zipfile
+
+if not __debug__:
+    raise SystemExit("PingDesk smoke checks require Python assertions. Disable optimization.")
 
 
 def check(archive, root):
@@ -47,15 +53,16 @@ def check(archive, root):
 
 
 def check_monitoring_fault(binary, folder, data):
-    """Inject duplicate IDs into an isolated database before any probe starts."""
+    """Exhaust the sequence counter on the second loopback probe."""
     cmd = [binary, "--data", data, "--http", "--local", "--port", "0"]
     subprocess.run([*cmd, "--upgrade"], cwd=folder, check=True, timeout=15)
-    device = dict(id=1, ip="127.0.0.1", name="Fixture", groups=[])
+    device = dict(id=1, ip="127.0.0.1", name="Fixture", groups=[], interval=1)
     cfg = dict(revision=1, nextId=2, interval=5, keep=90, limit=100,
-               devices=[device, device], groups=[])
+               devices=[device], groups=[])
     db = sqlite3.connect(data / "PingDesk.db")
     try:
         db.execute("insert into config values(1,?)", (json.dumps(cfg),))
+        db.execute("update ledger set high=9223372036854775806")
         db.commit()
     finally:
         db.close()
@@ -63,6 +70,35 @@ def check_monitoring_fault(binary, folder, data):
                             stderr=subprocess.STDOUT)
     assert result.returncode != 0 and b"Monitoring scheduler stopped" in result.stdout
     print("PASS: unexpected scheduler failure stops the process with a failure code")
+
+
+def seed_history(path, device):
+    """Populate a fixed earlier window while the service is stopped."""
+    start = int(time.time()) - 600
+    with closing(sqlite3.connect(path)) as db:
+        high = db.execute("select high from ledger").fetchone()[0]
+        rows = [(device + 1, start + i // 2, i + 0.5, "", 1, high + i + 1, 100 + 500 * (i % 2))
+                for i in range(53)]
+        rows += [(device, start, 7.25, "", 1, high + 54, 100),
+                 (device, start + 2, 9.25, "", 1, high + 55, 100)]
+        db.executemany("insert into samples values(?,?,?,?,?,?,?)", rows)
+        db.execute("update ledger set high=?", (high + len(rows),))
+        db.commit()
+    return start, high + len(rows)
+
+
+def check_history(request, device, start, high):
+    through = request(f"/api/history-limit?id={device}&from={start}")["through"]
+    url = (f"/api/history?id={device}&from={start}&to={start+26}&through={through}"
+           "&filter=all&threshold=0")
+    first = request(url + "&page=0")
+    assert len(first) == 51
+    cursor = first[49]
+    second = request(url + f"&page=1&beforeTime={cursor[0]}&beforeId={cursor[3]}")
+    assert second[0] == first[50] and len(second) == 3
+    for i, row in enumerate(reversed(first[:50] + second)):
+        assert row[:5] == [start + i // 2, i + 0.5, "", str(high - 54 + i),
+                          ".600" if i % 2 else ".100"]
 
 
 def exercise(binary, folder, data, scheme):
@@ -73,6 +109,9 @@ def exercise(binary, folder, data, scheme):
     cmd = [binary, "--data", data]
     user = dict(name="tester", role="Admin", password=secrets.token_urlsafe(24))
     for first in (True, False):
+        path = data / "PingDesk.db"
+        if not first:
+            start, high = seed_history(path, device)
         args = ["--local"] if first else []
         if not secure:
             args.append("--http")
@@ -157,8 +196,14 @@ def exercise(binary, folder, data, scheme):
             for _ in range(30):
                 state = request("/api/state")
                 metrics = state["stats"][str(device)]
-                if metrics["success"] >= 2:
+                if first and metrics["success"] >= 2:
                     break
+                if not first:
+                    with closing(sqlite3.connect(path)) as db:
+                        fresh = db.execute("select * from samples where id=? and seq>? and r is not null "
+                                           "order by seq limit 1", (device, high)).fetchone()
+                    if fresh:
+                        break
                 time.sleep(0.5)
             else:
                 raise RuntimeError("Loopback failed: " + metrics["why"])
@@ -166,7 +211,8 @@ def exercise(binary, folder, data, scheme):
             csv = request(f"/api/export?ids={device}&from={now-90}&to={now}&filter=all&threshold=0")
             assert b"Success" in csv
             if not first:
-                check_exports(request, device, now)
+                check_history(request, device + 1, start, high)
+                check_exports(request, device, now, start)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -175,17 +221,19 @@ def exercise(binary, folder, data, scheme):
     subprocess.run([*cmd, "--backup", backup], check=True)
     db = sqlite3.connect(backup)
     try:
-        assert db.execute("select count(*) from samples where r is not null").fetchone()[0] >= 2
+        assert db.execute("select * from samples where id=? and seq=?", (device, fresh[5])).fetchall() == [fresh]
     finally:
         db.close()
     print(f"PASS: checksum, {scheme}, admin setup, loopback ICMP, CSV, restart and SQLite backup")
 
 
-def check_exports(request, device, now):
+def check_exports(request, device, now, start):
     def generate(fmt, layout, information=False):
         payload = dict(ids=[device], format=fmt, csv=layout, information=information,
                        sections=["summary", "comparison", "graphs", "loss", "outages", "raw"],
                        **{"from": now-90, "to": now})
+        if layout == "comparison":
+            payload.update({"ids": [device, device + 1], "from": start, "to": start + 2})
         job = "/api/reports/" + request("/api/reports", payload)["id"]
         for _ in range(200):
             state = request(job)
@@ -201,7 +249,13 @@ def check_exports(request, device, now):
         assert files.testzip() is None and len(files.namelist()) == 2
         assert any(name.endswith(".pdf") for name in files.namelist())
         assert any(name.endswith(".csv") for name in files.namelist())
-    assert b"Timestamp (UTC)" in generate("csv", "comparison")
+    rows = list(csv.reader(io.StringIO(generate("csv", "comparison").decode("utf-8-sig"))))
+    assert rows[0][0].startswith("Timestamp (UTC)") and len(rows[0]) == 3
+    expected = []
+    for i, value in enumerate(["7.25", "", "", "", "9.25", ""]):
+        stamp = datetime.fromtimestamp(start + i // 2, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        expected.append([stamp, value, str(i + 0.5)])
+    assert rows[1:] == expected, rows
     with zipfile.ZipFile(io.BytesIO(generate("both", "combined", True))) as files:
         info = files.read("Device information.csv")
         assert b"Unit A" in info and b"'=example" in info and b"Example maintenance" not in info

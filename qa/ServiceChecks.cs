@@ -1,6 +1,12 @@
-using Microsoft.Extensions.Logging.Abstractions;
-
 static class ServiceChecks {
+ sealed class TestLog:ILogger<Monitoring>{
+  public readonly List<string> Critical=[];
+  public IDisposable? BeginScope<TState>(TState state) where TState:notnull=>null;
+  public bool IsEnabled(LogLevel level)=>true;
+  public void Log<TState>(LogLevel level,EventId id,TState state,Exception? error,Func<TState,Exception?,string> format){
+   if(level==LogLevel.Critical)Critical.Add(format(state,error));
+  }
+ }
  sealed class WorkerFailure():Exception("Synthetic probe failure");
  sealed class FaultingMonitor(Db db,ILogger<Monitoring> log):Monitoring(db,log){
   protected override Task Probe(System.Net.NetworkInformation.Ping ping,Target d,int step,long due,long lag,CancellationToken stop)
@@ -8,7 +14,7 @@ static class ServiceChecks {
  }
  public static async Task Run(){
   var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","service-"+Guid.NewGuid()));
-  var logger=NullLogger<Monitoring>.Instance;
+  var logger=new TestLog();
   using(var normal=new Monitoring(db,logger)){
    await normal.StartAsync(default);
    await normal.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
@@ -79,7 +85,8 @@ static class ServiceChecks {
   catch(WorkerFailure){}
   try{await failed.WaitAsync(TimeSpan.FromSeconds(5));throw new Exception("Storage failure hidden");}
   catch(Microsoft.Data.Sqlite.SqliteException){}
-  if(writer.Backlog!=3)throw new Exception("Incorrect unsaved record count");
+  if(writer.Backlog!=3||logger.Critical.Count(m=>m=="Monitoring writer stopped with 3 unsaved records")!=1)
+   throw new Exception("Incorrect unsaved record count or missing critical log");
   Console.WriteLine("PASS: FIFO recovery after cancellation, failed final write surfaced and blocked producer released");
  }
 }

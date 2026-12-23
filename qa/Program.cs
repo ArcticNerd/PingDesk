@@ -40,8 +40,22 @@ if(state.GetProperty("21").GetProperty("kind").GetString()!="off"||
  state.GetProperty("23").GetProperty("upstream").GetString()!="Router")throw new Exception("Dependency status");
 var correlated=Readings.Correlate(c,tree,Readings.Events(c,t-12,t,[23]),default);
 if(correlated.Single().Upstream!="Router")throw new Exception("Incident correlation");
-db.Append([new(23,t+1,4,"",10)]);
-if(Readings.Read(c,tree,leaf,t,t+1,2,true,default).Success!=1)throw new Exception("Child stopped probing");
+// Drive the real scheduler while the parent is down. Only the probe is simulated.
+using(var childDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(5))){
+ var observed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+ var run=DeviceScheduler.Run(()=>db.State,(_,target,step,due,lag,ct)=>{
+  if(target.Id==leaf.Id){
+   var reservation=db.BeginProbe(target.Id,due,lag)??throw new Exception("Child not active");
+   db.FinishProbe(target.Id,reservation.Sequence);
+   db.Append([new(leaf.Id,t+1,4,"",step){Sequence=reservation.Sequence}]);
+   observed.SetResult();
+  }
+  return Task.CompletedTask;
+ },childDeadline.Token);
+ try{await observed.Task.WaitAsync(childDeadline.Token);}
+ finally{childDeadline.Cancel();await run;}
+ if(Readings.Read(c,tree,leaf,t,t+1,2,true,default).Success!=1)throw new Exception("Child stopped probing");
+}
 Console.WriteLine("PASS: thresholds, cycle rejection, multi-level dependency status and outage correlation");
 
 await ProbeTests.Run(new Db(Path.Combine(db.Folder,"probes")),user);

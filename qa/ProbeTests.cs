@@ -35,6 +35,18 @@ static class ProbeTests {
   if(csv.ReadLine()!=null)throw new Exception("Gap exported as a probe");
   Console.WriteLine("PASS: ICMP loss, DNS/local errors, compressed gaps, coverage, recovery and CSV");
 
+  // A slow probe reserved before the high watermark must stay out of an older view.
+  var slow=db.BeginProbe(5)!.Value.Sequence;
+  var fast=db.BeginProbe(5)!.Value.Sequence;
+  db.Append([new(5,t,21,"",5){Sequence=fast}]);
+  var frozen=db.History.Freeze(cfg,5,t);
+  db.Append([new(5,t,22,"",5){Sequence=slow}]);
+  var old=db.History.Resolve(frozen,5,cfg.Revision);
+  var refreshed=db.History.Resolve(db.History.Freeze(cfg,5,t),5,cfg.Revision);
+  if(old.High!=fast||!old.Late.SequenceEqual([slow])||refreshed.High!=fast||refreshed.Late.Length!=0)
+   throw new Exception("Late reading changed frozen history or was excluded after refresh");
+  Console.WriteLine("PASS: history excludes a late lower sequence until refresh");
+
   // Reserve before pausing. Same-second saves must use probe order, not wall time.
   t=Db.Time;
   long tick=Environment.TickCount64;
