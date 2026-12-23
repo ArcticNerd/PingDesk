@@ -5,7 +5,10 @@ using static ReportJob;
 sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceReport> data,CancellationToken token){
  const int W=842,H=595;
  static readonly string[] colors=["087F77","6951B9","BE5621","2871B6","B6326D","567926","925026","374557"];
- const string Ink="17293B",Muted="506477",Red="BE3C39";
+ static readonly (Func<Bin,bool> Present,string Label,string Color)[] gapMarkers=[
+  (b=>b.L>0,"Network failures","BE3C39"),(b=>b.P>0,"Paused","6951B9"),
+  (b=>b.Skipped>0,"Skipped","657687"),(b=>b.Errors>0,"Check errors","2871B6"),(b=>b.Unknown,"Unknown","A65D00")];
+ const string Ink="17293B",Muted="506477";
  SKCanvas canvas=null!;
  SKDocument? document;
  int page;
@@ -57,7 +60,12 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   float bottom=top+h;
   double peak=loss?100:Math.Max(.001,items.Max(d=>Math.Max(d.Stats.Max??0,d.Stats.Thresholds.Select(p=>p.Limits!.Critical).DefaultIfEmpty().Max()))*1.06);
   Text(loss?"Packet loss (%)":"Peak latency (ms)",32,top-17,11,Ink,210,true);
-  if(!loss)Text("Red ticks mark missed replies",621,top-17,9,Red);
+  int markerX=383;
+  foreach(var (present,label,color) in gapMarkers){
+   if(!items.Any(d=>d.Stats.Bins.Any(present)))continue;
+   Rect(markerX,top-10,7,2,color);Text(label,markerX+10,top-6,8,Muted);
+   markerX+=label.Length*4+21;
+  }
   for(int j=0;j<=4;j++){
    float y=bottom-j*h/4;
    Rect(x0,y,w,1,"DDE6EB");Text(F(peak*j/4),32,y+3,8,Muted,49);
@@ -97,17 +105,23 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   for(int i=0;i<items.Count;i++){
    var item=items[i];var bins=item.Stats.Bins;var col=colors[i%colors.Length];
    using var stroke=new SKPaint{Color=Color(col),StrokeWidth=1.45f,IsAntialias=true};
-   int last=-1;SKPoint prev=default;
+   SKPoint? prev=null;
    for(int j=0;j<bins.Length;j++){
-    var b=bins[j];if(b.Unknown)last=-1;if(b.N+b.L==0)continue;
+    var b=bins[j];
     float x=x0+w*(j+.5f)/bins.Length;
-    if(!loss&&b.L>0){Rect(x-1,top,2,8,Red);last=-1;}
-    if(!loss&&b.Peak==null)continue;
+    float width=w/bins.Length;
+    bool gap=false;
+    for(int mark=0;mark<gapMarkers.Length;mark++){
+     var (present,_,color)=gapMarkers[mark];
+     if(!present(b))continue;
+     Rect(x-width/2,top+1+mark*3,Math.Max(1,width),2,color);gap=true;
+    }
+    if(gap)prev=null;
+    if(loss?b.N+b.L==0:b.Peak==null){prev=null;continue;}
     double value=loss?100d*b.L/(b.N+b.L):b.Peak!.Value;
     var pt=new SKPoint(x,bottom-(float)(value/peak*h));
-    var step=item.Device.Interval==0?item.Policy.Interval:item.Device.Interval;
-    if(last>=0&&(j-last-1)*(req.To-req.From+1)<=step*bins.Length*2L)canvas.DrawLine(prev,pt,stroke);
-    canvas.DrawCircle(pt,1.4f,stroke);last=j;prev=pt;
+    if(prev is SKPoint previous)canvas.DrawLine(previous,pt,stroke);
+    canvas.DrawCircle(pt,1.4f,stroke);prev=gap?null:pt;
    }
   }
  }
