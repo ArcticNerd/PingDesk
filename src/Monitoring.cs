@@ -452,10 +452,38 @@ class Summary {
 record Incident(int Id,long A,long? Z,string Why,int Lost,long? Ended,long Last,string? Upstream=null,long Key=0,int? StartMs=null,int? EndMs=null,long DurationMs=0,bool Uncertain=false);
 static class Readings {
  public static string Fraction(SqliteDataReader r,int i)=>r.IsDBNull(i)?"":"."+r.GetInt32(i).ToString("000");
- public static List<Incident> Events(SqliteConnection c,long a,long z,int[] ids,int cap=10000,long? tick=null){
-  List<Incident> rows=[];if(ids.Length==0)return rows;
-  using var q=c.Cmd($"select id,a,z,reason,lost,ended,last,incident,start_ms,end_ms,case when z is null and ended is null then max(0,{tick??Environment.TickCount64}-tick) else elapsed end,uncertain from incidents where id in ({string.Join(",",ids)}) and min(a,coalesce(z,ended,a))<=$z and max(a,coalesce(z,ended,$z))>=$a order by a desc,incident desc limit {cap}",("$a",a),("$z",z));
-  using var rd=q.ExecuteReader();while(rd.Read())rows.Add(new(rd.GetInt32(0),rd.GetInt64(1),rd.IsDBNull(2)?null:rd.GetInt64(2),rd.GetString(3),rd.GetInt32(4),rd.IsDBNull(5)?null:rd.GetInt64(5),rd.GetInt64(6),Key:rd.GetInt64(7),StartMs:rd.IsDBNull(8)?null:rd.GetInt32(8),EndMs:rd.IsDBNull(9)?null:rd.GetInt32(9),DurationMs:rd.IsDBNull(10)?0:rd.GetInt64(10),Uncertain:rd.GetBoolean(11)));
+ public const int EventLimit=10000;
+ public static List<Incident> Events(SqliteConnection c,long a,long z,int[] ids,int cap=EventLimit,long? tick=null)=>
+  EventRows(c,a,z,ids,cap,tick,default).ToList();
+ static IEnumerable<Incident> EventRows(SqliteConnection c,long a,long z,int[] ids,int? cap,long? tick,CancellationToken ct){
+  if(ids.Length==0)yield break;
+  var order=cap.HasValue?" order by a desc,incident desc limit "+cap:"";
+  using var q=c.Cmd($"select id,a,z,reason,lost,ended,last,incident,start_ms,end_ms,case when z is null and ended is null then max(0,{tick??Environment.TickCount64}-tick) else elapsed end,uncertain from incidents where id in ({string.Join(",",ids)}) and min(a,coalesce(z,ended,a))<=$z and max(a,coalesce(z,ended,$z))>=$a{order}",("$a",a),("$z",z));
+  using var rd=q.ExecuteReader();while(rd.Read()){
+   ct.ThrowIfCancellationRequested();
+   yield return new(rd.GetInt32(0),rd.GetInt64(1),rd.IsDBNull(2)?null:rd.GetInt64(2),rd.GetString(3),rd.GetInt32(4),rd.IsDBNull(5)?null:rd.GetInt64(5),rd.GetInt64(6),Key:rd.GetInt64(7),StartMs:rd.IsDBNull(8)?null:rd.GetInt32(8),EndMs:rd.IsDBNull(9)?null:rd.GetInt32(9),DurationMs:rd.IsDBNull(10)?0:rd.GetInt64(10),Uncertain:rd.GetBoolean(11));
+  }
+ }
+ // Call within the same read transaction as the chart or outage list.
+ // Only overflow needs a second, unordered pass. Never retain the full history.
+ public static (List<Incident> Rows,long Total,long? LongestMs) EventWindow(
+   SqliteConnection c,long a,long z,int[] ids,CancellationToken ct,Func<Incident,long?>? duration=null){
+  var tick=Environment.TickCount64;
+  var rows=EventRows(c,a,z,ids,EventLimit+1,tick,ct).ToList();
+  var overflow=rows.Count>EventLimit;
+  if(overflow)rows.RemoveAt(EventLimit);
+  long count=0;
+  long? longest=0;
+  foreach(var item in overflow?EventRows(c,a,z,ids,null,tick,ct):rows){
+   count++;
+   if(duration!=null&&longest.HasValue)
+    longest=duration(item) is long ms?Math.Max(longest.Value,ms):null;
+  }
+  return(rows,count,duration==null?null:longest);
+ }
+ public static List<Incident> ReportEvents(SqliteConnection c,long a,long z,int[] ids,long tick,CancellationToken ct){
+  var rows=EventRows(c,a,z,ids,EventLimit+1,tick,ct).ToList();
+  if(rows.Count>EventLimit)throw new Invalid("More than 10,000 outages. Choose a shorter period or fewer devices.");
   return rows;
  }
  public static List<Incident> Correlate(SqliteConnection c,Config cfg,List<Incident> rows,CancellationToken ct,long? asOf=null){

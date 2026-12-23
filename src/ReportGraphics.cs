@@ -157,7 +157,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    int[] widths=[102,57,136,136,61,48,110,128];
    for(int i=0;i<Math.Max(1,events.Count);i+=17){
     Page("Outage history");
-    Text("Latest 10,000 incidents. ~ marks estimated durations. Upstream links use current dependencies and overlapping failures.",32,91,9,Muted);
+    Text("All matching incidents. ~ marks estimated durations. Upstream links use current dependencies and overlapping failures.",32,91,9,Muted);
     Row(120,widths,["Device","ID","First missed","Recovered","Seconds","Missed","Reason","Possible upstream"],true);
     if(events.Count==0)Text("No outages recorded.",38,150);
     int y=144;

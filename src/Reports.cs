@@ -151,8 +151,8 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
   }
   Progress=52;Message="Preparing report";
   List<Incident> incidents=[];
-  if(pdf&&req.Sections.Contains("outages")||req.Csv=="outages"){
-   incidents=Readings.Correlate(c,cfg,Readings.Events(c,req.From,req.To,req.Ids,tick:tick),Token,at);
+  if((pdf&&req.Sections.Contains("outages"))||((req.Format is "csv" or "both")&&req.Csv=="outages")){
+   incidents=Readings.Correlate(c,cfg,Readings.ReportEvents(c,req.From,req.To,req.Ids,tick,Token),Token,at);
   }
   if(pdf) Write(stem+".pdf",s=>new ReportGraphics(cfg,req,reports,Token).Pdf(s,c,incidents));
   if(png){

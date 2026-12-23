@@ -189,3 +189,39 @@ for (const code of [409,500]) {
     assert.equal(posts,1);
   });
 }
+test('device and group outage pages keep their membership until refreshed', async t => {
+  const {page, action} = await fixture(t);
+  let fetches=0;
+  await page.route('**/api/events?*', route=>{
+    const qs=new URL(route.request().url()).searchParams;
+    const to=Number(qs.get('to'));
+    const top=101+fetches++;
+    const items=Array.from({length:101},(_,i)=>({
+      id:1, a:to-i-1, z:i?to-i:null, key:top-i, why:'Timeout', lost:1, durationMs:1000
+    }));
+    return route.fulfill({json:{items,total:10001,truncated:true,from:Number(qs.get('from')),to}});
+  });
+  await action('tab:Outages');
+  const content=page.locator('#pd-content');
+  await content.getByText(/latest .* shown/).waitFor();
+  await action('nextpage');
+  await content.getByText(/#51$/).waitFor();
+  await action('prevpage');
+  await content.getByText(/#101$/).waitFor();
+  assert.equal(fetches,1);
+  await action('refreshOutages');
+  await content.getByText(/#102$/).waitFor();
+  await action('outages');
+  const dialog=page.locator('#pd-dialog');
+  await dialog.getByText(/#103$/).waitFor();
+  await action('onext');
+  await dialog.getByText(/#91$/).waitFor();
+  await action('oprev');
+  assert.equal(fetches,3);
+  await page.clock.fastForward(901000);
+  await action('onext');
+  await dialog.getByText(/snapshot expired/).waitFor();
+  await action('orefresh');
+  await dialog.getByText(/#104$/).waitFor();
+  assert.equal(fetches,4);
+});

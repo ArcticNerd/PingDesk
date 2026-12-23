@@ -368,8 +368,11 @@ app.MapGet("/api/series",async (HttpContext ctx,int id,long from,long to,int slo
  try{
   using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
   var m=Readings.Read(c,s,d,a,z,Math.Clamp(slots,1,1200),stats,ct,current==true);
-  var rows=Readings.Events(c,a,z,[id]);
-  return Results.Ok(new{m,outages=rows.Select(e=>new{a=Math.Max(a,e.A),durationMs=e.Z<e.A?e.DurationMs:Math.Max(0,e.DurationMs-1000L*(Math.Max(0,a-e.A)+Math.Max(0,(e.Z??e.Ended??Db.Time)-z-1))),end=Math.Max(Math.Max(a,e.A),Math.Min(z+1,e.Z??e.Ended??e.Last+1))})});
+  long nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+  long? Duration(Incident e)=>e.OverlapMs(a,z,nowMs);
+  var view=Readings.EventWindow(c,a,z,[id],ct,Duration);
+  return Results.Ok(new{m,from=a,to=z,outageCount=view.Total,longestMs=view.LongestMs,truncated=view.Total>view.Rows.Count,
+   outages=view.Rows.Select(e=>new{a=Math.Max(a,e.A),durationMs=Duration(e),end=Math.Max(Math.Max(a,e.A),Math.Min(z+1,e.Z??e.Ended??e.Last+1))})});
  }finally{heavy.Release();}
 });
 app.MapGet("/api/history",(int id,long from,long to,string filter,double threshold,int page,string? through,bool? current,long? beforeTime,long? beforeId)=>{
@@ -407,9 +410,18 @@ app.MapGet("/api/history-limit",(int? id,long? from)=>{
  if(id.HasValue)GetTarget(cfg,id.Value);
  return Results.Ok(new{through=db.History.Freeze(cfg,id,from)});
 });
-app.MapGet("/api/events",(string ids,long from,long to)=>{
- var s=db.State;var (a,z)=Bounds(s,from,to);using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
- return Readings.Correlate(c,s,Readings.Events(c,a,z,Ids(s,ids)),default);
+app.MapGet("/api/events",async (HttpContext ctx,string ids,long from,long to,bool? details)=>{
+ var s=db.State;var (a,z)=Bounds(s,from,to);
+ var ct=ctx.RequestAborted;await heavy.WaitAsync(ct);
+ try{
+  using var c=db.Open();using var snapshot=c.BeginTransaction(deferred:true);
+  var view=Readings.EventWindow(c,a,z,Ids(s,ids),ct);
+  var rows=Readings.Correlate(c,s,view.Rows,ct);
+  ctx.Response.Headers["X-PingDesk-Total"]=view.Total.ToString();
+  ctx.Response.Headers["X-PingDesk-Truncated"]=view.Total>rows.Count?"true":"false";
+  if(details==true)return Results.Ok(new{from=a,to=z,items=rows,total=view.Total,truncated=view.Total>rows.Count});
+  return Results.Ok(rows);
+ }finally{heavy.Release();}
 });
 app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,string filter,double threshold,bool? current)=>{
  var s=db.State;var (a,z)=Bounds(s,from,to);int[] list=Ids(s,ids);
