@@ -65,7 +65,7 @@ recover() {
         systemctl stop pingdesk.service
     fi
     as_service --restore-update "$id"
-    if [ -f "$state/current" ] && [ ! -s "$data/PingDesk.db" ]; then
+    if [ -f "$state/current" ] && { [ ! -f "$data/PingDesk.db" ] || [ ! -s "$data/PingDesk.db" ] || [ -L "$data/PingDesk.db" ]; }; then
         echo "Previous database missing. Check the data volume before recovery." >&2
         exit 1
     fi
