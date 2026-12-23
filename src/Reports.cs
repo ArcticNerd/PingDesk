@@ -18,6 +18,7 @@ static class Reports {
  static readonly ConcurrentDictionary<string,ReportJob> jobs=new();
  static readonly SemaphoreSlim slots=new(1);
  static readonly object gate=new();
+
  public static Target[] ValidateSelection(Config cfg,int[]? ids,long from,long to,long now){
   if(from>to||from<now-cfg.Keep*86400L||to>now)
    throw new Invalid("Select a valid range within retained history.");
@@ -38,35 +39,49 @@ static class Reports {
   if(!jobs.TryGetValue(id,out var job)||!ReferenceEquals(job.Owner,c.Items["session"]))throw new Invalid("Export expired. Start another export.");
   return job;
  }
- static string? Storage(string folder){
-  try{
-   Directory.CreateDirectory(folder);
-   var drive=new DriveInfo(OperatingSystem.IsLinux()?folder:Path.GetPathRoot(Path.GetFullPath(folder))!);
-   if(drive.AvailableFreeSpace<Readings.ExportReserve)return "Free at least 256 MiB on the export volume.";
-   using var file=new FileStream(Path.Combine(folder,Path.GetRandomFileName()),FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
-   file.WriteByte(1);file.Flush();
-   return null;
-  }catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){
-   return "Check free space and service write permissions on the Exports directory.";
-  }
- }
  public static void RequireStorage(Db db){
-  if(Storage(Path.Combine(db.Folder,"Exports")) is string error)throw new Invalid(error);
+  try{ExportStorage.For(db).CheckWritable();}
+  catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){
+   throw new Invalid("Check free space and service write permissions on the Exports directory.");
+  }
  }
  public static async Task<object> Health(Db db){
   var graphics=await ExportGraphics.Status;
-  var error=Storage(Path.Combine(db.Folder,"Exports"));
-  return new{graphics.GraphicsReady,graphics.GraphicsMessage,storageReady=error==null,storageMessage=error??"Export storage is writable."};
+  string? error=null;
+  try{RequireStorage(db);}catch(Invalid e){error=e.Message;}
+  var storage=ExportStorage.For(db);
+  return new{graphics.GraphicsReady,graphics.GraphicsMessage,storageReady=error==null,storageMessage=error??"Export storage is writable.",usage=storage.Status(),readers=HistoryWork.Status()};
  }
  public static void Map(WebApplication app,Db db){
-  var folder=Path.Combine(db.Folder,"Exports");
-  try{
-   Directory.CreateDirectory(folder);
-   foreach(var f in Directory.EnumerateFiles(folder,"*.tmp"))
-    if(Guid.TryParseExact(Path.GetFileNameWithoutExtension(f),"N",out _))File.Delete(f);
-  }catch(Exception e)when(e is IOException or UnauthorizedAccessException){
-   app.Logger.LogWarning(e,"Cannot prepare export directory");
+  var storage=ExportStorage.For(db);
+  storage.Prepare(app.Logger);
+  var stopping=app.Lifetime.ApplicationStopping;
+  async Task Reap(){
+   using var timer=new PeriodicTimer(TimeSpan.FromSeconds(15));
+   try{
+    while(await timer.WaitForNextTickAsync(stopping)){
+     lock(gate){
+      foreach(var job in jobs.Where(pair=>pair.Value.Expires<=DateTime.UtcNow))
+       if(jobs.TryRemove(job.Key,out var expired))expired.Delete();
+     }
+     storage.Reconcile();
+    }
+   }catch(OperationCanceledException)when(stopping.IsCancellationRequested){}
   }
+  _=Reap();
+  app.Lifetime.ApplicationStopping.Register(()=>{
+   ReportJob[] running;
+   lock(gate)running=jobs.Values.ToArray();
+   foreach(var job in running)job.Stop.Cancel();
+  });
+  app.Lifetime.ApplicationStopped.Register(()=>{
+   Task[] work;
+   lock(gate)work=jobs.Values.Select(j=>j.Work).OfType<Task>().ToArray();
+   if(!Task.WaitAll(work,TimeSpan.FromSeconds(10)))app.Logger.LogWarning("Export workers did not finish shutdown cleanup within ten seconds");
+   lock(gate)foreach(var job in jobs.Values.Where(j=>j.Work?.IsCompleted==true))job.Delete();
+   storage.Reconcile();
+   storage.Close();
+  });
   app.MapPost("/api/reports",async (HttpContext c,ReportOptions req)=>{
    var cfg=db.State;
    var user=(Session)c.Items["session"]!;
@@ -84,50 +99,78 @@ static class Reports {
    if(req.Format!="csv"&&await ExportGraphics.Status is {GraphicsReady:false} graphics)throw new Invalid(graphics.GraphicsMessage);
    RequireStorage(db);
    var id=Guid.NewGuid().ToString("N");
-   var j=new ReportJob(db,cfg,user,devices,req,Path.Combine(folder,id+".tmp"));
+   var j=new ReportJob(db,cfg,user,devices,req,storage.PathFor(id));
    lock(gate){
     if(jobs.Count>=32){
-     var oldest=jobs.Where(x=>x.Value.State is "cancelled" or "failed" or "ready").OrderBy(x=>x.Value.Started).FirstOrDefault();
+     var oldest=jobs.Where(x=>x.Value.Expires!=DateTime.MaxValue).OrderBy(x=>x.Value.Expires).FirstOrDefault();
      if(oldest.Key!=null&&jobs.TryRemove(oldest.Key,out var expired))expired.Delete();
     }
     if(jobs.Values.Count(x=>ReferenceEquals(x.Owner,user)&&x.State is "queued" or "running")>=2||jobs.Count>=32)throw new Invalid("Too many exports. Wait or cancel an export.");
-    jobs[id]=j;
+    if(stopping.IsCancellationRequested)throw new Invalid("The server is stopping.");
+    j.Work=Task.Run(async ()=>{
+     string state="ready";
+     try{
+      await slots.WaitAsync(j.Stop.Token);
+      try{j.Make();}
+      finally{slots.Release();}
+     }catch(OperationCanceledException){state="cancelled";}
+     catch(Exception e){app.Logger.LogError(e,"Export failed");j.Error=e is Invalid?e.Message:"Export failed. Check disk space, fonts and service logs.";state="failed";}
+     lock(gate){
+      j.State=j.Cancelled||j.Stop.IsCancellationRequested?"cancelled":state;
+      j.Expires=DateTime.UtcNow.AddMinutes(15);
+      if(j.State!="ready")j.Delete();
+     }
+    });
    }
-   _=Task.Run(async ()=>{
-    try{
-     await slots.WaitAsync(j.Stop.Token);
-     try{j.Make();j.Stop.Token.ThrowIfCancellationRequested();j.State="ready";}
-     finally{slots.Release();}
-    }catch(OperationCanceledException){j.State="cancelled";}
-    catch(Exception e){app.Logger.LogError(e,"Export failed");j.Error=e is Invalid?e.Message:"Export failed. Check disk space, fonts and service logs.";j.State="failed";}
-    if(j.State!="ready")j.Delete();
-    await Task.Delay(TimeSpan.FromMinutes(15));
-    jobs.TryRemove(id,out _);j.Delete();
-   });
    return new{id};
   });
   app.MapGet("/api/reports/{id}",(HttpContext c,string id)=>{
    var j=Find(c,id);return new{state=j.State,progress=j.Progress,message=j.Message,error=j.Error,name=j.Name,selection=j.Selection};
   });
   app.MapPost("/api/reports/{id}/cancel",(HttpContext c,string id)=>{
-   var j=Find(c,id);j.Stop.Cancel();if(j.State=="ready"){j.State="cancelled";j.Delete();}
+   ReportJob j;
+   lock(gate){
+    j=Find(c,id);j.Cancelled=true;if(j.State=="ready"){j.State="cancelled";j.Delete();}
+   }
+   j.Stop.Cancel();
    return Results.Ok(new{ok=true});
   });
-  app.MapGet("/api/reports/{id}/file",(HttpContext c,string id,bool? preview)=>{
-   var j=Find(c,id);if(j.State!="ready")throw new Invalid("File is not available.");
-   if(preview==true&&j.Extension=="pdf"){
-    c.Response.Headers.ContentDisposition="inline";
-    c.Response.Headers.ContentSecurityPolicy="frame-ancestors 'self'";
-    return Results.File(j.FilePath,"application/pdf",enableRangeProcessing:true);
+  app.MapGet("/api/reports/{id}/file",async (HttpContext c,string id,bool? preview)=>{
+   ReportJob j;
+   FileStream file;
+   lock(gate){
+    j=Find(c,id);if(j.State!="ready")throw new Invalid("File is not available.");
+    storage.BeginDownload();
+    try{file=j.OpenDownload();}
+    catch{storage.EndDownload();throw;}
    }
-   return Results.File(j.FilePath,j.Extension switch{"pdf"=>"application/pdf","png"=>"image/png","zip"=>"application/zip",_=>"text/csv"},j.Name);
+   try{
+    bool inline=preview==true&&j.Extension=="pdf";
+    if(inline){
+     c.Response.Headers.ContentDisposition="inline";
+     c.Response.Headers.ContentSecurityPolicy="frame-ancestors 'self'";
+    }
+    string type=j.Extension switch{"pdf"=>"application/pdf","png"=>"image/png","zip"=>"application/zip",_=>"text/csv"};
+    using var abort=stopping.Register(c.Abort);
+    await Results.File(file,type,inline?null:j.Name,enableRangeProcessing:inline).ExecuteAsync(c);
+   }finally{
+    try{file.Dispose();}
+    finally{
+     lock(gate)j.CloseDownload();
+     storage.EndDownload();
+    }
+   }
   });
  }
 }
 
 sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOptions req,string path){
  public readonly Session Owner=user;
- public readonly DateTime Started=DateTime.UtcNow;
+ public DateTime Expires=DateTime.MaxValue;
+ public Task? Work;
+ public bool Cancelled;
+ int downloads;
+ bool retired,created;
  public readonly CancellationTokenSource Stop=new();
  public volatile string State="queued",Message="Waiting for export slot",Error="";
  public volatile int Progress;
@@ -141,7 +184,19 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
  public string Name="";
  public string Extension="";
  CancellationToken Token {get;set;}
- public void Delete(){try{File.Delete(path);}catch(IOException){}}
+ public FileStream OpenDownload(){
+  var file=ExportStorage.For(db).OpenDownload(path);
+  downloads++;
+  return file;
+ }
+ public void CloseDownload(){
+  downloads--;
+  if(retired&&downloads==0)ExportStorage.For(db).Delete(path);
+ }
+ public void Delete(){
+  retired=true;
+  if(created&&downloads==0)ExportStorage.For(db).Delete(path);
+ }
  static string Safe(string value){
   var s=Regex.Replace(value,@"[^\p{L}\p{N}.-]+","_").Trim('.');
   return s.Length==0?"Device":s[..Math.Min(65,s.Length)];
@@ -166,7 +221,8 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
   var title=devices.Length==1?devices[0].Name:cfg.Groups.FirstOrDefault(g=>g.Id==req.Group)?.Name??devices.Length+"-Devices";
   var stem=$"PingDesk_{Safe(title)}_{Date(req.From,"yyyyMMdd-HHmmss")}_to_{Date(req.To,"yyyyMMdd-HHmmss")}_UTC_{req.Basis}";
   Name=stem+"."+Extension;
-  using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+  using var file=ExportStorage.For(db).Create(path);
+  created=true;
   using var zip=multi?new ZipArchive(file,ZipArchiveMode.Create,true):null;
   void Write(string name,Action<Stream> action){
    Token.ThrowIfCancellationRequested();
@@ -236,7 +292,7 @@ sealed class ReportJob(Db db,Config cfg,Session user,Target[] devices,ReportOpti
    var prefix=Readings.Cell(d.Name)+","+Readings.Cell(d.Ip)+",";
    using var q=Readings.Query(c,d.Id,req.From,req.To,req.Filter,req.Threshold);
    using var r=q.ExecuteReader();
-   var history=new PolicyHistory(c,cfg,d,req.Current);
+   var history=new PolicyHistory(c,cfg,d,req.Current,ct:Token);
    while(r.Read()){
     Token.ThrowIfCancellationRequested();
     var t=r.GetInt64(0);

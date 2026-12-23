@@ -428,12 +428,15 @@ function accountEdit(arg){
 function exportHealth(status){
  const title='<h3>Export readiness</h3>';
  if(!status)return title+'<small>Readiness information unavailable.</small>';
- const {storageReady,storageMessage,graphicsReady,graphicsMessage}=status;
+ const {storageReady,storageMessage,graphicsReady,graphicsMessage,usage,readers}=status;
+ const mib=bytes=>(bytes/1048576).toLocaleString(undefined,{maximumFractionDigits:1})+' MiB';
  const check=(name,ready,message)=>metric(name,ready?'Ready':'Unavailable')+
   (message?'<small class="'+(ready?'muted':'err')+'">'+esc(message)+'</small>':'');
  return title+check('Export storage',storageReady,storageMessage)+
   check('PDF and PNG rendering',graphicsReady,graphicsMessage)+
-  metric('CSV',storageReady?'Ready':'Unavailable')
+  metric('CSV',storageReady?'Ready':'Unavailable')+
+  (usage?metric('Export space in use',mib(usage.bytes)+' / '+mib(usage.limit))+metric('Pending file cleanup',count(usage.pending))+metric('File cleanup failures',count(usage.cleanupFailures)):'')+
+  (readers?metric('Active history readers',count(readers.active))+metric('History timeouts',count(readers.timedOut))+metric('History cancellations',count(readers.cancelled)):'')
 }
 function retentionHealth(info){
  if(!info)return '';
