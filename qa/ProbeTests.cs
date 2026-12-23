@@ -113,7 +113,7 @@ static class ProbeTests {
   var valid=Start(4,150);
   db.Save(cfg with{Devices=devices.Select(d=>d.Id is <=3 or 6?d with{Paused=true}:d).ToArray()},user);
   if(db.BeginProbe(1)!=null||db.BeginProbe(99)!=null)throw new Exception("Inactive probe accepted");
-  db.Save(db.State with{Devices=devices,Limits=new(LossCritical:70,Misses:100)},user);
+  db.Save(db.State with{Devices=devices},user);
   db.Health.Watch(db.State,t);
   db.FinishProbe(6,pending.Sequence);
   if(db.Health.Devices[6].Completed!=0)throw new Exception("Obsolete completion published after resume");
