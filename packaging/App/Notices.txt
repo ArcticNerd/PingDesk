@@ -1,4 +1,5 @@
-PingDesk includes these unmodified third-party components.
+Third-party software notices for components bundled with PingDesk.
+The resolved component versions are listed in ../BuildManifest.json.
 
 Microsoft .NET and ASP.NET Core for Windows or Linux x64
 Microsoft.Data.Sqlite, Microsoft.Extensions.Hosting.WindowsServices and System.ServiceProcess.ServiceController
@@ -8,11 +9,11 @@ https://github.com/dotnet/runtime
 https://github.com/dotnet/aspnetcore
 https://github.com/dotnet/efcore
 
-SkiaSharp 3.119.4 and native assets
+SkiaSharp and native assets
 See SkiaSharp-LICENSE.txt and SkiaSharp-NOTICES.txt.
 https://github.com/mono/SkiaSharp
 
-SQLitePCLRaw 2.1.14
+SQLitePCLRaw
 Copyright 2014-2024 SourceGear, LLC
 Licensed under the Apache License, Version 2.0. See Apache-2.0.txt.
 https://github.com/ericsink/SQLitePCL.raw

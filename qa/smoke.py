@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -39,6 +40,7 @@ def check(archive, root):
             package.extractall(root, filter="data")
     folder = root / "PingDesk"
     binary = folder / "App" / ("PingDesk.exe" if windows else "PingDesk")
+    build = check_manifest(archive, binary, folder)
     if windows:
         for script in folder.glob("*.cmd"):
             assert "App\\PingDesk.exe" in script.read_text()
@@ -51,10 +53,59 @@ def check(archive, root):
             subprocess.run(["systemd-analyze", "verify", unit], check=True)
     check_graphics(binary, root)
     for scheme in ("http", "https"):
-        exercise(binary, folder, root / scheme, scheme)
+        exercise(binary, folder, root / scheme, scheme, build=build)
     check_monitoring_fault(binary, folder, root / "fault")
     check_recovery(binary, folder, root / "recovery")
     check_first_admin(binary, root / "first-admin")
+
+
+def check_manifest(archive, binary, folder):
+    manifest = json.loads((folder / "BuildManifest.json").read_text(encoding="utf-8"))
+    provenance = manifest["provenance"]
+    assert provenance["format"] == 1
+    assert re.fullmatch(r"local|[0-9a-f]{7,64}", provenance["revision"])
+    for key in ("sdk", "powershell"):
+        assert re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.\-]+)?", provenance[key])
+    rid, suffix = ("win-x64", "Windows-x64.zip") if os.name == "nt" else ("linux-x64", "Linux-x64.tar.gz")
+    assert provenance["rid"] == rid
+    assert archive.name == f'PingDesk-v{provenance["version"]}-{suffix}'
+    inputs = {item["path"]: item["sha256"] for item in provenance["inputs"]}
+    assert len(inputs) == len(provenance["inputs"])
+    assert {"Build.ps1", "src/PingDesk.csproj", "src/packages.lock.json",
+            "src/Program.cs", "src/index.html"} <= inputs.keys()
+    for name, checksum in inputs.items():
+        assert name and not any(char in name for char in "\\:")
+        assert all(part not in ("", ".", "..") for part in name.split("/"))
+        assert re.fullmatch(r"[0-9a-f]{64}", checksum)
+    record = json.dumps(provenance, separators=(",", ":")).encode("utf-8")
+    fingerprint = hashlib.sha256(record).hexdigest()
+    assert manifest["fingerprint"] == fingerprint
+    identity = f'{provenance["version"]}+{provenance["revision"]}.{fingerprint}'
+    assert manifest["identity"] == identity
+
+    config = json.loads((folder / "App/PingDesk.runtimeconfig.json").read_text(encoding="utf-8"))
+    options = config["runtimeOptions"]
+    assert provenance["targetFramework"] == options["tfm"]
+    assert provenance["runtimes"] == {item["name"]: item["version"] for item in options["includedFrameworks"]}
+    deps = json.loads((folder / "App/PingDesk.deps.json").read_text(encoding="utf-8"))
+    assert deps["runtimeTarget"]["name"].endswith("/" + rid)
+    for package, library in deps["libraries"].items():
+        if library["type"] == "package":
+            name, version = package.split("/")
+            assert provenance["dependencies"].get(name) == version, package
+    assert set(manifest["notices"]) == {
+        "Notices.txt", "Apache-2.0.txt", "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT",
+        "ASP.NET-LICENSE.txt", "ASP.NET-THIRD-PARTY-NOTICES.txt",
+        "SkiaSharp-LICENSE.txt", "SkiaSharp-NOTICES.txt",
+    }
+    for name, checksum in manifest["notices"].items():
+        data = (folder / "App" / name).read_bytes()
+        assert data and hashlib.sha256(data).hexdigest() == checksum, name
+    version = subprocess.check_output([binary, "--version"], text=True, timeout=30).strip()
+    match = re.fullmatch(r"PingDesk (.+) \(schema (\d+)\)", version)
+    assert match and match[1] == identity, version
+    print("PASS: package manifest, resolved dependencies, notices and version identity")
+    return identity, int(match[2])
 
 
 def check_graphics(binary, root):
@@ -191,7 +242,7 @@ def check_history(request, device, start, high):
                           ".600" if i % 2 else ".100"]
 
 
-def exercise(binary, folder, data, scheme, missing_graphics=False):
+def exercise(binary, folder, data, scheme, missing_graphics=False, build=None):
     secure = scheme == "https"
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -247,6 +298,9 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
             assert b"PingDesk" in request("/")
             request("/api/setup" if first else "/api/login", user)
             health = request("/api/health")
+            if build is not None:
+                assert (health["build"], health["schema"]) == build
+                assert health["version"] == build[0].split("+", 1)[0]
             exports = health["exports"]
             assert exports["storageReady"] and exports["graphicsReady"] == (not missing_graphics), exports
             if missing_graphics:
@@ -372,6 +426,11 @@ def exercise(binary, folder, data, scheme, missing_graphics=False):
         assert db.execute("select * from samples where id=? and seq=?", (device, fresh[5])).fetchall() == [fresh]
     finally:
         db.close()
+    if build is not None:
+        info = json.loads(subprocess.check_output([binary, "--backup-info", backup], text=True, timeout=30))
+        assert (info["sourceBuild"], info["schema"]) == build, info
+        assert info["createdBy"] == build[0] and info["kind"] == "manual", info
+        print("PASS: matching version, health and backup build identity")
     if not secure:
         check_reset(cmd, path)
     print(f"PASS: checksum, {scheme}, admin setup, loopback ICMP, CSV, restart and SQLite backup")

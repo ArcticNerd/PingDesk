@@ -34,39 +34,146 @@ function Write-LinuxArchive($root, $output) {
     } finally { $tar.Dispose(); $gzip.Dispose(); $stream.Dispose() }
 }
 
-# Include local changes in the identity without embedding paths or author details.
+function FileHash($path) {
+    (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function ProjectInputs($evaluation) {
+    $paths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($path in @('Build.ps1', 'src/PingDesk.csproj', 'src/packages.lock.json', 'global.json')) {
+        if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $path) -PathType Leaf) { [void]$paths.Add($path) }
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $pack -Recurse -File) {
+        [void]$paths.Add([IO.Path]::GetRelativePath($PSScriptRoot, $item.FullName).Replace('\', '/'))
+    }
+    foreach ($path in $evaluation.Properties.MSBuildAllProjects.Split(';') + @(
+        $evaluation.Properties.DirectoryBuildPropsPath, $evaluation.Properties.DirectoryBuildTargetsPath,
+        $evaluation.Properties.DirectoryPackagesPropsPath
+    )) {
+        if (!$path -or ![IO.Path]::IsPathFullyQualified($path)) { continue }
+        $relative = [IO.Path]::GetRelativePath($PSScriptRoot, $path).Replace('\', '/')
+        if ($relative -notmatch '^(\.\./|/|[a-z]:)' -and $relative -notmatch '(^|/)(bin|obj)/') {
+            [void]$paths.Add($relative)
+        }
+    }
+    $included = @($evaluation.Items.None | Where-Object {
+        ($_.CopyToOutputDirectory -and $_.CopyToOutputDirectory -ne 'Never') -or
+        ($_.CopyToPublishDirectory -and $_.CopyToPublishDirectory -ne 'Never')
+    })
+    $included += $evaluation.Items.GetEnumerator() | Where-Object Key -ne 'None' | ForEach-Object { $_.Value }
+    foreach ($item in $included) {
+        $relative = [IO.Path]::GetRelativePath($PSScriptRoot, $item.FullPath).Replace('\', '/')
+        if ($relative -match '^(\.\./|/|[a-z]:)') { throw 'A project input is outside the package source tree.' }
+        [void]$paths.Add($relative)
+    }
+    $ordered = [string[]]@($paths)
+    [Array]::Sort($ordered, [StringComparer]::Ordinal)
+    foreach ($path in $ordered) {
+        [ordered]@{path = $path; sha256 = FileHash (Join-Path $PSScriptRoot $path)}
+    }
+}
+
+function RuntimeVersion($framework, $name) {
+    $download = $framework.downloadDependencies | Where-Object name -eq $name
+    if (!$download -or $download.version -notmatch '^\[([^,]+), \1\]$') {
+        throw "Expected one resolved runtime version for $name."
+    }
+    $Matches[1]
+}
+
+function CopyNotice($assets, $package, $version, $name, $destination) {
+    $packagePath = "$($package.ToLowerInvariant())/$($version.ToLowerInvariant())/$name"
+    foreach ($folder in $assets.packageFolders.Keys) {
+        $file = Join-Path $folder $packagePath
+        if (Test-Path -LiteralPath $file -PathType Leaf) {
+            Copy-Item -LiteralPath $file -Destination $destination
+            return
+        }
+    }
+    throw "Missing notice $name from $package $version."
+}
+
+# Include local changes without recording checkout paths or local account details.
 if (!$SourceRevision -and (Test-Path "$PSScriptRoot/.git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $SourceRevision = git -C $PSScriptRoot rev-parse HEAD
 }
-$revision = if ($SourceRevision) { $SourceRevision } else { 'local' }
-$inputs = @('Build.ps1') + @(Get-ChildItem -File -Include *.cs,*.csproj,*.html,*.json -Path "$PSScriptRoot/src/*" | ForEach-Object { "src/$($_.Name)" })
-$inputs += Get-ChildItem $pack -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($PSScriptRoot,$_.FullName).Replace('\','/') }
-$manifest = ($inputs | Sort-Object | ForEach-Object { "$_ $((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $_) -Algorithm SHA256).Hash)" }) -join "`n"
-$fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($manifest))).ToLowerInvariant()
-$identity = "$version+$revision.$fingerprint"
-Write-Host "PingDesk $identity"
+$revision = if ($SourceRevision) { $SourceRevision.ToLowerInvariant() } else { 'local' }
+$sdk = (& $dotnet --version).Trim()
 & $dotnet restore $project --locked-mode
 $targets = if ($Target -eq 'all') { 'win-x64','linux-x64' } else { $Target }
 foreach ($rid in $targets) {
+    $properties = @('-p:Configuration=Release', "-p:RuntimeIdentifier=$rid", '-p:SelfContained=true')
+    $getProperties = '-getProperty:TargetFramework,Version,ProjectAssetsFile,MSBuildAllProjects,DirectoryBuildPropsPath,DirectoryBuildTargetsPath,DirectoryPackagesPropsPath'
+    $getItems = '-getItem:Compile,EmbeddedResource,Content,AdditionalFiles,AnalyzerConfigFiles,None'
+    $evaluation = (& $dotnet msbuild $project @properties $getProperties $getItems) | ConvertFrom-Json -AsHashtable
+    $targetFramework = $evaluation.Properties.TargetFramework
+    if ($version -cne $evaluation.Properties.Version) { throw 'Evaluated package version does not match the project version.' }
+    $assets = Get-Content -Raw -LiteralPath $evaluation.Properties.ProjectAssetsFile | ConvertFrom-Json -AsHashtable
+    $framework = $assets.project.frameworks[$targetFramework]
+    $runtimes = [ordered]@{
+        'Microsoft.NETCore.App' = RuntimeVersion $framework "Microsoft.NETCore.App.Runtime.$rid"
+        'Microsoft.AspNetCore.App' = RuntimeVersion $framework "Microsoft.AspNetCore.App.Runtime.$rid"
+    }
+    $dependencies = [ordered]@{}
+    $resolved = $assets.targets["$targetFramework/$rid"]
+    if (!$resolved) { throw "Missing restored dependencies for $targetFramework/$rid." }
+    $libraries = [string[]]@($resolved.Keys)
+    [Array]::Sort($libraries, [StringComparer]::Ordinal)
+    foreach ($library in $libraries) {
+        if ($resolved[$library].type -ne 'package') { continue }
+        $name, $number = $library -split '/', 2
+        $dependencies[$name] = $number
+    }
+    $inputs = @(ProjectInputs $evaluation)
+    $manifest = [ordered]@{
+        format = 1
+        version = $version
+        revision = $revision
+        rid = $rid
+        targetFramework = $targetFramework
+        sdk = $sdk
+        powershell = $PSVersionTable.PSVersion.ToString()
+        runtimes = $runtimes
+        dependencies = $dependencies
+        inputs = $inputs
+    }
+    # The identity covers the exact SDK, RID, restored dependencies and inputs.
+    $identityRecord = $manifest | ConvertTo-Json -Depth 8 -Compress -EscapeHandling EscapeNonAscii
+    $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identityRecord))).ToLowerInvariant()
+    $identity = "$version+$revision.$fingerprint"
+    Write-Host "PingDesk $rid $identity"
+
     $root = "$PSScriptRoot/work/build/$([guid]::NewGuid())/PingDesk"
     $app = "$root/App"
     & $dotnet publish $project -r $rid --self-contained true --no-restore -c Release -o $app -p:UseSharedCompilation=false "-p:InformationalVersion=$identity"
+    $runtimeConfig = Get-Content -Raw -LiteralPath "$app/PingDesk.runtimeconfig.json" | ConvertFrom-Json -AsHashtable
+    foreach ($runtime in $runtimes.GetEnumerator()) {
+        $included = $runtimeConfig.runtimeOptions.includedFrameworks | Where-Object name -eq $runtime.Key
+        if ($included.version -cne $runtime.Value) { throw "Published runtime $($runtime.Key) differs from restore." }
+    }
     Copy-Item "$pack/App/*.txt" $app
-    # Take the notices from the same runtime pack used for this publish.
-    $assets = Get-Content -Raw "$PSScriptRoot/src/obj/project.assets.json" | ConvertFrom-Json -AsHashtable
-    $runtimeVersion = (Get-Content -Raw "$app/PingDesk.runtimeconfig.json" | ConvertFrom-Json).runtimeOptions.includedFrameworks |
-        Where-Object name -eq 'Microsoft.NETCore.App' | Select-Object -ExpandProperty version
-    $licenses = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ "microsoft.netcore.app.runtime.$rid/$runtimeVersion" } |
-        Where-Object { Test-Path "$_/LICENSE.TXT" } | Select-Object -First 1
-    if (!$licenses) { throw "Runtime notices missing for $rid $runtimeVersion" }
-    $nuget = Split-Path (Split-Path $licenses)
-    Copy-Item "$nuget/skiasharp/3.119.4/LICENSE.txt" "$app/SkiaSharp-LICENSE.txt"
-    $skiaPlatform=if($rid -eq 'win-x64'){'win32'}else{'linux'}
-    Copy-Item "$nuget/skiasharp.nativeassets.$skiaPlatform/3.119.4/THIRD-PARTY-NOTICES.txt" "$app/SkiaSharp-NOTICES.txt"
-    Copy-Item "$licenses/LICENSE.TXT","$licenses/THIRD-PARTY-NOTICES.TXT" $app
-    $asp = Join-Path (Split-Path (Split-Path $licenses)) "microsoft.aspnetcore.app.runtime.$rid/$runtimeVersion"
-    Copy-Item "$asp/LICENSE.txt" "$app/ASP.NET-LICENSE.txt"
-    Copy-Item "$asp/THIRD-PARTY-NOTICES.TXT" "$app/ASP.NET-THIRD-PARTY-NOTICES.txt"
+    $skiaPlatform = if ($rid -eq 'win-x64') { 'Win32' } else { 'Linux' }
+    $skiaNative = "SkiaSharp.NativeAssets.$skiaPlatform"
+    CopyNotice $assets 'SkiaSharp' $dependencies['SkiaSharp'] 'LICENSE.txt' "$app/SkiaSharp-LICENSE.txt"
+    CopyNotice $assets $skiaNative $dependencies[$skiaNative] 'THIRD-PARTY-NOTICES.txt' "$app/SkiaSharp-NOTICES.txt"
+    CopyNotice $assets "Microsoft.NETCore.App.Runtime.$rid" $runtimes['Microsoft.NETCore.App'] 'LICENSE.TXT' "$app/LICENSE.TXT"
+    CopyNotice $assets "Microsoft.NETCore.App.Runtime.$rid" $runtimes['Microsoft.NETCore.App'] 'THIRD-PARTY-NOTICES.TXT' "$app/THIRD-PARTY-NOTICES.TXT"
+    CopyNotice $assets "Microsoft.AspNetCore.App.Runtime.$rid" $runtimes['Microsoft.AspNetCore.App'] 'LICENSE.txt' "$app/ASP.NET-LICENSE.txt"
+    CopyNotice $assets "Microsoft.AspNetCore.App.Runtime.$rid" $runtimes['Microsoft.AspNetCore.App'] 'THIRD-PARTY-NOTICES.TXT' "$app/ASP.NET-THIRD-PARTY-NOTICES.txt"
+    $noticeNames = @('Notices.txt','Apache-2.0.txt','LICENSE.TXT','THIRD-PARTY-NOTICES.TXT',
+        'ASP.NET-LICENSE.txt','ASP.NET-THIRD-PARTY-NOTICES.txt','SkiaSharp-LICENSE.txt','SkiaSharp-NOTICES.txt')
+    $notices = [ordered]@{}
+    foreach ($name in $noticeNames) {
+        $notice = Get-Item -LiteralPath "$app/$name"
+        if ($notice.Length -eq 0) { throw "Empty packaged notice $name." }
+        $notices[$name] = FileHash $notice.FullName
+    }
+    [IO.File]::WriteAllText("$root/BuildManifest.json", ([ordered]@{
+        identity = $identity
+        fingerprint = $fingerprint
+        provenance = $manifest
+        notices = $notices
+    } | ConvertTo-Json -Depth 8) + [Environment]::NewLine)
     if ($rid -eq 'win-x64') {
         Copy-Item "$pack/*.cmd","$pack/START HERE.txt" $root
         $file = "PingDesk-v$version-Windows-x64.zip"
@@ -81,5 +188,5 @@ foreach ($rid in $targets) {
     Move-Item -LiteralPath $archive -Destination "$dist/$file" -Force
     $hash = (Get-FileHash "$dist/$file" -Algorithm SHA256).Hash
     [IO.File]::WriteAllText("$dist/$file.sha256","$hash  $file`n")
-    Write-Host "Built $file with .NET $runtimeVersion"
+    Write-Host "Built $file with .NET $($runtimes['Microsoft.NETCore.App'])"
 }

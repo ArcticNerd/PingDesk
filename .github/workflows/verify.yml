@@ -28,7 +28,7 @@ jobs:
       - name: Restore dependencies
         run: |
           dotnet restore src/PingDesk.csproj --locked-mode
-          dotnet restore qa/Storage.csproj
+          dotnet restore qa/Storage.csproj --locked-mode
       - name: Build server
         run: dotnet build src/PingDesk.csproj -c Release --no-restore
       - name: Run offline regression fixtures
