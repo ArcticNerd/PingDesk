@@ -52,6 +52,16 @@ static class WorkloadChecks {
    blocked.Prepare(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
    Reject(blocked.CheckWritable);
   }
+  string keep=Path.Combine(Path.GetDirectoryName(path)!,"untouched.txt");
+  File.WriteAllText(keep,"preserve");
+  using(storage.Create(path)){}
+  for(int i=0;i<2;i++){
+   storage=new ExportStorage(exports,()=>available);
+   storage.Prepare(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+   storage.Reconcile();
+   storage.CheckWritable();
+   if(File.ReadAllText(keep)!="preserve")throw new Exception("Restart removed an unrelated entry");
+  }
   var foreign=new ExportStorage(Path.Combine(folder,"unknown"),()=>available);
   var existing=foreign.PathFor(Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(Path.GetDirectoryName(existing)!);

@@ -134,15 +134,6 @@ sealed class ExportStorage(string folder,Func<long>? available=null,long limit=l
  public void Reconcile(){
   lock(gate)foreach(var path in pending.ToArray())Delete(path);
  }
- public void Close(){
-  lock(gate){
-   if(ownerToken==null||sizes.Count!=0)return;
-   try{EnsureScratch();File.Delete(Marker);ownerToken=null;}
-   catch(Exception e)when(e is IOException or UnauthorizedAccessException or Invalid){
-    log?.LogWarning(e,"Cannot remove export scratch ownership marker");
-   }
-  }
- }
  sealed class BudgetFile(ExportStorage owner,string path,FileStream file):Stream{
   public override bool CanRead=>file.CanRead;
   public override bool CanSeek=>file.CanSeek;

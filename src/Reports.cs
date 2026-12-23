@@ -80,7 +80,7 @@ static class Reports {
    if(!Task.WaitAll(work,TimeSpan.FromSeconds(10)))app.Logger.LogWarning("Export workers did not finish shutdown cleanup within ten seconds");
    lock(gate)foreach(var job in jobs.Values.Where(j=>j.Work?.IsCompleted==true))job.Delete();
    storage.Reconcile();
-   storage.Close();
+   // Keep the ownership marker across restarts, including when unknown entries remain.
   });
   app.MapPost("/api/reports",async (HttpContext c,ReportOptions req)=>{
    var cfg=db.State;
