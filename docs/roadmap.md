@@ -1,7 +1,21 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.1](releases/v1.3.1.md) keeps database schema 122. Priorities
+[PingDesk v1.3.2](releases/v1.3.2.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
+
+## v1.3.2 first administrator acceptance checks
+
+| Scope | Expected result |
+| --- | --- |
+| Linux installer | Interactive and unattended installs skip administrator prompts. Ubuntu package consent still applies. Local HTTPS remains the fresh default. |
+| Browser | Local and SSH-forwarded loopback setup sign in the new administrator without a code. Existing users see sign-in. Check both desktop and narrow layouts. |
+| Direct LAN | Require HTTPS and a valid server code. Reject missing, incorrect, expired, pre-restart and reused codes. Confirm refresh after expiry permits setup with the new code. |
+| Account integrity | Concurrent submissions create one administrator. Offline setup still needs a stopped service and an empty account table. Existing accounts survive upgrades. |
+
+Repeat direct HTTPS setup with installed service permissions on Windows Server
+2022 and 2025 and Ubuntu 24.04, and verify a real SSH session. Loopback and
+simulated browser fixtures alone cannot establish these results. The checks
+below describe [v1.3.1](releases/v1.3.1.md) and earlier builds.
 
 ## v1.3.1 installation and export checks
 

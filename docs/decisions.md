@@ -1,6 +1,6 @@
 # Monitoring decisions
 
-These decisions cover PingDesk through v1.3.1. See the
+These decisions cover PingDesk through v1.3.2. See the
 [architecture](architecture.md) and [follow-up checks](roadmap.md).
 
 ## 001 · Keep measurement outcomes separate
@@ -120,6 +120,7 @@ intact. The configuration change requires no schema migration.
 
 ## 010 · Create the first administrator from an interactive terminal
 
+**v1.3.1 installer behavior, superseded by 014.**
 A headless server can establish its first account without a browser on the
 host. The Linux installer prompts only for an interactive new installation
 with no accounts, bound to the pending installation ID. Unattended setup
@@ -163,3 +164,22 @@ the result until restart. This limits repeated work and exposure to native
 failures. Storage availability can change at any time, so check it separately
 for each report request and administrator health check. A graphics failure
 blocks graphical reports while leaving CSV available when storage permits.
+
+## 014 · Create the first administrator in the browser
+
+Decouple Linux installation from account creation so interactive and unattended
+installs both start the service without requesting PingDesk credentials. Retain
+the Ubuntu package consent prompt and optional offline `--setup-admin` command.
+Keep local HTTPS as the Linux default.
+
+A remote client reaching an empty installation must demonstrate access to the
+server before claiming it. Direct LAN setup requires HTTPS and a one-time code
+read from `first-admin.code` in the server data directory. Opening the remote
+setup page generates the code. Its lifetime is limited to ten minutes in one
+server process. A restart or successful account creation invalidates it.
+The code cannot recover an existing account.
+
+Loopback remains trusted for first setup. An SSH tunnel to loopback therefore
+works without a code. Complete setup before exposing any local proxy that
+would let remote users appear to connect from loopback. Keep the empty-table
+check in the creation transaction so only one request can claim the account.
