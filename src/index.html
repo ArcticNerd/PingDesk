@@ -371,7 +371,7 @@ async function accounts(){
 function accountEdit(arg){
  const [name,role]=arg.split(',');
  const change=f=>api('users',f).then(()=>{if(f.name===username)location.reload();else accounts()}).catch(e=>{el('error').hidden=false;el('error').textContent=e.message});
- form(name?'Edit account':'Add account',field('name','Username',name,'text',name?'readonly':'required maxlength="48"')+select('role','Access',username===name?['Admin']:['Viewer','Operator','Admin'],role||'Viewer')+field('password',name?'New password (leave blank to keep)':'Password · 12 characters or longer','','password','autocomplete="new-password" minlength="12" '+(name?'':'required')),'Save account',f=>{change(f)},name&&name!==username?b('deluser:'+name,'Delete account','','danger'):'')
+ form(name?'Edit account':'Add account',field('name','Username',name,'text',name?'readonly':'required maxlength="48"')+select('role','Access',username===name?['Admin']:['Viewer','Operator','Admin'],role||'Viewer')+field('password',name?'New password (leave blank to keep)':'Password · 12 characters or longer','','password','autocomplete="new-password" minlength="12" '+(name?'':'required')),'Save account',f=>{change({...f,action:name?(f.password?'replace-password':'change-role'):'create'})},name&&name!==username?b('deluser:'+name,'Delete account','','danger'):'')
 }
 async function health(){
  const h=await api('health');
@@ -1130,7 +1130,7 @@ function action(cmd){if(!ready||busy)return;
  case 'health':health();break;
  case 'accounts':accounts();break;
  case 'user':accountEdit(val);break;
- case 'deluser':form('Remove account?',esc(val),'Remove',()=>{api('users',{name:val,role:'Remove'}).then(accounts)});break;
+ case 'deluser':form('Remove account?',esc(val),'Remove',()=>{api('users',{name:val,action:'remove'}).then(accounts).catch(e=>{el('error').hidden=false;el('error').textContent=e.message})});break;
  case 'device':dismiss();showDevice(n);break;
  case 'tab':setTab(val);break;
  case 'range':setRange(n);break;

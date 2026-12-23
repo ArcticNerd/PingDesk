@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Net;
+
+record AccountChange(string Name,string? Role=null,string? Password=null,string? Action=null);
+
 class Accounts(Db db){
  readonly ConcurrentDictionary<string,Session> tickets=new();
  readonly Dictionary<string,(int Count,long Until)> tries=new();
@@ -17,38 +20,138 @@ class Accounts(Db db){
   return null;
  }
  public void Logout(HttpContext ctx){
-  if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key))tickets.TryRemove(key,out _);
+  lock(db.Gate){
+   if(ctx.Request.Cookies.TryGetValue(Cookie(ctx),out var key))tickets.TryRemove(key,out _);
+  }
   ctx.Response.Cookies.Delete(Cookie(ctx),new(){Secure=ctx.Request.IsHttps,Path="/"});
  }
  public object List(){
   using var c=db.Open();using var q=c.Cmd("select name,role from users order by name");using var r=q.ExecuteReader();
   List<User> users=[];while(r.Read())users.Add(new(r.GetString(0),r.GetString(1)));return users;
  }
+ public static void ValidateName(string? name){
+  if(name==null||!Regex.IsMatch(name,@"\A[A-Za-z0-9._-]{1,48}\z"))
+   throw new Invalid("Use a short username with letters, numbers, dots, underscores or dashes.");
+ }
  static byte[] Hash(string password,byte[] salt)=>Rfc2898DeriveBytes.Pbkdf2(password,salt,600000,HashAlgorithmName.SHA256,32);
- public void Set(User u,string? actor){
-  if(u.Name==null||!Regex.IsMatch(u.Name,@"\A[A-Za-z0-9._-]{1,48}\z")||u.Role is not ("Admin" or "Operator" or "Viewer" or "Remove"))throw new Invalid("Use a valid role and a short username with letters, numbers, dots, underscores or dashes.");
-  if(actor!=null&&string.Equals(actor,u.Name,StringComparison.OrdinalIgnoreCase)&&u.Role!="Admin")throw new Invalid("Keep your own administrator account.");
+ public static void ValidatePassword(string? password){
+  if(string.IsNullOrWhiteSpace(password)||password.Length<12||password.Length>256)
+   throw new Invalid("Use a password of 12–256 characters with at least one non-whitespace character.");
+ }
+ static (byte[] Salt,byte[] Hash) Credentials(string? password){
+  ValidatePassword(password);
+  var salt=RandomNumberGenerator.GetBytes(16);
+  return (salt,Hash(password!,salt));
+ }
+ void Revoke(string name){
+  foreach(var pair in tickets.Where(p=>string.Equals(p.Value.Name,name,StringComparison.OrdinalIgnoreCase)))
+   tickets.TryRemove(pair.Key,out _);
+ }
+ static bool Role(string? role)=>role is "Admin" or "Operator" or "Viewer";
+ static void Insert(SqliteConnection connection,SqliteTransaction tx,string name,string role,(byte[] Salt,byte[] Hash) credentials){
+  using var q=connection.Cmd("insert into users(name,role,salt,hash) values ($n,$r,$s,$p)",
+   ("$n",name),("$r",role),("$s",credentials.Salt),("$p",credentials.Hash));
+  q.Transaction=tx;
+  q.ExecuteNonQuery();
+ }
+ static void ReplacePassword(SqliteConnection connection,SqliteTransaction tx,string name,string role,(byte[] Salt,byte[] Hash) credentials){
+  using var q=connection.Cmd("update users set role=$r,salt=$s,hash=$p where name=$n collate nocase",
+   ("$n",name),("$r",role),("$s",credentials.Salt),("$p",credentials.Hash));
+  q.Transaction=tx;
+  q.ExecuteNonQuery();
+ }
+ public void ResetAdministrator(string name,string password){
+  ValidateName(name);
+  var credentials=Credentials(password);
   lock(db.Gate){
    using var c=db.Open();
-   if(u.Role=="Remove"){
-    using var q=c.Cmd("delete from users where name=$n",("$n",u.Name));q.ExecuteNonQuery();
-   }else if(string.IsNullOrEmpty(u.Password)){
-    using var q=c.Cmd("update users set role=$r where name=$n",("$n",u.Name),("$r",u.Role));
-    if(q.ExecuteNonQuery()==0)throw new Invalid("Choose a password for a new account.");
-   }else{
-    if(u.Password.Length<12||u.Password.Length>256)throw new Invalid("Use a password of 12–256 characters.");
-    var salt=RandomNumberGenerator.GetBytes(16);
-    using var q=c.Cmd("insert or replace into users values ($n,$r,$s,$p)",("$n",u.Name),("$r",u.Role),("$s",salt),("$p",Hash(u.Password,salt)));
-    q.ExecuteNonQuery();
-   }
-   foreach(var p in tickets.Where(p=>string.Equals(p.Value.Name,u.Name,StringComparison.OrdinalIgnoreCase)))tickets.TryRemove(p.Key,out _);
+   using var tx=c.BeginTransaction();
+   using var existing=c.Cmd("select name from users where name=$n collate nocase",("$n",name));
+   existing.Transaction=tx;
+   if(existing.ExecuteScalar() is string canonical)ReplacePassword(c,tx,canonical,"Admin",credentials);
+   else Insert(c,tx,name,"Admin",credentials);
+   tx.Commit();
+   Revoke(name);
   }
  }
+ public IResult Change(HttpContext context,Session actor,AccountChange change){
+  ValidateName(change.Name);
+  // Older clients can create accounts and edit an exact existing name with the original payload.
+  bool legacyPasswordEdit=change.Action==null&&change.Role!="Remove"&&!string.IsNullOrEmpty(change.Password);
+  var action=change.Action??(change.Role=="Remove"?"remove":legacyPasswordEdit?"create":"change-role");
+  if(action is not ("create" or "change-role" or "replace-password" or "remove"))
+   throw new Invalid("Choose a valid account action.");
+  if((action is "create" or "change-role"||action=="replace-password"&&change.Role!=null)&&!Role(change.Role))
+   throw new Invalid("Choose a valid account role.");
+  if(action=="change-role"&&!string.IsNullOrEmpty(change.Password))
+   throw new Invalid("Choose the replace-password action to change a password.");
+  var credentials=action is "create" or "replace-password"?Credentials(change.Password):default;
+  lock(db.Gate){
+   if(actor.Role!="Admin"||!ReferenceEquals(Current(context),actor))return Results.StatusCode(403);
+   using var c=db.Open();
+   using var tx=c.BeginTransaction();
+   using(var acting=c.Cmd("select role from users where name=$n collate nocase",("$n",actor.Name))){
+    acting.Transaction=tx;
+    if(!Equals(acting.ExecuteScalar(),"Admin"))return Results.StatusCode(403);
+   }
+   string? name=null, role=null;
+   using(var target=c.Cmd("select name,role from users where name=$n collate nocase",("$n",change.Name))){
+    target.Transaction=tx;
+    using var reader=target.ExecuteReader();
+    if(reader.Read()){
+     name=reader.GetString(0);
+     role=reader.GetString(1);
+    }
+   }
+
+   if(legacyPasswordEdit&&name==change.Name)action="replace-password";
+   if(action=="create"&&name!=null)
+    return Results.Conflict(new{error="An account with this username already exists."});
+   if(action=="create"){
+    Insert(c,tx,change.Name,change.Role!,credentials);
+   }else{
+    if(name==null){
+     if(action=="remove")return Results.Ok(new{ok=true});
+     throw new Invalid("Account no longer exists. Choose Create to add an account.");
+    }
+    var newRole=action=="remove"?null:change.Role??role;
+    if(newRole!="Admin"&&string.Equals(actor.Name,name,StringComparison.OrdinalIgnoreCase))
+     throw new Invalid("Keep your own administrator account.");
+    if(role=="Admin"&&newRole!="Admin"){
+     using var remaining=c.Cmd("select exists(select 1 from users where role='Admin' and name<>$n collate nocase)",("$n",name));
+     remaining.Transaction=tx;
+     if((long)remaining.ExecuteScalar()! == 0)return Results.Conflict(new{error="Keep at least one administrator account."});
+    }
+    if(action=="replace-password")ReplacePassword(c,tx,name,newRole!,credentials);
+    else{
+     using var q=action=="remove"
+      ?c.Cmd("delete from users where name=$n collate nocase",("$n",name))
+      :c.Cmd("update users set role=$r where name=$n collate nocase",("$n",name),("$r",newRole));
+     q.Transaction=tx;
+     q.ExecuteNonQuery();
+    }
+   }
+   tx.Commit();
+   Revoke(change.Name);
+   return Results.Ok(new{ok=true});
+  }
+ }
+
  public IResult Login(HttpContext ctx,User u,bool initial){
+  if(initial){
+   if(!Local(ctx)||!Empty())return Results.StatusCode(403);
+   ValidateName(u.Name);
+  }
+  var credentials=initial?Credentials(u.Password):default;
   lock(db.Gate){
    if(initial){
-    if(!Local(ctx)||!Empty())return Results.StatusCode(403);
-    Set(u with {Role="Admin"},null);
+    using var setup=db.Open();
+    using var tx=setup.BeginTransaction();
+    using var empty=setup.Cmd("select count(*) from users");
+    empty.Transaction=tx;
+    if((long)empty.ExecuteScalar()! != 0)return Results.StatusCode(403);
+    Insert(setup,tx,u.Name,"Admin",credentials);
+    tx.Commit();
    }
    var key=ctx.Connection.RemoteIpAddress!.ToString();
    var entry=tries.GetValueOrDefault(key);

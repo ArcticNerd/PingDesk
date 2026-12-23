@@ -1,5 +1,6 @@
 await ServiceChecks.Run();
 var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","data-"+Guid.NewGuid()));
+await AccountChecks.Run(Path.Combine(db.Folder,"account-checks"));
 BackupChecks.Run(Path.Combine(db.Folder,"backup-checks"));
 long t=Db.Time;
 var d=new Target(1,"127.0.0.1","QA",[]);
