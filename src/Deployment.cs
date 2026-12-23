@@ -73,10 +73,26 @@ sealed class Deployment(string data){
  }
  public void Restore(string id){
   string work=Work(id);
-  if(File.Exists(Accepted(id)))throw new Invalid("Already committed. Never restore automatically after accepting user writes.");
-  if(PendingId()==null)return;
-  if(PendingId()!=id||!Directory.Exists(work))throw new Invalid("Recovery record mismatch. Preserve the data directory.");
+  string database=FileAt("PingDesk.db");
+  string restored=Path.Combine(work,"restored");
   bool fresh=File.Exists(Path.Combine(work,"fresh"));
+  if(File.Exists(Accepted(id)))throw new Invalid("Already committed. Never restore automatically after accepting user writes.");
+  var pending=PendingId();
+  if(pending==null){
+   // Recovery may be resuming after the previous service already ran. Its
+   // legitimate new rows must survive. Require the matching restored store.
+   if(File.Exists(restored)){
+    if(File.ReadAllText(restored)!=id)throw new Invalid("Recovery marker mismatch.");
+    if(fresh){
+     if(parts.Any(p=>File.Exists(FileAt(p))))throw new Invalid("Unexpected data after first-install recovery.");
+    }else if(!File.Exists(database)||Db.InspectBackup(database)!=Db.InspectBackup(Backup(id)))
+     throw new Invalid("Restored database missing or incompatible. Check recovery before starting the previous service.");
+   }
+   return; // No pending or restored marker also occurs before preparation.
+  }
+  if(pending!=id||!Directory.Exists(work))throw new Invalid("Recovery record mismatch. Preserve the data directory.");
+  if(File.Exists(Path.Combine(work,"PingDesk.db"))&&parts.Any(p=>p!="PingDesk.db"&&File.Exists(FileAt(p))))
+   throw new Invalid("Unexpected SQLite sidecars after moving the candidate. Preserve both generations.");
   // Each update has a private recovery directory. Rebuild only its disposable
   // staging copy on retry, leaving the snapshot and failed candidate untouched.
   var replacement=Path.Combine(work,"restore-database.partial");
@@ -94,13 +110,18 @@ sealed class Deployment(string data){
    if(File.Exists(FileAt(file))&&!File.Exists(failed))File.Move(FileAt(file),failed);
   }
   if(!fresh){
-   if(!File.Exists(FileAt("PingDesk.db")))File.Move(replacement,FileAt("PingDesk.db"));
+   if(!File.Exists(database))File.Move(replacement,database);
    else{
-    if(Db.InspectBackup(FileAt("PingDesk.db"))!=Db.InspectBackup(replacement))throw new Invalid("Check interrupted restore manually.");
+    // Before finalization no writes are legitimate, even with identical stamps.
+    static byte[] Digest(string path){
+     using var stream=File.OpenRead(path);
+     return SHA256.HashData(stream);
+    }
+    if(!Digest(database).SequenceEqual(Digest(replacement)))throw new Invalid("Check interrupted restore manually.");
     File.Delete(replacement);
    }
   }
-  File.Move(Pending,Path.Combine(work,"restored"));
+  File.Move(Pending,restored);
   Console.Error.WriteLine("Recovery complete. Failed candidate retained in "+work);
  }
  public string? WaitReady(bool https,string? id){

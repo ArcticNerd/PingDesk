@@ -70,7 +70,24 @@ def check_recovery(binary, folder, data):
         assert pending.read_text() == update and path.exists()
         assert len(list(work.glob("restore-*"))) <= 1
     obstacle.rmdir()
+    # Interrupt finalization after the snapshot is in place. A matching stamp
+    # alone must not authorize a modified database.
+    marker = work / "restored"
+    marker.mkdir()
+    tool("--restore-update", update, ok=False)
+    marker.rmdir()
+    pristine = path.read_bytes()
+    with sqlite3.connect(path) as db:
+        db.execute("insert into audit values(1,'fixture','unexpected write')")
+    db.close()
+    tool("--restore-update", update, ok=False)
+    assert pending.read_text() == update and path.read_bytes() != pristine
+    path.write_bytes(pristine)
     tool("--restore-update", update)
+    moved = path.rename(data / "preserved.db")
+    tool("--restore-update", update, ok=False)
+    assert not path.exists()
+    moved.rename(path)
     tool("--restore-update", update)
     assert (work / "restored").exists() and not pending.exists()
     assert not list(work.glob("restore-*"))
