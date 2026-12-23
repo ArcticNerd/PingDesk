@@ -9,6 +9,7 @@ The v1.3.4 source includes the following changes after v1.3.3.
 
 | Audit task | Change and checks |
 | --- | --- |
+| Live alert streaks | Verify one or two high replies stay below alert status at the default count, the third raises it, recovery clears it, and larger configured counts work for slow schedules. Cover inheritance, resume, check errors, rolling loss and independent offline status. |
 | T05 · M06 | Preserve the resume sequence through restart and verified backup restore. Test continuous devices, same-second pauses and late results in [ProbeTests](../qa/ProbeTests.cs). |
 | T05 · M07 | Pin one read snapshot per poll. Force a pause and a writer commit during an open read in [LiveChecks](../qa/LiveChecks.cs). |
 | T05 · M08 | Preserve completed probes in FIFO order and count only pre-retirement deadlines. Check blocked writes, activation counters and cadence changes in [ScheduleChecks](../qa/ScheduleChecks.cs). |
@@ -41,7 +42,10 @@ SDK 10.0.405. Locked application restore, Release build and
 gap association, subsecond incident clipping, legacy timing, endpoint
 incident counts at 9,999, 10,000 and 10,001 and oversized CSV and PDF
 rejection. Nine Edge tests passed with `node --test qa/dashboard.cjs`,
-including outage navigation and expiry. This was an interim source build.
+including outage navigation and expiry. On `3064432`, independent Ubuntu
+WSL and Edge checks covered exact incident totals at 9,999, 10,000 and 10,001,
+stop-time fractions in CSV, legacy timing estimates, stable pages and rejection
+of oversized reports. These results apply to the named interim source builds.
 
 The release workflow is configured to build and smoke-test Windows x64 and
 Ubuntu 24.04 x64 packages and check fresh service startup. Native Windows

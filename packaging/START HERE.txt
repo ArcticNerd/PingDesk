@@ -115,7 +115,12 @@ the graph to zoom, or select Compare. Ping history shows individual results.
 Choose Failures only or Above threshold to narrow the list. Outages shows
 missed replies and recovery. Statistics recalculates for the chosen time range.
 The dashboard generally summarizes five minutes. By default, three consecutive missed
-checks trigger Offline. Fewer misses and high latency can trigger Warning.
+checks trigger Offline. In Advanced settings, Consecutive pings before
+warning or critical accepts 1 to 100 and defaults to three, including on
+upgrade. Configure it on the server, group or device. A latency alert needs
+that many consecutive replies above its threshold. A loss alert needs that
+many consecutive network failures plus the corresponding rolling loss.
+Offline uses its own consecutive-miss setting and takes precedence.
 Pausing a device or stopping the server ends any open incident without
 claiming a recovery. No samples are recorded during a pause or shutdown.
 

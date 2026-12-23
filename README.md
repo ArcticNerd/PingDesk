@@ -72,7 +72,9 @@ Open a device’s **⋯** menu and choose a **Parent device**. A device can have
 
 ### Tune monitoring
 
-Use **Advanced settings** in Settings, the group editor or a device’s menu. Set warning and critical latency, warning and critical loss, consecutive misses before offline, and timeout. Groups can also set the default interval. Blank fields inherit individually. Device settings take priority, followed by the first assigned group with a value (including its parent group), then server defaults. The device editor shows group priority and effective limits.
+Use **Advanced settings** in Settings, the group editor or a device’s menu. Set warning and critical latency and loss, the consecutive alert count, consecutive misses before offline, and timeout. Groups can also set the default interval. Blank fields inherit individually. Device settings take priority, followed by the first assigned group with a value (including its parent group), then server defaults. The device editor shows group priority and effective limits.
+
+**Consecutive pings before warning or critical** accepts 1–100 and defaults to 3, including on upgrade. With a 50 ms warning threshold and a count of 3, a device warns after three consecutive replies above 50 ms. Critical latency needs three consecutive replies above the critical threshold. A reply at or below the warning threshold clears a latency alert. A loss alert needs the configured number of consecutive network failures and the corresponding rolling loss threshold. A local check error breaks the alert streak and has its own status. **Consecutive misses before offline** is evaluated separately and **Offline** takes precedence over a loss alert. Individual checks still appear in history.
 
 ### Work with several devices
 

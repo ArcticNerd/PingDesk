@@ -52,6 +52,10 @@ From the extracted folder, run `./App/PingDesk --check-exports`. It renders a sa
 
 To test an installed copy under the service account, run `sudo -u pingdesk /opt/pingdesk/current/PingDesk --check-exports`. After repairs, restart the running service with `sudo systemctl restart pingdesk` to refresh the rendering result. Administrators can check **Settings → Server health → Export readiness** for storage, rendering and CSV status. CSV report jobs only need the storage check to pass. Check write access to `/var/lib/pingdesk/Exports` and at least 256 MiB of free space.
 
+### Tune live alerts
+
+In **Advanced settings**, set **Consecutive pings before warning or critical** on the server, a group or a device. The range is 1–100 and the default for new and upgraded installations is 3. Latency alerts require consecutive replies above the relevant threshold. Loss alerts require consecutive network failures and the corresponding rolling loss. Offline status uses its own consecutive-miss setting and takes precedence.
+
 ### Use report and outage views
 
 Export from a graph to keep its displayed UTC period. Report data comes from the database when generation begins, so readings saved after the graph loaded can appear in the file. Ping filters apply to combined CSV, per-device CSV and the individual ping tables in PDF reports.
