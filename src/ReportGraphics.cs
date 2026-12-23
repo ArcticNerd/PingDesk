@@ -131,8 +131,8 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    int[] widths=[109,92,54,50,52,53,51,51,54,55,48,50,59];
    foreach(var chunk in data.Chunk(17)){
     Page("Network performance");
-    Text("Times in ms  ·  No reply in seconds  ·  Coverage = valid checks / scheduled slots  ·  Dashes indicate unknown or unavailable data",32,92,10,Muted);
-    Row(122,widths,["Device","Address","Sent","Lost","Reply %","Mean","P95","Peak","Jitter","No reply","Errors","Skips","Cov. %"],true);
+    Text("Latency in ms  ·  Lost = network failures  ·  Est. (s) = sum of configured intervals for network failures",32,92,10,Muted);
+    Row(122,widths,["Device","Address","Sent","Lost","Reply %","Mean","P95","Peak","Jitter","Est. (s)","Errors","Skips","Cov. %"],true);
     int y=146;
     foreach(var item in chunk){
      var m=item.Stats;
@@ -148,8 +148,9 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    Text($"{d.Ip}    /    {(names==""?"Ungrouped":names)}    /    Parent: {cfg.Devices.FirstOrDefault(x=>x.Id==d.Parent)?.Name??"None"}",32,89,10,Muted);
    Text($"Latency warnings: {m.High-m.CriticalCount}    ·    Critical: {m.CriticalCount}    ·    Unverified: {m.Unverified}    ·    Thresholds: "+(m.Thresholds.Count==1?$"{m.Thresholds[0].Limits!.Warn} / {m.Thresholds[0].Limits!.Critical} ms":m.Thresholds.Count+" revisions"),32,108,9,Muted);
    int[] widths=[60,60,60,60,60,60,60,60,60,64,54,54,66];
-   Row(136,widths,["Sent","Loss","Min ms","Mean","Median","P95","Max","Jitter","Lost","Down (s)","Errors","Skips","Cov. %"],true);
+   Row(136,widths,["Sent","Loss","Min ms","Mean","Median","P95","Max","Jitter","Lost","Est. (s)","Errors","Skips","Cov. %"],true);
    Row(160,widths,[m.Sent.ToString(),Loss(m),F(m.Min),F(m.Avg),F(m.Median),F(m.P95),F(m.Max),F(m.Jitter),m.Lost.ToString(),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)]);
+   Text("Lost = network failures  ·  Est. (s) = sum of configured intervals for network failures",32,184,9,Muted);
    if(Has("graphs"))Graph([item],205,Has("loss")?142:315);
    if(Has("loss"))Graph([item],Has("graphs")?410:205,Has("graphs")?110:315,true);
   }
@@ -157,12 +158,12 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    int[] widths=[102,57,136,136,61,48,110,128];
    for(int i=0;i<Math.Max(1,events.Count);i+=17){
     Page("Outage history");
-    Text("Latest 10,000 incidents. ~ marks estimated durations. Upstream links use current dependencies and overlapping failures.",32,91,9,Muted);
-    Row(120,widths,["Device","ID","First missed","Recovered","Seconds","Missed","Reason","Possible upstream"],true);
+    Text("Full durations in seconds. ~ marks estimated durations. * marks legacy failed-check counts. Other counts are network failures.",32,91,9,Muted);
+    Row(120,widths,["Device","ID","First failed check","Recovered","Seconds","Count","Reason","Possible upstream"],true);
     if(events.Count==0)Text("No outages recorded.",38,150);
     int y=144;
     foreach(var e in events.Skip(i).Take(17)){
-     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),Date(e.A)+(e.StartMs is int start?"."+start.ToString("000"):""),e.Z.HasValue?Date(e.Z.Value)+(e.EndMs is int end?"."+end.ToString("000"):""):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString(),e.Why,e.Upstream??"—"]);y+=24;
+     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),Date(e.A)+(e.StartMs is int start?"."+start.ToString("000"):""),e.Z.HasValue?Date(e.Z.Value)+(e.EndMs is int end?"."+end.ToString("000"):""):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString()+(e.LegacyCount?"*":""),e.Why,e.Upstream??"—"]);y+=24;
     }
    }
   }

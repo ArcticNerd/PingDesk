@@ -832,7 +832,8 @@ class Db {
    using(var q=db.Cmd("insert or replace into config values(1,$v)",("$v",JsonSerializer.Serialize(result,Json)))){q.Transaction=tx;q.ExecuteNonQuery();}
    var stopped=old.Devices.Where(o=>!result.Devices.Any(n=>n.Id==o.Id&&n.Paused==o.Paused)).ToArray();
    foreach(var d in stopped){
-    using var q=db.Cmd("update incidents set ended=$t,elapsed=coalesce(max(0,$tick-tick),elapsed) where id=$i and z is null and ended is null;delete from status where id=$i",("$i",d.Id),("$t",Time),("$tick",Environment.TickCount64));
+    var stamp=DateTimeOffset.UtcNow;
+    using var q=db.Cmd("update incidents set ended=$t,end_ms=$ms,elapsed=coalesce(max(0,$tick-tick),elapsed) where id=$i and z is null and ended is null;delete from status where id=$i",("$i",d.Id),("$t",stamp.ToUnixTimeSeconds()),("$ms",stamp.Millisecond),("$tick",Environment.TickCount64));
     q.Transaction=tx;q.ExecuteNonQuery();
    }
    using(var q=db.Cmd("insert into audit values($t,$a,$n)",("$t",Time),("$a",actor.Name),("$n",$"Configuration {result.Revision}, {result.Devices.Length} devices"))){q.Transaction=tx;q.ExecuteNonQuery();}

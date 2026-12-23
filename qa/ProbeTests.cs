@@ -49,6 +49,7 @@ static class ProbeTests {
   Console.WriteLine("PASS: active loss survives restart, pre-resume loss stays historical across restart and backup restore");
  }
  public static async Task Run(Db db,Session user){
+  TimingChecks.Run(new Db(Path.Combine(db.Folder,"timing")),user);
   var restart=Directory.CreateTempSubdirectory("PingDesk-restart-");
   try{RestartBoundary(new Db(restart.FullName),user);}
   finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();restart.Delete(recursive:true);}
