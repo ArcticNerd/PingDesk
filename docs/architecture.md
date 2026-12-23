@@ -134,7 +134,11 @@ UTC seconds by per-device sequence order. See [decision 020](decisions.md).
 file generation starts. For fixed ranges, jobs recheck the selected devices
 and retention bounds before writing a file. Direct `GET /api/export` requires
 unique existing device IDs and a valid fixed range. File generation has a
-two-minute budget and a 256 MiB free-space floor.
+two-minute budget and a 256 MiB free-space floor. History pages, chart series,
+outage queries and file generation share three reader permits. A request can
+wait up to five seconds for a permit. Interactive reads have a 30-second
+execution budget. SQLite work is interruptible on cancellation. The snapshot
+and permit end before file download. See [decision 028](decisions.md).
 [CSV and snapshots](../src/Monitoring.cs), [Export jobs](../src/Reports.cs).
 
 An outage read returns recent rows and an exact count from one SQLite snapshot.
@@ -158,7 +162,10 @@ opening the database. At runtime, administrator health requests and graphical
 report jobs share a cached result from a child process. Restart after repairing
 fonts or native libraries. Health requests and report submissions separately
 check free space and write access in `Exports`. CSV report jobs skip the graphics
-requirement. [Report jobs](../src/Reports.cs), [command line](../src/Program.cs).
+requirement. Direct CSV and report jobs account for in-progress and ready files
+from one scratch directory and stop growth at the shared budget or free-space
+reserve. Background cleanup retires expired reports and retries failed removals.
+Health exposes scratch usage, cleanup state and reader metrics. [Report jobs](../src/Reports.cs), [command line](../src/Program.cs).
 
 ## Schema and recovery
 

@@ -205,7 +205,9 @@ Each report uses the device selection, UTC range and threshold basis submitted w
 
 CSV report jobs can still run if graphics are unavailable. After repairing fonts or graphics libraries, restart PingDesk to refresh the rendering result. For storage errors, check that the service can write to the `Exports` folder under the data directory.
 
-File generation has a two-minute time budget and checks for at least 256 MiB of free space on the export volume. If an export stops at either limit, free disk space or select fewer devices or a shorter period.
+Report files and direct CSV downloads share temporary space under `Exports/.pingdesk-tmp`. PingDesk accounts for active and ready files together and protects a 256 MiB free-space reserve. File generation has a two-minute budget. History detail and export generation share a limit of three database readers. If history is busy, retry shortly. If a history request times out, select a shorter period. For exports that reach the storage limit, let existing files expire, free disk space, or reduce the period or device selection.
+
+**Settings → Server health → Export readiness** shows temporary space in use, pending or failed file cleanup, active history readers, cancellations and timeouts.
 
 ## Upgrade recovery and rollback
 
