@@ -50,6 +50,66 @@ def check(archive, root):
     for scheme in ("http", "https"):
         exercise(binary, folder, root / scheme, scheme)
     check_monitoring_fault(binary, folder, root / "fault")
+    check_recovery(binary, folder, root / "recovery")
+
+
+def check_recovery(binary, folder, data):
+    """Exercise the data-owner commands only. No service registration or host changes."""
+    def tool(*args, ok=True):
+        result = subprocess.run([binary, "--data", data, "--http", *args], cwd=folder,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        assert (result.returncode == 0) == ok, (args, result.returncode, result.stdout)
+
+    path = data / "PingDesk.db"
+    tool("--upgrade", "--existing", ok=False)
+    assert not data.exists(), "Missing installed data directory silently provisioned"
+    tool("--upgrade")
+    update = secrets.token_hex(16)
+    tool("--prepare-update", update, "--existing")
+    work = data / ("Upgrade-" + update)
+    pending = data / "update.pending"
+    # Block the candidate move twice, simulating a retry after a storage error.
+    obstacle = work / path.name
+    obstacle.mkdir()
+    for _ in range(2):
+        tool("--restore-update", update, ok=False)
+        assert pending.read_text() == update and path.exists()
+        assert len(list(work.glob("restore-*"))) <= 1
+    obstacle.rmdir()
+    # Interrupt finalization after the snapshot is in place. A matching stamp
+    # alone must not authorize a modified database.
+    marker = work / "restored"
+    marker.mkdir()
+    tool("--restore-update", update, ok=False)
+    marker.rmdir()
+    pristine = path.read_bytes()
+    with sqlite3.connect(path) as db:
+        db.execute("insert into audit values(1,'fixture','unexpected write')")
+    db.close()
+    tool("--restore-update", update, ok=False)
+    assert pending.read_text() == update and path.read_bytes() != pristine
+    path.write_bytes(pristine)
+    tool("--restore-update", update)
+    moved = path.rename(data / "preserved.db")
+    tool("--restore-update", update, ok=False)
+    assert not path.exists()
+    moved.rename(path)
+    tool("--restore-update", update)
+    assert (work / "restored").exists() and not pending.exists()
+    assert not list(work.glob("restore-*"))
+    assert (work / path.name).is_file()
+    with sqlite3.connect(path) as db:
+        assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+        assert db.execute("select kind from pingdesk_backup").fetchone() == ("upgrade",)
+    db.close()
+    # Acceptance is a one-way boundary. Simulate the same marker move as Accept.
+    update = secrets.token_hex(16)
+    tool("--prepare-update", update, "--existing")
+    pending.rename(data / ("Upgrade-" + update) / "accepted")
+    before = path.read_bytes()
+    tool("--restore-update", update, ok=False)
+    assert path.read_bytes() == before
+    print("PASS: existing-only startup, interrupted restore retries and accepted-data guard")
 
 
 def check_monitoring_fault(binary, folder, data):

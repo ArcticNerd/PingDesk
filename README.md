@@ -4,7 +4,7 @@ Monitor network devices from one Windows or Linux server and review the results 
 
 ## Download PingDesk v1.3.0
 
-**Upgrading from v1.2.0?** PingDesk v1.3.0 migrates the database to **schema 122**. Keep the previous package and a verified pre-upgrade backup together. The v1.2.0 executable cannot write schema 122.
+**Upgrading from v1.2.0?** PingDesk v1.3.0 migrates the database to **schema 122**. Keep the previous package and a verified pre-upgrade backup together. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. Restore the matching pre-upgrade copy before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |

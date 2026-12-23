@@ -58,11 +58,17 @@ recover() {
         return
     fi
     echo "Restoring the previous installation." >&2
-    if systemctl cat pingdesk.service >/dev/null 2>&1; then
+    if [ -f "$unit" ] || [ -f "$state/unit" ] || systemctl cat pingdesk.service >/dev/null 2>&1; then
+        # A reboot during restore must not start the candidate on the old data.
+        # Restore the previous enablement only after rebinding the release.
+        systemctl disable pingdesk.service
         systemctl stop pingdesk.service
-        if [ ! -f "$state/enabled" ]; then systemctl disable pingdesk.service; fi
     fi
     as_service --restore-update "$id"
+    if [ -f "$state/current" ] && { [ ! -f "$data/PingDesk.db" ] || [ ! -s "$data/PingDesk.db" ] || [ -L "$data/PingDesk.db" ]; }; then
+        echo "Previous database missing. Check the data volume before recovery." >&2
+        exit 1
+    fi
     if [ -f "$state/current" ]; then activate "$(cat "$state/current")"; else rm -f "$root/current"; fi
     if [ -f "$state/unit" ]; then cp -p "$state/unit" "$unit"; else rm -f "$unit"; fi
     if [ -f "$state/config" ]; then cp -p "$state/config" "$config"; else rm -f "$config"; fi

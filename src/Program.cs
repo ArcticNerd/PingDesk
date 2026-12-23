@@ -85,6 +85,10 @@ if((args.Contains("--backup")||args.Contains("--backup-now"))&&!File.Exists(Path
  Console.Error.WriteLine("No PingDesk database found. Run the installer first, then run this tool as administrator.");
  Environment.ExitCode=2;return;
 }
+if(args.Contains("--existing")&&!File.Exists(Path.Combine(folder,"PingDesk.db"))){
+ Console.Error.WriteLine("Existing database missing. Check the data volume and restore the matching backup before restarting.");
+ Environment.ExitCode=2;return;
+}
 if(linux)Directory.CreateDirectory(folder,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
 var deployment=new Deployment(folder);
 bool maintenance=Option("--backup")!=null||args.Contains("--backup-now");
@@ -108,7 +112,7 @@ try{
   return;
  }
  if(maintenance)CheckMaintenance(deployment);
- db=new Db(folder,maintenance);
+ db=new Db(folder,maintenance,requireExisting:existing);
  if(deployment.PendingId() is string waiting)db.AcceptancePath=deployment.Accepted(waiting);
  if(args.Contains("--backup")||args.Contains("--backup-now")){
   var path=db.Backup(Option("--backup"));
