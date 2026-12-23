@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import secrets
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -15,7 +16,7 @@ def account(data):
         return db.execute("select name,role,salt,hash from users order by name").fetchall()
 
 
-def terminal_setup(cmd, status, answers):
+def terminal_setup(cmd, status, answers, stop=None):
     import pty
     import select
     import termios
@@ -32,12 +33,21 @@ def terminal_setup(cmd, status, answers):
                         output += os.read(master, 4096)
                     if hidden:
                         assert not termios.tcgetattr(slave)[3] & termios.ECHO, "Password prompt enables echo"
-                    os.write(master, answer + b"\n")
-                assert proc.wait(timeout=15) == status
+                    suffix = b"" if stop is not None and hidden else b"\n"
+                    os.write(master, answer + suffix)
+                if stop is not None:
+                    proc.send_signal(stop)
+                exit_code = proc.wait(timeout=15)
+                assert exit_code == status, (stop, exit_code)
                 while select.select([master], [], [], 0)[0]:
                     output += os.read(master, 4096)
                 assert all(answer not in output for _, answer, hidden in answers if hidden), "Password echoed"
                 assert termios.tcgetattr(slave) == original, "Terminal settings were not restored"
+                # Complete any queued partial line so a failed discard cannot hide
+                # behind the terminal's canonical line buffering.
+                os.write(master, b"\n")
+                assert select.select([slave], [], [], 1)[0], "Terminal input did not resume"
+                assert os.read(slave, 4096) == b"\n", "Password input remained queued"
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -65,12 +75,17 @@ def check_first_admin(binary, root):
         return  # A Windows console requires its own interactive fixture.
 
     name = b"headless-admin"
-    password = secrets.token_urlsafe(24).encode()
+    password = "\ufeff".encode() + secrets.token_urlsafe(24).encode()
     other_password = secrets.token_urlsafe(24).encode()
     username = (b"Administrator username: ", name, False)
     credential = (b"Administrator password: ", password, True)
     confirm = (b"Confirm password: ", password, True)
     standalone = [binary, "--data", data, "--setup-admin"]
+    for stop in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTERM):
+        terminal_setup(standalone, -stop, [username, credential], stop=stop)
+        assert account(data) == []
+    terminal_setup(standalone, 2, [username, (credential[0], password * 16 + b"\n" + other_password, True)])
+    assert account(data) == []
     terminal_setup(standalone, 2, [username, credential, (confirm[0], other_password, True)])
     assert account(data) == []
     terminal_setup(standalone, 0, [username, credential, confirm])

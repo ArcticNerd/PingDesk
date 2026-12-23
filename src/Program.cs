@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -37,17 +38,19 @@ static string PromptPassword(bool confirm){
   if(terminal!=null)value=terminal.ReadLine();
   else{
    var password=new StringBuilder();
+   int overflow=0;
    for(;;){
     var key=Console.ReadKey(true);
     if(key.Key==ConsoleKey.Enter)break;
     if(key.Key==ConsoleKey.Backspace){
-     if(password.Length>0)password.Length--;
+     if(overflow>0)overflow--;
+     else if(password.Length>0)password.Length--;
     }else if(!char.IsControl(key.KeyChar)){
-     password.Append(key.KeyChar);
-     if(password.Length>256)break;
+     if(password.Length==256)overflow++;
+     else password.Append(key.KeyChar);
     }
    }
-   value=password.ToString();
+   value=overflow==0?password.ToString():null;
   }
   Console.WriteLine();
   Accounts.ValidatePassword(value);
@@ -59,25 +62,49 @@ static string PromptPassword(bool confirm){
    throw new Invalid("Passwords do not match.");
   return password;
  }
+ if(OperatingSystem.IsWindows()){
+  ConsoleCancelEventHandler cancel=(_,_)=>PasswordTerminal.DiscardWindowsInput();
+  Console.CancelKeyPress+=cancel;
+  try{return ReadCredentials(null);}
+  finally{
+   PasswordTerminal.DiscardWindowsInput();
+   Console.CancelKeyPress-=cancel;
+  }
+ }
  if(!OperatingSystem.IsLinux())return ReadCredentials(null);
  // Linux may echo keystrokes received before Console.ReadKey disables echo.
  // Set the terminal state before displaying any password prompt.
  var original=TerminalSettings("-g");
- ConsoleCancelEventHandler cancel=(_,_)=>{
-  try{TerminalSettings(original);}
+ var terminalGate=new object();
+ bool restored=false;
+ void Restore(){
+  lock(terminalGate){
+   if(restored)return;
+   PasswordTerminal.DiscardLinuxInput();
+   TerminalSettings(original);
+   PasswordTerminal.DiscardLinuxInput();
+   restored=true;
+  }
+ }
+ void RestoreOnSignal(PosixSignalContext context){
+  try{Restore();}
   catch(Exception){/* The terminal may have disconnected. */}
- };
- Console.CancelKeyPress+=cancel;
+  // Keep the default signal action after restoring the terminal.
+ }
+ using var interrupt=PosixSignalRegistration.Create(PosixSignal.SIGINT,RestoreOnSignal);
+ using var quit=PosixSignalRegistration.Create(PosixSignal.SIGQUIT,RestoreOnSignal);
+ using var hangup=PosixSignalRegistration.Create(PosixSignal.SIGHUP,RestoreOnSignal);
+ using var terminate=PosixSignalRegistration.Create(PosixSignal.SIGTERM,RestoreOnSignal);
  try{
-  TerminalSettings("-echo");
+  lock(terminalGate){
+   if(restored)throw new Invalid("Password entry was interrupted.");
+   TerminalSettings("-echo");
+  }
   // Read the inherited terminal directly so the console reader cannot reset echo.
   using var stdin=new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(0,ownsHandle:false),FileAccess.Read);
-  using var terminal=new StreamReader(stdin,Console.InputEncoding);
+  using var terminal=new StreamReader(stdin,Console.InputEncoding,detectEncodingFromByteOrderMarks:false);
   return ReadCredentials(terminal);
- }finally{
-  Console.CancelKeyPress-=cancel;
-  TerminalSettings(original);
- }
+ }finally{Restore();}
 }
 bool setupInstall=args.Contains("--setup-admin-for-install");
 if(setupInstall||args.Contains("--setup-admin")){
@@ -388,3 +415,20 @@ var monitoring=app.Services.GetServices<IHostedService>().OfType<Monitoring>().S
 Console.WriteLine($"PingDesk {scheme}://localhost:{port}/");
 app.Run();
 if(monitoring.ExecuteTask?.IsFaulted==true)Environment.ExitCode=1;
+
+static class PasswordTerminal{
+ const int standardInput=0;
+ const int flushInput=0;
+ const int windowsStandardInput=-10;
+
+ [DllImport("libc",EntryPoint="tcflush")]
+ static extern int FlushLinux(int fd,int queue);
+ [DllImport("kernel32.dll")]
+ static extern IntPtr GetStdHandle(int handle);
+ [DllImport("kernel32.dll")]
+ [return:MarshalAs(UnmanagedType.Bool)]
+ static extern bool FlushConsoleInputBuffer(IntPtr console);
+
+ public static void DiscardLinuxInput()=>FlushLinux(standardInput,flushInput);
+ public static void DiscardWindowsInput()=>FlushConsoleInputBuffer(GetStdHandle(windowsStandardInput));
+}
