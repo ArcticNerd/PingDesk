@@ -40,7 +40,8 @@ jobs:
               throw 'Release tag must match the version in PingDesk.csproj.'
           }
           ./Build.ps1 -Target ${{ matrix.rid }}
-          dotnet run --project qa/Storage.csproj
+          dotnet restore qa/Storage.csproj --locked-mode
+          dotnet run --project qa/Storage.csproj --no-restore
           python qa/smoke.py "dist/PingDesk-v$version-${{ matrix.archive }}"
       - name: Check systemd installation on the hosted Linux runner
         if: runner.os == 'Linux'
