@@ -272,6 +272,25 @@ class Db {
  long anchorUtc,anchorTick;
  long observedUtc,observedTick;
  public long SafeTime=>Math.Min(Time,(anchorUtc+Environment.TickCount64-anchorTick)/1000);
+ public object RetentionStatus(){
+  long safe=SafeTime,lag=Math.Max(0,Time-safe);
+  return new{lagSeconds=lag,cutoff=safe-State.Keep*86400L};
+ }
+ // Offline only, with the process lock held. Never advance this on elapsed wall time alone.
+ internal void ConfirmRetentionClock(string? day){
+  var now=DateTimeOffset.UtcNow;
+  if(day!=now.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))
+   throw new Invalid("Verify the system clock and supply today's UTC date as YYYY-MM-DD.");
+  using var c=Open();
+  if(VersionOf(c)!=SchemaVersion)throw new Invalid("Upgrade the database before confirming retention time.");
+  using var tx=c.BeginTransaction(deferred:false);
+  using var advance=c.Cmd("update ledger set safe=$now where key=1 and safe<$now",("$now",now.ToUnixTimeSeconds()));
+  advance.Transaction=tx;
+  if(advance.ExecuteNonQuery()!=1)throw new Invalid("No earlier retention time to advance.");
+  using var note=c.Cmd("insert into audit(t,actor,note) values($t,'Maintenance','Retention clock confirmed offline')",("$t",now.ToUnixTimeSeconds()));
+  note.Transaction=tx;note.ExecuteNonQuery();
+  tx.Commit();
+ }
  public void ObserveClock(long utc,long tick){
   long delta=utc-observedUtc-(tick-observedTick);
   if(Math.Abs(delta)<2000)return;

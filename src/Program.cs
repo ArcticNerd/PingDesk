@@ -106,6 +106,25 @@ static string PromptPassword(bool confirm){
   return ReadCredentials(terminal);
  }finally{Restore();}
 }
+if(args.Contains("--confirm-retention-clock")){
+ try{
+  // Confirming time changes the next retention cutoff. Require an explicit data path and UTC date.
+  if(args.Length!=4||args.Count(a=>a=="--data")!=1||args.Count(a=>a=="--confirm-retention-clock")!=1||
+     Option("--data") is not string path||string.IsNullOrWhiteSpace(path)||path.StartsWith("--",StringComparison.Ordinal)||
+     Option("--confirm-retention-clock") is not string day||day.StartsWith("--",StringComparison.Ordinal))
+   throw new Invalid("Usage: PingDesk --data PATH --confirm-retention-clock YYYY-MM-DD");
+  var root=DataFolder();
+  if(!File.Exists(Path.Combine(root,"PingDesk.db")))throw new Invalid("Existing database required.");
+  using var exclusive=LockInstance(root);
+  CheckMaintenance(new Deployment(root));
+  new Db(root,maintenanceOnly:true).ConfirmRetentionClock(day);
+  Console.WriteLine("Confirmed UTC retention time. The next cleanup will apply the configured retention period.");
+ }catch(Exception e){
+  Console.Error.WriteLine("Cannot confirm retention time. Stop PingDesk before maintenance. "+e.Message);
+  Environment.ExitCode=2;
+ }
+ return;
+}
 if(args.Contains("--check-exports")){
  var result=ExportGraphics.Check();
  Console.WriteLine(result.GraphicsMessage);
@@ -337,7 +356,7 @@ app.MapPost("/api/logout",(HttpContext c)=>{accounts.Logout(c);return Results.Ok
 Session Actor(HttpContext c)=>(Session)c.Items["session"]!;
 app.MapGet("/api/users",()=>accounts.List());
 app.MapPost("/api/users",(AccountChange change,HttpContext c)=>accounts.Change(c,Actor(c),change));
-app.MapGet("/api/health",async ()=>new{exports=await Reports.Health(db),version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),weeklyBackup=db.LatestWeeklyBackup(),automaticBackups=db.State.AutomaticBackupsEnabled,backupError=db.BackupError});
+app.MapGet("/api/health",async ()=>new{exports=await Reports.Health(db),version=Db.AppVersion,build=Db.Build,schema=Db.SchemaVersion,cleanup=db.LastCleanup,safeTime=db.SafeTime,retention=db.RetentionStatus(),size=new FileInfo(Path.Combine(folder,"PingDesk.db")).Length,last=db.LastWrite,scheduler=db.Health.Report(),scheme,expires=cert?.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),folder,backup=db.LatestBackup(),weeklyBackup=db.LatestWeeklyBackup(),automaticBackups=db.State.AutomaticBackupsEnabled,backupError=db.BackupError});
 using var dashboards=new SemaphoreSlim(2);
 app.MapGet("/api/state",async (HttpContext c)=>{
  await dashboards.WaitAsync(c.RequestAborted);

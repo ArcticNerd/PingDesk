@@ -2,6 +2,7 @@ LiveChecks.Run(Path.Combine("work","qa","live-"+Guid.NewGuid()),new("qa","Admin"
 await ServiceChecks.Run();
 await ScheduleChecks.Run();
 IncidentChecks.Run();
+MaintenanceChecks.Run(Path.Combine("work","qa","maintenance-"+Guid.NewGuid()));
 await WindowsChecks.Run();
 var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","data-"+Guid.NewGuid()));
 await AccountChecks.Run(Path.Combine(db.Folder,"account-checks"));
