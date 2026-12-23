@@ -446,7 +446,7 @@ function retentionHealth(info){
 }
 async function health(){
  const h=await api('health');
- modal('Server health',`<div class="form"><h3>Monitoring since startup</h3>${[['Started',h.scheduler.attempts],['Completed',h.scheduler.completed],['Results saved',h.scheduler.persisted],['Skipped slots',h.scheduler.skipped],['Cancelled',h.scheduler.cancelled],['Timestamp collisions',h.scheduler.collisions],['Discarded after removal',h.scheduler.discarded],['Pending writes',h.scheduler.backlog],['Stale devices',h.scheduler.stale]].map(([label,n])=>metric(label,count(n))).join('')}<h3>History cleanup</h3>${retentionHealth(h.retention)}${h.cleanup?metric('Last completed',dateTime(h.cleanup.finished))+metric('Readings removed',count(h.cleanup.samples))+metric('Incidents removed',count(h.cleanup.incidents))+(h.cleanup.preservedIds?'<p class="err">History preserved for '+count(h.cleanup.preservedIds)+' device IDs with inconsistent or missing removal records. Check the service log.</p>':''):'Pending'}${exportHealth(h.exports)}<h3>Storage and service</h3>${metric('PingDesk version',esc(h.version))}${metric('Database schema',h.schema)}${h.lastAutomaticCopy?metric('Last automatic copy / check',h.lastAutomaticCopy.copyMs+' / '+h.lastAutomaticCopy.verifyMs+' ms'):''}<details><summary>Build identity</summary><code style="overflow-wrap:anywhere">${esc(h.build)}</code></details>${metric('Database size',(h.size/1048576).toFixed(1)+' MB')}${metric('Last write',h.last?dateTime(h.last):'Waiting for a ping')}${metric('Automatic backups',h.automaticBackups===false?'Off':'On')}${metric('Daily backup',esc(h.backup||(h.automaticBackups===false?'None':'Pending')))}${metric('Weekly backup',esc(h.weeklyBackup||(h.automaticBackups===false?'None':'Pending')))}${h.backupError?'<p class="err">'+esc(h.backupError)+'</p>':''}${metric('Connection',h.scheme==='http'?'HTTP (unencrypted)':'HTTPS')}${h.expires?metric('TLS certificate expires',h.expires):''}<p>Data directory</p><div style="overflow-wrap:anywhere" class="mono">${esc(h.folder)}</div>${b('settings','Back','','border')}</div>`)
+ modal('Server health',`<div class="form"><h3>Monitoring since startup</h3>${[['Started',h.scheduler.attempts],['Completed',h.scheduler.completed],['Results saved',h.scheduler.persisted],['Skipped slots',h.scheduler.skipped],['Cancelled',h.scheduler.cancelled],...(h.scheduler.collisionTracking===true?[['Timestamp collisions',h.scheduler.collisions]]:[]),['Discarded after removal',h.scheduler.discarded],['Pending writes',h.scheduler.backlog],['Stale devices',h.scheduler.stale]].map(([label,n])=>metric(label,count(n))).join('')}<h3>History cleanup</h3>${retentionHealth(h.retention)}${h.cleanup?metric('Last completed',dateTime(h.cleanup.finished))+metric('Readings removed',count(h.cleanup.samples))+metric('Incidents removed',count(h.cleanup.incidents))+(h.cleanup.preservedIds?'<p class="err">History preserved for '+count(h.cleanup.preservedIds)+' device IDs with inconsistent or missing removal records. Check the service log.</p>':''):'Pending'}${exportHealth(h.exports)}<h3>Storage and service</h3>${metric('PingDesk version',esc(h.version))}${metric('Database schema',h.schema)}${h.lastAutomaticCopy?metric('Last automatic copy / check',h.lastAutomaticCopy.copyMs+' / '+h.lastAutomaticCopy.verifyMs+' ms'):''}<details><summary>Build identity</summary><code style="overflow-wrap:anywhere">${esc(h.build)}</code></details>${metric('Database size',(h.size/1048576).toFixed(1)+' MB')}${metric('Last write',h.last?dateTime(h.last):'Waiting for a ping')}${metric('Automatic backups',h.automaticBackups===false?'Off':'On')}${metric('Daily backup',esc(h.backup||(h.automaticBackups===false?'None':'Pending')))}${metric('Weekly backup',esc(h.weeklyBackup||(h.automaticBackups===false?'None':'Pending')))}${h.backupError?'<p class="err">'+esc(h.backupError)+'</p>':''}${metric('Connection',h.scheme==='http'?'HTTP (unencrypted)':'HTTPS')}${h.expires?metric('TLS certificate expires',h.expires):''}<p>Data directory</p><div style="overflow-wrap:anywhere" class="mono">${esc(h.folder)}</div>${b('settings','Back','','border')}</div>`)
 }
 function settings(){
  const allowed=admin();
@@ -460,7 +460,7 @@ function settings(){
 
 let useCurrent=false,showLimits=true;
 const bases=[['historical','Historical thresholds'],['current','Current thresholds']];
-let state=initial(), group=0, status='', query='', side=root.clientWidth>920, selected=0, tab='Graph', windowSec=300, fixedEnd=0, compare=0, full=false, rowFilter='All pings', rowPage=0, historyView=null, minLatency=100, chart=null, snapshots=new Map(), dragging=0, folded=[], height=0, lastFocus=null, refreshAt=0, frozen=0, pinRange=null;
+let state=initial(), group=0, status='', query='', side=root.clientWidth>920, selected=0, tab='Graph', windowSec=300, fixedEnd=0, compare=0, full=false, rowFilter='All pings', rowPage=0, historyView=null, minLatency=100, chart=null, snapshots=new Map(), dragging=0, folded=[], height=0, refreshAt=0, frozen=0, pinRange=null;
 const dev=id=>state.devices.find(d=>d.id===+id), grp=id=>state.groups.find(g=>g.id===+id), byName=n=>state.groups.find(g=>g.name.toLowerCase()===n.toLowerCase()), interval=d=>d.interval||policy(d).interval, writable=()=>state.role!=='Viewer', admin=()=>state.role==='Admin', isSmall=()=>root.clientWidth<=920;
 let toastTime;
 function toast(s){el('toast').textContent=s;el('toast').hidden=false;clearTimeout(toastTime);toastTime=setTimeout(()=>el('toast').hidden=true,3000)}
@@ -798,13 +798,67 @@ async function showStats(signal){
  el('content').innerHTML=`<div class="pane"><div class="reportgrid">${statRows(m).map((group,i)=>`<div><h3>${['Availability','Response times','Interruptions'][i]}</h3>${group.map(([n,v])=>metric(n,v)).join('')}</div>`).join('')}</div><h3>Thresholds</h3>${m.thresholds.map(p=>'<p><b>'+(p.at?dateTime(p.at/1000):'Current')+' · '+p.limits.warn+' / '+p.limits.critical+' ms</b><br>'+esc(p.source)+'</p>').join('')}${m.unverified?'<p>Legacy readings have no verified thresholds. Choose Current thresholds to reclassify them.</p>':''}<div id="pd-tracking">${tracking(snap(dev(selected)))}</div><p style="margin-top:16px">Latency uses successful replies. Coverage counts valid ping results, including timeouts, out of recorded slots. Check errors and skips reduce coverage. Pauses are excluded. Unknown means scheduling history is incomplete. Pauses, skips and check errors are excluded from packet loss. Estimated no-reply time sums the configured interval for each network failure in the selection. Outages lists incident durations.</p></div>`
 }
 
-function dismiss(){if(!ready)return;outageSeq++;el('veil').hidden=true;el('dialog').innerHTML='';if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true})}
+const dialogFrames=[];
+let dialogOpener=null,pendingFocus=null;
+const focusControls='button, input, select, textarea, a[href], summary, iframe, [tabindex], [contenteditable="true"]';
+function canTab(node){
+ return node?.isConnected&&node.tabIndex>=0&&!node.matches(':disabled')&&!node.closest('[hidden],[inert]')&&
+  node.getClientRects().length>0&&getComputedStyle(node).visibility==='visible'&&node.checkVisibility?.({checkVisibilityCSS:true})!==false;
+}
+function dialogTabStops(){
+ const order=n=>n.tabIndex||Infinity;
+ return Array.from(el('dialog').querySelectorAll(focusControls)).filter(canTab).sort((a,b)=>order(a)-order(b))
+}
+function focusRef(node,container){
+ if(!container?.contains(node))return null;
+ const action=node.dataset.do, label=node.getAttribute('aria-label')||node.title;
+ const selector=node.id?'#'+CSS.escape(node.id):action?'[data-do='+CSS.escape(action)+']':node.name?node.localName+'[name='+CSS.escape(node.name)+']':node.localName;
+ return {node,container,selector,label,value:node.type==='checkbox'||node.type==='radio'?node.value:null}
+}
+function resolveFocus(ref){
+ if(!ref)return null;
+ if(canTab(ref.node))return ref.node;
+ const candidates=Array.from(ref.container.querySelectorAll(ref.selector)).filter(canTab);
+ return candidates.find(node=>(node.getAttribute('aria-label')||node.title)===ref.label&&(ref.value==null||node.value===ref.value))||candidates[0]
+}
+function setDialogBackground(inert){
+ for(const key of ['top','shell','drawer','bar'])el(key).inert=inert
+}
+function dismiss(){
+ if(!ready)return;
+ outageSeq++;
+ const veil=el('veil');if(veil.hidden)return;
+ const closing=pendingFocus={opener:dialogOpener};dialogOpener=null;dialogFrames.length=0;
+ veil.hidden=true;el('dialog').innerHTML='';setDialogBackground(false);
+ // A save or navigation can replace the invoking control before this turn ends.
+ queueMicrotask(()=>{
+  if(pendingFocus!==closing)return;
+  pendingFocus=null;
+  if(!veil.hidden||canTab(document.activeElement))return;
+  const fallback=el('top').querySelector('[data-do=home]');
+  (resolveFocus(closing.opener)||fallback)?.focus({preventScroll:true})
+ })
+}
 function modal(title,html,wide=false){
- const v=el('veil');if(v.hidden)lastFocus=document.activeElement;v.hidden=false;
- el('dialog').className='modal'+(wide?' wide':'');
- el('dialog').innerHTML=`<div class="head flex"><h2 id="pd-title">${esc(title)}</h2>${ib('dismiss','close','Close dialog','auto')}</div>${html}`;
- el('dialog').scrollTop=0;
- (el('dialog').querySelector('input:not([type=checkbox]),textarea,select')||el('dialog').querySelector('button')).focus({preventScroll:true});
+ const veil=el('veil'),dialog=el('dialog'),active=document.activeElement,last=dialogFrames.at(-1);
+ let restore;
+ if(veil.hidden){
+  dialogOpener=focusRef(active,active?.closest('#pd-top,#pd-shell,#pd-drawer,#pd-bar')||root)||pendingFocus?.opener;
+  pendingFocus=null;
+  setDialogBackground(true)
+ }else if(last?.title===title)restore=focusRef(active,dialog);
+ else{
+  const back=dialogFrames.findIndex(frame=>frame.title===title);
+  if(back>=0){restore=dialogFrames[back].opener;dialogFrames.length=back+1}
+  else if(last)last.opener=focusRef(active,dialog)
+ }
+ if(dialogFrames.at(-1)?.title!==title)dialogFrames.push({title});
+ veil.hidden=false;
+ dialog.className='modal'+(wide?' wide':'');
+ dialog.innerHTML=`<div class="head flex"><h2 id="pd-title">${esc(title)}</h2>${ib('dismiss','close','Close dialog','auto')}</div>${html}`;
+ dialog.scrollTop=0;
+ const stops=dialogTabStops(),previous=resolveFocus(restore);
+ (previous||stops.find(node=>node.matches('input:not([type=checkbox]),textarea,select'))||stops[0])?.focus({preventScroll:!previous});
 }
 function form(title,content,ok,action,extra=''){
  modal(title,`<form class="form" id="pd-form">${content}<p id="pd-error" class="err" role="alert" hidden></p><div class="actions flex">${extra}${b('dismiss','Cancel')}<button class="primary" type="submit">${ok}</button></div></form>`);
@@ -1154,7 +1208,7 @@ function watchReport(job){
    }
    activeExport=null;top();
    const href=url+'/file';
-   modal(job.preview?'PDF preview':'Export ready',(job.preview?'<iframe title="PDF preview" src="'+href+'?preview=true#navpanes=0&view=FitH"></iframe>':'')+
+   modal(job.preview?'PDF preview':'Export ready',(job.preview?'<iframe title="PDF preview" tabindex="-1" src="'+href+'?preview=true#navpanes=0&view=FitH"></iframe>':'')+
     '<div class="form"><small>'+esc(info.name)+' · Available for 15 minutes</small><div class="flex wrap">'+b('again','Edit options','','border')+
     (job.preview?'<a target="_blank" rel="noopener" href="'+href+'?preview=true">Open / print</a>':'')+'<a class="auto" id="pd-download" href="'+href+'" download>Download '+(job.preview?'PDF':'file')+'</a></div></div>',job.preview);
    el('dialog').querySelector('[data-do=again]').onclick=()=>reportDialog(job.req);
@@ -1374,14 +1428,24 @@ root.addEventListener('click',e=>{
  action(t.dataset.do)
 });
 document.addEventListener('keydown',e=>{
- if(!selecting||!el('veil').hidden||busy)return;
+ if(busy)return;
+ if(!el('veil').hidden){
+  if(e.key==='Escape'){e.preventDefault();dismiss()}
+  else if(e.key==='Tab'){
+   const stops=dialogTabStops(),i=stops.indexOf(document.activeElement);
+   if(i<0||(e.shiftKey?i===0:i===stops.length-1)){
+    e.preventDefault();(e.shiftKey?stops.at(-1):stops[0])?.focus()
+   }
+  }
+  return
+ }
+ if(!selecting)return;
  if(e.key==='Escape'){e.preventDefault();selectMode(false)}
  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&!e.target.closest('input,textarea,select')){e.preventDefault();selectVisible()}
 });
 root.addEventListener('keydown',e=>{
- if(busy)return;
- if(e.key==='Escape'){if(!el('veil').hidden){e.stopPropagation();dismiss()}else if(selecting)return;else if(selected)closeDevice();else if(side&&isSmall()){side=false;sidebar();tools()}}
- if(e.key==='Tab'&&!el('veil').hidden){const buttons=[...el('dialog').querySelectorAll('button:not(:disabled),input,textarea,select')],i=buttons.indexOf(document.activeElement);if(e.shiftKey&&i===0){e.preventDefault();buttons.at(-1).focus()}else if(!e.shiftKey&&i===buttons.length-1){e.preventDefault();buttons[0].focus()}}
+ if(busy||!el('veil').hidden||selecting||e.key!=='Escape')return;
+ if(selected)closeDevice();else if(side&&isSmall()){side=false;sidebar();tools()}
 });
 root.addEventListener('dragstart',e=>{const a=e.target.closest('.tile');if(selecting||!a||!writable())return;dragging=+a.dataset.id;e.dataTransfer.setData('text/plain',String(dragging));e.dataTransfer.effectAllowed='copyMove'});
 root.addEventListener('dragover',e=>{if(!dragging)return;const s=e.target.closest('.srow,.tile');if(s){e.preventDefault();s.classList.add('drag')}});
