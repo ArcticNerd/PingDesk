@@ -2,20 +2,20 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## Download PingDesk v1.3.3
+## Download PingDesk v1.3.4
 
-**Upgrading from v1.3.0, v1.3.1 or v1.3.2?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
+**Upgrading from v1.3.0–v1.3.3?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
 
-**Upgrading from v1.2.0?** PingDesk v1.3.3 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
+**Upgrading from v1.2.0?** PingDesk v1.3.4 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.4/PingDesk-v1.3.4-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/linux/README.md) |
 
-Both packages include .NET and SQLite. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
+Both packages include .NET and SQLite. The license and notice files in `App` cover the bundled third-party components. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.3)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.4)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.4/packaging/linux/README.md#maintain-and-upgrade)
 
 ## How AI was used
 
@@ -90,13 +90,17 @@ Open **⋯** to copy the address, open an HTTP or HTTPS management link or read 
 
 ### Export and preview
 
-1. Open **Export** from the dashboard or a device graph. Choose one device, a group, selected devices or all devices. The graph opens with its displayed time range selected. You can also choose a preset or custom range.
+1. Open **Export** from the dashboard or a device graph. Choose one device, a group, selected devices or all devices. Export from a graph to reuse its displayed time range. The dates stay fixed while the export dialog is open. You can also choose a preset or custom range.
 2. Choose **PDF** for a printable report, **CSV** for data, **PDF + CSV** for a ZIP, or **PNG** for a graph. CSV layouts include combined readings, per-device files, summary statistics, timestamp-aligned comparisons and outage history.
 3. Choose **Preview PDF** to inspect or print the report. Select **Edit options** to change sections. Reopen **View export** to check progress or cancel background work.
 
 **Include device information and notes** is off by default. It adds device details, including management URLs and notes, to the PDF and a separate CSV in a ZIP. Activity entries are excluded.
 
-Reports use UTC. Statistics use the original readings. Graphs retain the peak of each time bucket. Comparison charts split after eight devices. PDF ping tables show up to 100 recent matching readings per device. Use combined or per-device CSV for full readings. Outage lists include up to 10,000 recent incidents. Temporary exports are session-restricted and expire after 15 minutes. Protect the data directory and allow disk space for large exports.
+Reports use UTC. Statistics and charts use the full selected period. Graphs retain the peak of each time bucket. Comparison charts split after eight devices. Ping filters apply to combined and per-device CSV rows and to the **Individual pings** section of a PDF. Clear the ping filter to export PNG, summary CSV, comparison CSV or outage CSV. PDF ping tables show up to 100 recent matching readings per device. Use combined or per-device CSV for all matching readings.
+
+Comparison CSV pairs readings within each UTC second by reading sequence within each device. If one device has more readings in that second, the other columns are blank on the extra rows. Use a raw CSV layout when you need exact timestamps or reading IDs. Outage reports allow up to 10,000 matching incidents. For a larger result, select a shorter period or fewer devices.
+
+Temporary exports are session-restricted and expire after 15 minutes. Protect the data directory and allow disk space for large exports.
 
 ## What you can do
 
@@ -117,8 +121,8 @@ The first person to submit valid credentials becomes administrator. Restrict acc
 A fresh Linux service listens on all interfaces over HTTP. Restrict inbound TCP 8843 to trusted clients at the firewall before running the installer. From the directory containing the archive and its matching checksum, run the following commands on the server.
 
 ```sh
-sha256sum -c PingDesk-v1.3.3-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.3-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.4-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.4-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -131,7 +135,7 @@ On Ubuntu 22.04, 24.04 and 26.04 x64 with systemd, the installer uses APT only w
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.3-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.4-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, press Enter for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -167,7 +171,11 @@ See the [operations guide](packaging/START%20HERE.txt) for restoring backups, re
 
 Ping history keeps the same set of saved readings as you page back and forth. A ping that finishes late appears in a new view. Its historical thresholds still come from when the check started. Use **Go live** to see new results. If the view expires, choose **Refresh history**. Views last up to 30 minutes and can expire earlier after a restart, configuration change, retention cleanup or heavy use.
 
-Each export uses the device settings selected at submission and the database contents visible when file generation starts. The PDF, graphs and CSV in one job share that view. Separate exports can include different readings. Direct CSV downloads use temporary disk space on the server so slow downloads do not hold the database open.
+Outage pages keep the selected period and incident list fixed as you page. Choose **Refresh** to pick up new incidents or recover an expired view. An outage view lasts up to 15 minutes and can expire earlier if configuration changes. The lists and timeline display up to 10,000 recent incidents and show when more match. Outage counts include all matches. The longest interruption uses all matches. It is marked approximate when the result includes uncertain timing and shown as unknown when an incident cannot be timed within the selected window.
+
+Packet loss divides network failures by replies plus network failures. Check errors, skipped slots and pauses are excluded. Coverage measures valid network outcomes among known slots. Check errors, skips and recorded collisions reduce coverage. A pause is outside the coverage denominator. Missing schedule evidence can make coverage unknown. Estimated no-reply time adds the recorded check interval for each network failure. The estimate can exceed the selected period. Outages show elapsed incident duration. Older records can include approximate durations and legacy failed-check counts.
+
+Each report uses the device selection, UTC range and threshold basis submitted with the job. The PDF, graphs and CSV in one job share the database snapshot taken when generation starts. Select **Full history** to resolve the retained span at generation. If a fixed period has aged out by then, choose a new period. A reading committed after the dashboard was loaded can appear in an export. Direct CSV uses its own database snapshot and stages a temporary file so slow downloads do not hold the database open.
 
 CSV report jobs can still run if graphics are unavailable. After repairing fonts or graphics libraries, restart PingDesk to refresh the rendering result. For storage errors, check that the service can write to the `Exports` folder under the data directory.
 
@@ -201,10 +209,10 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.3.3-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.3.3-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.4-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.4-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.3`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.4`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
 
 ### Code guide
 
@@ -219,6 +227,6 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
   after editing it because it is embedded into the application.
 - packaging contains the setup scripts, user guide and third-party notices.
 
-See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.3 release notes](docs/releases/v1.3.3.md).
+See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.4 release notes](docs/releases/v1.3.4.md).
 
 </details>

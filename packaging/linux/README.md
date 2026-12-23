@@ -7,8 +7,8 @@ Use a glibc-based x86-64 server with systemd. Automatic package installation sup
 Start in the directory containing the Linux archive and its matching checksum file. **Restrict inbound TCP 8843 to trusted clients before installation.** A fresh install listens on all interfaces, and the first person to submit valid credentials becomes administrator.
 
 ```sh
-sha256sum -c PingDesk-v1.3.3-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.3-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.4-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.4-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -51,6 +51,12 @@ On other glibc-based x64 distributions with systemd, install equivalent packages
 From the extracted folder, run `./App/PingDesk --check-exports`. It renders a sample in memory without opening a database. Exit status 0 means the check passed. If it fails, check the extracted files, native libraries and fonts. Retry the check and rerun setup if it stopped.
 
 To test an installed copy under the service account, run `sudo -u pingdesk /opt/pingdesk/current/PingDesk --check-exports`. After repairs, restart the running service with `sudo systemctl restart pingdesk` to refresh the rendering result. Administrators can check **Settings → Server health → Export readiness** for storage, rendering and CSV status. CSV report jobs only need the storage check to pass. Check write access to `/var/lib/pingdesk/Exports` and at least 256 MiB of free space.
+
+### Use report and outage views
+
+Export from a graph to keep its displayed UTC period. Report data comes from the database when generation begins, so readings saved after the graph loaded can appear in the file. Ping filters apply to combined CSV, per-device CSV and the individual ping tables in PDF reports.
+
+Outage pages keep the same period and rows while you page. Choose **Refresh** for new incidents or after the view expires at 15 minutes. Lists and timelines show up to 10,000 recent incidents and include the exact count. When an outage report exceeds 10,000 matches, choose a shorter period or fewer devices.
 
 ## First login
 
@@ -102,7 +108,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0, v1.3.1 or v1.3.2 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.3.3 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 
