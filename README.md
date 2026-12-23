@@ -2,30 +2,20 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## First visit in the development build
+## Download PingDesk v1.3.3
 
-On Ubuntu 22.04, 24.04 or 26.04 x64 with systemd, run `sudo ./install.sh` from the extracted development package. APT installs missing runtime packages automatically. Use `--no-install-deps` to manage packages yourself.
+**Upgrading from v1.3.0, v1.3.1 or v1.3.2?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
 
-A new Linux service listens on all interfaces over HTTP. Restrict TCP 8843 to trusted clients before installation. Open **`http://SERVER:8843/`** from your browser, enter an administrator username, choose a password of 12–256 characters and confirm it. PingDesk signs you in. The first person to submit valid credentials claims the account. HTTP sends passwords and session cookies in clear text. Use `--https` for encryption or `--local` for server-only access.
-
-The same form works over HTTP and HTTPS on both platforms. Linux upgrades preserve existing access settings. To change an older local-only installation to LAN HTTP, run `sudo ./install.sh --lan --http` from the new package. Existing accounts continue to use ordinary sign-in. See the [Linux guide](packaging/linux/README.md) and [Windows guide](packaging/START%20HERE.txt).
-
-## Download PingDesk v1.3.2
-
-The stable downloads below still use the v1.3.2 setup flow. Follow the linked release guides for those packages.
-
-**Upgrading from v1.3.0 or v1.3.1?** The database stays on schema 122. Save a verified backup before upgrading and refresh open dashboards afterward.
-
-**Upgrading from v1.2.0?** PingDesk v1.3.2 migrates the database to **schema 122**. Keep the previous package and a verified pre-upgrade backup together. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. Restore the matching pre-upgrade copy before starting the older service.
+**Upgrading from v1.2.0?** PingDesk v1.3.3 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.2/PingDesk-v1.3.2-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.2/PingDesk-v1.3.2-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.2/PingDesk-v1.3.2-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.2/PingDesk-v1.3.2-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.3/PingDesk-v1.3.3-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.2)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.3)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.3/packaging/linux/README.md#maintain-and-upgrade)
 
 ## How AI was used
 
@@ -116,25 +106,36 @@ Reports use UTC. Statistics use the original readings. Graphs retain the peak of
 - **Monitor on separate schedules.** Checks run independently for each device. The default interval is five seconds, with per-device settings from 1 to 3,600 seconds.
 - **Keep history locally.** PingDesk retains 90 days of readings by default. With devices configured, automatic backups keep one daily and one weekly copy by default.
 
-## Choose HTTP or HTTPS
+## First browser sign-in
 
-Fresh Linux service installs from this checkout default to LAN HTTP. Windows setup and standalone launches still default to HTTPS. Both use port 8843, and only the selected protocol listens. **HTTP sends passwords, session cookies, and monitoring data in clear text.** Use HTTPS if anyone else can observe traffic on the network.
+Open the address printed by setup. On a fresh installation, enter an administrator username, choose a password of 12–256 characters and confirm it. PingDesk signs you in immediately. The same form works over HTTP or HTTPS, without a setup token or SSH. Existing accounts sign in as usual after an upgrade.
+
+The first person to submit valid credentials becomes administrator. Restrict access to the intended clients before starting a shared installation. **HTTP sends passwords, session cookies and monitoring data in clear text.** For shared access, choose HTTPS and verify the server certificate before entering credentials.
 
 ## Install on Linux
 
-For the published v1.3.2 archive, use the [v1.3.2 Linux instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/linux/README.md). For packages built from this checkout, follow [First visit](#first-visit-in-the-development-build).
+A fresh Linux service listens on all interfaces over HTTP. Restrict inbound TCP 8843 to trusted clients at the firewall before running the installer. From the directory containing the archive and its matching checksum, run the following commands on the server.
+
+```sh
+sha256sum -c PingDesk-v1.3.3-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.3-Linux-x64.tar.gz
+cd PingDesk
+sudo ./install.sh
+```
+
+Open `http://SERVER:8843/` from your browser, substituting the server's hostname or IP address. For HTTPS from the first visit, install with `--https`. Add `--local` for server-only access. On upgrade, omitted flags keep the saved Linux access settings. To change an existing local-only installation to LAN HTTP, run `sudo ./install.sh --lan --http`.
+
+On Ubuntu 22.04, 24.04 and 26.04 x64 with systemd, the installer uses APT only when prerequisites are missing. Use `--no-install-deps` to manage packages yourself. If any are missing, install the listed packages and rerun setup. See the [Linux guide](packaging/linux/README.md#prerequisites) for prerequisites on other distributions.
 
 ## Install on Windows Server
 
-These steps cover both builds on the server. For remote setup with the published ZIP, see the [v1.3.2 Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.2/packaging/START%20HERE.txt).
-
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-vVERSION-Windows-x64.zip -Algorithm SHA256` in PowerShell, replacing VERSION with the archive version. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.3-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
-3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, choose **N** for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
+3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, press Enter for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
-5. Create the first administrator with a password of 12–256 characters and confirm it. Select **Add**, enter `127.0.0.1`, and choose **Start monitoring**. The first readings should appear within a few seconds.
+5. Complete the [first browser sign-in](#first-browser-sign-in). Select **Add**, enter `127.0.0.1`, and choose **Start monitoring**. The first readings should appear within a few seconds.
 
 For shared access, create accounts under **Settings → User accounts** and share the server address printed by setup. The loopback address above works only on the server.
 
@@ -198,10 +199,10 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.3.3-dev.1-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.3.3-dev.1-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.3-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.3-Linux-x64.tar.gz
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.2`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.3`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft before publishing.
 
 ### Code guide
 
@@ -216,6 +217,6 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
   after editing it because it is embedded into the application.
 - packaging contains the setup scripts, user guide and third-party notices.
 
-See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.2 release notes](docs/releases/v1.3.2.md).
+See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.3 release notes](docs/releases/v1.3.3.md).
 
 </details>
