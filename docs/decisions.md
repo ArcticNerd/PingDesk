@@ -1,6 +1,6 @@
 # Monitoring decisions
 
-These decisions cover PingDesk through v1.3.2. See the
+These decisions cover released versions and the current development build. See the
 [architecture](architecture.md) and [follow-up checks](roadmap.md).
 
 ## 001 · Keep measurement outcomes separate

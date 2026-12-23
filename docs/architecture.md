@@ -106,7 +106,7 @@ installer preflight require them.
 Maintenance checks two independent backup files about once per minute.
 Each period uses server local time, with Monday as the start of the week.
 The automatic backup preference lives in configuration and defaults to
-enabled if absent. See [decisions 009–011 and 014](decisions.md) for replacement,
+enabled if absent. See [decisions 009–011 and 015](decisions.md) for replacement,
 first-account creation and Windows service policy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 

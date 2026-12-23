@@ -12,11 +12,20 @@ reflect impact on an unattended monitor.
 | Existing installations | Keep accounts and Linux access settings. With a missing configuration, use the service unit's local HTTPS fallback. |
 | Integrity | Allow one concurrent winner and refuse repeat setup after restart. Keep offline setup restricted to a stopped service with no accounts. |
 
+Local tests of `1419664` used disposable Ubuntu 22.04, 24.04 and 26.04
+WSL2 guests with systemd. Each had a missing package. The opt-out stopped
+before staging. Unattended setup restored DejaVu fonts on 22.04 and 24.04
+and installed ICU 78 on 26.04. All three passed rendering, account creation
+over HTTP and HTTPS in isolated network namespaces, restart, and login
+after an in-place reinstall that kept local HTTPS. The tests used synthetic
+accounts. Windows and Linux archive smoke tests passed. Edge on loopback
+checked password confirmation, automatic sign-in, sign-out and return login.
+
 The earlier [v1.3.2 setup policy](releases/v1.3.2.md) applies to the released
 packages only. Recheck the new workflow on native Ubuntu and Windows Server
 2022 and 2025 before expanding the platform verification claims.
 
-## v1.3.1 installation## v1.3.1 installation and export checks
+## v1.3.1 installation and export checks
 
 | Scope | Acceptance checks |
 | --- | --- |
@@ -33,7 +42,7 @@ storage and graphics from the installed service. Removing the native SkiaSharp
 library from the candidate package blocked an upgrade on each platform.
 The previous process stayed online with its original PID.
 
-The [Linux harness](../qa/linux_dependencies.sh) exercises consent, refusal,
+The current [Linux harness](../qa/linux_dependencies.sh) exercises automatic installation, opt-out,
 failed package installation and recovery without modifying host packages.
 The [archive tests](../qa/smoke.py) cover disabled graphics, blocked storage,
 CSV fallback, role checks and normal PDF and PNG output. Edge also displayed

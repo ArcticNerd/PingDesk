@@ -118,7 +118,7 @@ Reports use UTC. Statistics use the original readings. Graphs retain the peak of
 
 ## Choose HTTP or HTTPS
 
-HTTPS is the default. You can opt into HTTP for an internal server. Both use port 8843, and only the selected protocol listens. **HTTP sends passwords, session cookies, and monitoring data in clear text.** Use HTTPS if anyone else can observe traffic on the network.
+Fresh Linux service installs from this checkout default to LAN HTTP. Windows setup and standalone launches still default to HTTPS. Both use port 8843, and only the selected protocol listens. **HTTP sends passwords, session cookies, and monitoring data in clear text.** Use HTTPS if anyone else can observe traffic on the network.
 
 ## Install on Linux
 
@@ -130,7 +130,7 @@ These steps cover both builds on the server. For remote setup with the published
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download the Windows ZIP. Compare `Get-FileHash .\PingDesk-v1.3.2-Windows-x64.zip -Algorithm SHA256` in PowerShell with the linked checksum, then extract the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-vVERSION-Windows-x64.zip -Algorithm SHA256` in PowerShell, replacing VERSION with the archive version. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, choose **N** for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
