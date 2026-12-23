@@ -143,11 +143,11 @@ sealed class Deployment(string data){
   }
   throw new Invalid("Readiness timed out. "+error?.Message);
  }
- public void Accept(string id,bool https){
+ public void Accept(string id,bool https,bool waitForReady=true){
   if(PendingId()!=id)throw new Invalid("Upgrade marker changed.");
   File.Move(Pending,Accepted(id));
   // Once the marker moves the scheduler can write. Never roll back after
   // this point, even if the ordinary dashboard does not come online.
-  WaitReady(https,null);
+  if(waitForReady)WaitReady(https,null);
  }
 }

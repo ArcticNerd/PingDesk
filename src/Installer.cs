@@ -11,7 +11,6 @@ using Microsoft.Win32;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 static class Installer {
  const string Service="PingDesk";
- const string Rule="PingDesk Web (8843)";
  static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PingDesk");
  static readonly string Data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PingDesk");
  static readonly string Source=AppContext.BaseDirectory;
@@ -60,23 +59,22 @@ static class Installer {
    File.Copy(file,dst,false);
   }
  }
- static void Firewall(bool enable){
-  const string marker="PingDesk.Firewall";
-  string markerPath=Path.Combine(Root,marker);
-  if(File.Exists(markerPath)){
-   foreach(var oldRule in new[]{Rule,"PingDesk HTTPS (8843)"}){
-    var psi=new ProcessStartInfo(Path.Combine(SystemFolder,"netsh.exe")){UseShellExecute=false};
-    foreach(var v in new[]{"advfirewall","firewall","delete","rule","name="+oldRule,"dir=in","protocol=TCP","localport=8843"})psi.ArgumentList.Add(v);
-    using var proc=Process.Start(psi);proc?.WaitForExit();
-   }
-   File.Delete(markerPath);
-  }
-  if(enable){
-   Tool("netsh.exe","advfirewall","firewall","add","rule","name="+Rule,"dir=in","action=allow","protocol=TCP","localport=8843","profile=domain,private","remoteip=LocalSubnet","enable=yes");
-   File.WriteAllText(markerPath,"8843");
-  }
+ static InstallerFirewall Firewall=>new(Path.Combine(Root,"PingDesk.Firewall"),new WindowsRules());
+ // Rule and Lan are absent from pre-reconciliation journals.
+ sealed record Previous(string Id,string? Command,bool Running,bool Firewall,int Start,string? Rule=null,bool? Lan=null);
+ static void EnsureRecovery(){
+  using var k=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PingDesk");
+  if(k==null)throw new Invalid("Service registration missing.");
+  // Leave administrator-defined actions (including explicit no action) alone.
+  if(k.GetValue("FailureActions")==null)
+   Sc("failure",Service,"reset=","86400","actions=","restart/15000/restart/30000/restart/60000");
  }
- sealed record Previous(string Id,string? Command,bool Running,bool Firewall,int Start);
+ static void Finish(Previous previous){
+  EnsureRecovery();
+  if(previous.Command!=null&&!previous.Running&&previous.Start==2)
+   Sc("config",Service,"start=","auto");
+  File.Delete(Journal);
+ }
  static string Journal=>Path.Combine(Root,"update.json");
  static void Start(){
   Sc("start",Service);
@@ -90,7 +88,8 @@ static class Installer {
  static void Recover(Previous previous){
   var deployment=new Deployment(Data);
   if(File.Exists(deployment.Accepted(previous.Id))){
-   File.Delete(Journal);Console.WriteLine("The candidate was already accepted. Kept its data.");return;
+   if(previous.Lan is bool lan)Firewall.Reconcile(lan?InstallerFirewall.Managed:null);
+   Finish(previous);Console.WriteLine("The candidate was already accepted. Kept its data.");return;
   }
   Console.Error.WriteLine("Restoring the previous installation...");
   // Keep the candidate from autostarting against restored data after a reboot.
@@ -103,7 +102,7 @@ static class Installer {
    deployment.Restore(previous.Id);
   if(previous.Command!=null&&new FileInfo(Path.Combine(Data,"PingDesk.db")) is not {Exists:true,Length:>0})
    throw new Invalid("Previous database missing. Check the data volume before recovery.");
-  if(File.Exists(Path.Combine(Root,"PingDesk.Firewall"))!=previous.Firewall)Firewall(previous.Firewall);
+  Firewall.Reconcile(previous.Firewall?previous.Rule??InstallerFirewall.Managed:null);
   if(previous.Command!=null){
    Sc("config",Service,"binPath=",previous.Command,"start=",previous.Start switch{2=>"auto",3=>"demand",_=>"disabled"});
    if(previous.Running){
@@ -114,7 +113,7 @@ static class Installer {
   File.Delete(Journal);
   Console.Error.WriteLine(previous.Running?"Previous service restored and responding.":"Previous installation state restored. Monitoring is stopped.");
  }
- static string? Switch(string path,string command,string? installed,bool plainHttp,bool lan){
+ static (string? Pin,bool Running) Switch(string path,string command,string? installed,bool plainHttp,bool lan){
   string exe=Path.Combine(path,"PingDesk.exe");
   var deployment=new Deployment(Data);
   string id=Guid.NewGuid().ToString("N");
@@ -132,7 +131,9 @@ static class Installer {
   string existing=installed==null?"--new-install":"--existing";
   Directory.CreateDirectory(Data);
   Tool(exe,"--data",Data,"--preflight",protocol,existing);
-  var previous=new Previous(id,installed,running,File.Exists(Path.Combine(Root,"PingDesk.Firewall")),mode);
+  var rule=Firewall.Capture();
+  var previous=new Previous(id,installed,running,rule!=null,mode,rule,lan);
+  bool keepRunning=installed==null||running;
   var staged=Journal+"."+id;
   File.WriteAllText(staged,System.Text.Json.JsonSerializer.Serialize(previous));
   File.Move(staged,Journal);
@@ -145,16 +146,18 @@ static class Installer {
     Sc("sidtype",Service,"unrestricted");
     ProtectData();
     Sc("description",Service,"Stores ICMP ping history and serves the PingDesk browser dashboard.");
-    Sc("failure",Service,"reset=","86400","actions=","restart/15000/restart/30000/restart/60000");
+    EnsureRecovery();
    }
    Tool(exe,"--data",Data,"--prepare-update",id,protocol,existing);
-   Sc("config",Service,"binPath=",command,"start=",mode==2?"auto":"demand");
+   Sc("config",Service,"binPath=",command,"start=",mode==2&&keepRunning?"auto":"demand");
    Start();
    var pin=deployment.WaitReady(!plainHttp,id);
-   if(lan!=previous.Firewall)Firewall(lan);
-   deployment.Accept(id,!plainHttp);
-   File.Delete(Journal);
-   return pin;
+   // A previously stopped service is probed behind the startup gate only.
+   if(!keepRunning)Stop();
+   Firewall.Reconcile(lan?InstallerFirewall.Managed:null);
+   deployment.Accept(id,!plainHttp,keepRunning);
+   Finish(previous);
+   return (pin,keepRunning);
   }catch(Exception failure){
    try{Recover(previous);}
    catch(Exception recovery){throw new Invalid($"Upgrade failed: {failure.Message}. Recovery incomplete: {recovery.Message}. Preserve {Data} and {Journal}. Rerun this installer to retry recovery.");}
@@ -177,14 +180,18 @@ static class Installer {
    if(k!=null&&(installed==null||!installed.TrimStart('"').StartsWith(Root+@"\",StringComparison.OrdinalIgnoreCase)))throw new Exception("A different service already uses the name PingDesk.");
    k?.Close();
    if(remove){
-    if(installed==null){Console.WriteLine("No PingDesk service found.");return 0;}
+    if(installed==null){
+     if(Yes("No service found. Remove any installer-owned PingDesk firewall rule?"))Firewall.Reconcile(null);
+     return 0;
+    }
     if(!Yes("Stop monitoring and unregister PingDesk? Files and data will remain."))return 0;
-    Stop();Firewall(false);Sc("delete",Service);
+    Firewall.Capture(); // refuse ambiguous ownership before stopping
+    Stop();Firewall.Reconcile(null);Sc("delete",Service);
     Console.WriteLine("Service removed. Data kept in "+Data);return 0;
    }
    Console.WriteLine($"\nPingDesk {Db.AppVersion} | Windows x64 server setup\n");
    Console.WriteLine("Program: "+Root+"\nDatabase: "+Data+@"\PingDesk.db");
-   Console.WriteLine("Automatic Windows service under Local Service. Browser port 8843.");
+   Console.WriteLine(installed==null?"Automatic Windows service under Local Service. Browser port 8843.":"Existing startup mode and stopped state will be preserved.");
    if(installed!=null)Console.WriteLine("Monitoring pauses during backup, migration and verification. Allow extra time for large databases.");
    if(!Yes(installed==null?"Install PingDesk?":"Update or reconfigure PingDesk?"))return 0;
    bool plainHttp=Yes("Use unencrypted HTTP instead of HTTPS? Passwords and session cookies will be sent in clear text.");
@@ -195,9 +202,9 @@ static class Installer {
    Console.WriteLine("Copying application and offline runtime...");
    CopyApp(path);
    var command=$"\"{Path.Combine(path,"PingDesk.exe")}\" --data \"{Data}\" --existing"+(lan?" --lan":" --local")+(plainHttp?" --http":"");
-   string? thumbprint=Switch(path,command,installed,plainHttp,lan);
+   var (thumbprint,running)=Switch(path,command,installed,plainHttp,lan);
    var url=$"{scheme}://127.0.0.1:8843/";
-   Console.WriteLine("\nPingDesk is running. On this server open "+url);
+   Console.WriteLine(running?"\nPingDesk is running. On this server open "+url:"\nPingDesk updated and left stopped. After starting it, open "+url);
    Console.WriteLine("Create your first administrator there, or sign in after an update.");
    if(thumbprint!=null)Console.WriteLine("Certificate SHA-256: "+thumbprint);
    if(lan)Console.WriteLine($"Other computers: {scheme}://{Environment.MachineName}:8843/");
