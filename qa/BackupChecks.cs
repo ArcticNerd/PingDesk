@@ -82,6 +82,17 @@ static class BackupChecks {
   RejectStore("lost-empty-settings","insert into audit values(1,'fixture','Configuration 2, 0 devices')");
   RejectStore("malformed-account","insert into users values('fixture','Admin',x'00',x'00')");
   RejectStore("case-sensitive-account-key","drop table users;create table users(name text primary key,role text,salt blob,hash blob)");
+  RejectStore("build-columns","alter table pingdesk_build add column extra text not null default ''");
+  RejectStore("build-key","create table unkeyed as select * from pingdesk_build;drop table pingdesk_build;alter table unkeyed rename to pingdesk_build");
+  RejectStore("backup-columns","alter table pingdesk_backup add column extra text not null default ''");
+  RejectStore("gaps-columns","alter table monitoring_gaps drop column reason",json);
+  RejectStore("activity-columns","alter table device_activity drop column manual",json);
+  RejectStore("activity-generated-key","drop table device_activity;create table device_activity(seq int primary key,id integer,t integer,actor text,note text,manual integer)",json);
+  RejectStore("audit-columns","alter table audit drop column note",json);
+  RejectStore("audit-view","drop table audit;create view audit as select 0 as t,'' as actor,'' as note",json);
+  RejectStore("pending-removal-key","create table unkeyed as select * from pending_removals;drop table pending_removals;alter table unkeyed rename to pending_removals");
+  RejectStore("invalid-base-interval","",JsonSerializer.Serialize(valid with{Interval=0,Limits=new(Interval:5)},Db.Json));
+  RejectStore("invalid-base-limit","",JsonSerializer.Serialize(valid with{Limit=0,Limits=new(Warn:100)},Db.Json));
   RejectStore("id-counter","",JsonSerializer.Serialize(valid with{NextId=1},Db.Json));
   RejectStore("historical-id-counter","insert into samples values(2,1,5,'',5,1,null);update ledger set high=1",json);
 
@@ -155,6 +166,11 @@ static class BackupChecks {
    using var rows=read.Cmd("select group_concat(seq||':'||cast(r as integer),',') from (select seq,r from samples order by seq)");
    if(Db.VersionOf(read)!=Db.SchemaVersion||appended.Sequence!=3||(string?)rows.ExecuteScalar()!="1:4,2:7,3:9")
     throw new Exception($"Schema {version} readings were lost or the next sequence was reused");
+   reopened.Save(reopened.State with{Devices=[reopened.State.Devices[0] with{Name="Renamed",Paused=true}]},actor);
+   using var settingsWrites=read.Cmd(@"select (select count(*) from monitoring_gaps where id=1 and z is null and reason='Paused')=1
+    and (select count(*) from device_activity where id=1 and manual=0)=2
+    and (select count(*) from audit where note like 'Configuration %')=2");
+   if((long)settingsWrites.ExecuteScalar()! !=1)throw new Exception($"Schema {version} settings changes were not recorded");
    if(!original.SequenceEqual(File.ReadAllBytes(fixture)))throw new Exception($"Schema {version} original recovery fixture changed");
   }
   Console.WriteLine("PASS: required installed database and schemas 0, 121 and 122 restored, reopened, retained accounts and appended sequence 3");

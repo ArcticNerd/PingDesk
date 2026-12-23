@@ -59,6 +59,10 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
  public IEnumerable<Target> Ancestors(Target d){
   while(d.Parent!=0){d=Devices.First(x=>x.Id==d.Parent);yield return d;}
  }
+ public void ValidateEnvelope(){
+  if(Devices==null||Groups==null||Devices.Length>500||Groups.Length>200||Interval is <1 or >3600||Keep is <1 or >3650||Limit is <1 or >10000)
+   throw new Invalid("Check device count, intervals and retention.");
+ }
  public void ValidatePolicies(){
   var index=Devices.ToDictionary(d=>d.Id);
   void Check(Target d){
@@ -289,14 +293,28 @@ class Db {
   if(version==0&&allowEmpty&&Read("select 1 from sqlite_schema where name not like 'sqlite_%' limit 1")==null)
    return new(version,true,null,0,0);
 
-  bool HasTable(string name)=>Read("select 1 from sqlite_schema where type='table' and name=$name",("$name",name))!=null;
+  bool HasTable(string name){
+   var type=Read("select type from sqlite_schema where name=$name collate nocase and type in ('table','view','index')",("$name",name));
+   if(type is "view" or "index")throw Incompatible("expected "+name+" to be a table");
+   return type is "table";
+  }
   void Columns(string table,string expected){
-   if(Read("select group_concat(name,',') from (select name from pragma_table_info($table) order by cid)",("$table",table)) as string!=expected)
+   if(!HasTable(table)||Read("select group_concat(name,',') from (select name from pragma_table_xinfo($table) order by cid)",("$table",table)) as string!=expected)
     throw Incompatible("unexpected or missing "+table+" layout");
   }
-  void Key(string table,string expected){
+  void Key(string table,string? expected){
    if(Read("select group_concat(name,',') from (select name from pragma_table_info($table) where pk>0 order by pk)",("$table",table)) as string!=expected)
-    throw Incompatible("missing or incompatible "+table+" primary key");
+    throw Incompatible("incompatible "+table+" primary key");
+  }
+  void GeneratedKey(string table,string column){
+   Key(table,column);
+   if(Read("select 1 from pragma_index_list($table) where origin='pk'",("$table",table))!=null)
+    throw Incompatible("missing generated "+table+" key");
+  }
+  void OptionalTable(string table,string columns,string? primaryKey=null){
+   if(!HasTable(table))return;
+   Columns(table,columns);
+   Key(table,primaryKey);
   }
   void Index(string table,string index,string columns,bool unique=false,bool partial=false){
    if(Read("select 1 from pragma_index_list($table) where name=$name and [unique]=$unique and partial=$partial",("$table",table),("$name",index),("$unique",unique),("$partial",partial))==null||
@@ -306,15 +324,15 @@ class Db {
   try{
    Columns("samples",version==0?"id,t,r,reason,step":"id,t,r,reason,step,seq,ms");
    Key("samples",version==0?"id,t":"id,t,seq");
-   Read("select id,a,z,last,reason,lost,ended from incidents limit 0");
+   const string incidentColumns="id,a,z,last,reason,lost,ended";
+   Columns("incidents",version==0?incidentColumns:incidentColumns+",incident,start_ms,end_ms,tick,elapsed,uncertain");
    long high=0,safe=0;
    if(version>=121){
-    Read("select incident,start_ms,end_ms,tick,elapsed,uncertain from incidents limit 0");
-    Key("incidents","incident");
+    GeneratedKey("incidents","incident");
     Index("incidents","chronology","id,a");
     Index("incidents","ongoing","id",unique:true,partial:true);
     Columns("clock_events","seq,at,delta");
-    Key("clock_events","seq");
+    GeneratedKey("clock_events","seq");
     Index("clock_events","clock_time","at");
     Columns("ledger","key,high,safe");
     Key("ledger","key");
@@ -331,6 +349,17 @@ class Db {
     if(Read("select 1 from policies where typeof(first_seq)<>'integer' or first_seq not between 1 and $next limit 1",("$next",high+1))!=null)
      throw Incompatible("invalid policy sequence");
    }
+   OptionalTable("status","id,since,last,good,prev,rtt","id");
+   OptionalTable("coverage_start","id,t","id");
+   OptionalTable("pending_removals","id","id");
+   if(HasTable("device_activity")){
+    Columns("device_activity","seq,id,t,actor,note,manual");
+    GeneratedKey("device_activity","seq");
+   }
+   OptionalTable("monitoring_gaps","id,a,z,step,reason");
+   OptionalTable("audit","t,actor,note");
+   OptionalTable("pingdesk_build","id,schema_id,build","id");
+   OptionalTable("pingdesk_backup","id,schema_id,source_build,created_by,kind,created_utc","id");
 
    bool hasConfig=HasTable("config"),hasUsers=HasTable("users");
    if(hasConfig){Columns("config","id,json");Key("config","id");}
@@ -351,14 +380,17 @@ class Db {
     if(Read("select 1 from config where id is not 1 limit 1")!=null)throw Incompatible("invalid configuration singleton");
     var json=Read("select json from config where id=1");
     if(json!=null){
-     if(json is not string text||JsonSerializer.Deserialize<Config>(text,Json) is not {Devices:not null,Groups:not null} cfg)
+     if(json is not string text||JsonSerializer.Deserialize<Config>(text,Json) is not {} cfg)
       throw Incompatible("unreadable configuration");
-     if(cfg.Revision<1||cfg.Revision==int.MaxValue||cfg.NextId<1||cfg.NextId==int.MaxValue||cfg.Keep is <1 or >3650||
-        cfg.Devices.Any(d=>d?.Groups==null||d.Id<1||d.Id>=cfg.NextId||string.IsNullOrWhiteSpace(d.Ip)||string.IsNullOrWhiteSpace(d.Name))||
-        cfg.Devices.Select(d=>d.Id).Distinct().Count()!=cfg.Devices.Length||cfg.Groups.Any(g=>g==null||g.Id<1)||
-        cfg.Groups.Select(g=>g.Id).Distinct().Count()!=cfg.Groups.Length)
-      throw Incompatible("invalid configuration or device ID counter");
-     try{cfg.ValidatePolicies();}catch(Invalid e){throw Incompatible(e.Message);}
+     try{
+      cfg.ValidateEnvelope();
+      if(cfg.Revision<1||cfg.Revision==int.MaxValue||cfg.NextId<1||cfg.NextId==int.MaxValue||
+         cfg.Devices.Any(d=>d?.Groups==null||d.Id<1||d.Id>=cfg.NextId||string.IsNullOrWhiteSpace(d.Ip)||string.IsNullOrWhiteSpace(d.Name))||
+         cfg.Devices.Select(d=>d.Id).Distinct().Count()!=cfg.Devices.Length||cfg.Groups.Any(g=>g==null||g.Id<1)||
+         cfg.Groups.Select(g=>g.Id).Distinct().Count()!=cfg.Groups.Length)
+       throw new Invalid("invalid configuration or device ID counter");
+      cfg.ValidatePolicies();
+     }catch(Invalid e){throw Incompatible(e.Message);}
      settings=cfg;
     }
    }
@@ -377,9 +409,6 @@ class Db {
    }
    if(settings==null&&HasTable("audit")&&Read("select 1 from audit where note like 'Configuration %' limit 1")!=null)
     throw Incompatible("missing configuration for an existing installation");
-   if(HasTable("status")){Columns("status","id,since,last,good,prev,rtt");Key("status","id");}
-   if(HasTable("coverage_start")){Columns("coverage_start","id,t");Key("coverage_start","id");}
-
    // Sequence trails device and time in the existing key. A single pass can
    // prove that no retained reading lies outside the ledger without adding an index.
    if(version>=121&&Read("select 1 from samples where typeof(seq)<>'integer' or seq not between 1 and $high limit 1",("$high",high))!=null)
@@ -624,7 +653,7 @@ class Db {
   lock(Gate){
    var old=State;
    if(old.Revision!=next.Revision)throw new Conflict();
-   if(next.Devices is null||next.Groups is null||next.Devices.Length>500||next.Groups.Length>200||next.Interval is <1 or >3600||next.Keep is <1 or >3650||next.Limit is <1 or >10000)throw new Invalid("Check device count, intervals and retention.");
+   next.ValidateEnvelope();
    if(actor.Role!="Admin"&&(next.Keep!=old.Keep||next.Interval!=old.Interval||next.Limits!=old.Limits||next.Limit!=old.Limit||old.Devices.Any(x=>!next.Devices.Any(d=>d.Id==x.Id))))throw new Invalid("Only an administrator can remove devices or change server settings.");
    var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var ids=new HashSet<int>();
    foreach(var g in next.Groups){
