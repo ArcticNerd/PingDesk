@@ -33,7 +33,66 @@ static class AccountChecks {
   Require(r.Read(),"stored account");
   return (r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3));
  }
+ sealed class Clock:TimeProvider{
+  public long Ticks;
+  public override long TimestampFrequency=>TimeSpan.TicksPerSecond;
+  public override long GetTimestamp()=>Ticks;
+ }
+ static async Task FirstConnection(string folder){
+  var db=new Db(folder);
+  var clock=new Clock();
+  var accounts=new Accounts(db,true,clock);
+  var file=Path.Combine(folder,"first-admin.code");
+  var remote=Context(IPAddress.Parse("192.0.2.5"));
+  var user=new User("initial","Viewer",Password());
+  Require(accounts.Who(remote) is {Setup:true,SetupCodeRequired:false}&&!File.Exists(file),"no code over HTTP");
+  remote.Request.Scheme="https";
+  Require(!new Accounts(db).Who(remote).SetupCodeAvailable,"local-only server");
+  Require(accounts.Who(Context(IPAddress.Loopback.MapToIPv6())).Local&&!File.Exists(file),"mapped loopback");
+  Directory.CreateDirectory(file);
+  Require(accounts.Who(remote) is {SetupCodeRequired:true,SetupCodeAvailable:false},"fail closed on storage conflict");
+  Directory.Delete(file);
+  var state=accounts.Who(remote);
+  var first=File.ReadAllText(file).Trim();
+  Require(state is {Setup:true,SetupCodeAvailable:true}&&first.Length==24,"remote browser offers code");
+  Require(!System.Text.Json.JsonSerializer.Serialize(state).Contains(first),"no code in response");
+  if(!OperatingSystem.IsWindows())Require(File.GetUnixFileMode(file)==(UnixFileMode.UserRead|UnixFileMode.UserWrite),"owner-only code");
+  Require(accounts.Who(remote)==state&&File.ReadAllText(file).Trim()==first,"repeat visits preserve code");
+  Require(Status(accounts.Login(remote,user,true))==403&&Status(accounts.Login(remote,user,true,new string('x',24)))==403,"proof required");
+  remote.Request.Scheme="http";
+  Require(Status(accounts.Login(remote,user,true,first))==403,"no setup over remote HTTP");
+  remote.Request.Scheme="https";
+  clock.Ticks=TimeSpan.FromMinutes(10).Ticks;
+  Require(Status(accounts.Login(remote,user,true,first))==403,"expired code");
+  accounts.Who(remote);
+  var second=File.ReadAllText(file).Trim();
+  Require(second!=first,"reload reissues after expiry");
+  accounts=new Accounts(db,true,clock);
+  Require(Status(accounts.Login(remote,user,true,second))==403&&accounts.Empty(),"stale file not trusted after restart");
+  accounts.Who(remote);
+  var current=File.ReadAllText(file).Trim();
+  Require(current!=second,"new process issues fresh code");
+  Reject<Invalid>(()=>accounts.Login(remote,user with{Password="short"},true,current),"invalid password");
+  Require(accounts.Empty(),"validation failure leaves setup open");
+  using var start=new Barrier(2);
+  Task<int?> Create(string name)=>Task.Run(()=>{
+   var ctx=Context(IPAddress.Parse("192.0.2.6"));ctx.Request.Scheme="https";
+   if(!start.SignalAndWait(TimeSpan.FromSeconds(5)))throw new TimeoutException("First connection barrier");
+   return Status(accounts.Login(ctx,user with{Name=name},true,current));
+  });
+  var results=await Task.WhenAll(Create("first"),Create("second"));
+  Require(results.Order().SequenceEqual(new int?[]{200,403}),"exactly one browser creates an administrator");
+  Require(Stored(db,results[0]==200?"first":"second").Role=="Admin","first account always admin");
+  Require(!File.Exists(file)&&Status(accounts.Login(remote,user,true,current))==403,"code consumed");
+  Require(accounts.Who(remote) is {Setup:false,SetupCodeAvailable:false}&&!File.Exists(file),"configured server only offers login");
+  var throttled=new Accounts(new Db(Path.Combine(folder,"throttle")));
+  for(int i=0;i<8;i++)Reject<Invalid>(()=>throttled.Login(Context(),user with{Password=null},false),"invalid login");
+  Reject<Invalid>(()=>throttled.Login(Context(),user,true),"blocked before account creation");
+  Require(throttled.Empty(),"no account committed on throttling");
+  Console.WriteLine("PASS: first connection, protected setup code, expiry, restart, replay, concurrent setup and throttling");
+ }
  public static async Task Run(string folder){
+  await FirstConnection(Path.Combine(folder,"browser"));
   var db=new Db(folder);
   var accounts=new Accounts(db);
   var adminPassword=Password();
