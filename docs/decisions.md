@@ -332,3 +332,31 @@ dedicated source reader. Keep the previous verified file until publication.
 Failed or interrupted staging never marks a new file ready. A pinned reader
 can increase WAL usage during a large copy. A blocked kernel I/O call can still
 delay cancellation. Manual and pre-upgrade copies retain their synchronous path.
+
+## 025 · Preserve policy overrides during edits
+
+Read both accepted device interval representations and preserve the existing
+form when a metadata edit leaves the effective interval unchanged. Explicit
+changes, including bulk edits, use the same rules. Clearing a device override
+restores inherited cadence. Existing top-level precedence is preserved. Keep
+the server warning and interval overrides separate from their fallback values.
+
+## 026 · Mark interruptions and break chart lines
+
+Use the same continuity rule in the browser, PNG and PDF. An empty bucket
+ends the trace. A bucket with network failures, pauses, skipped slots,
+check errors or unknown coverage ends the trace and marks each observed
+interruption type. If it also contains a measurement, show the point without
+connecting it to either neighbor. Retain the original readings and statistics.
+
+## 027 · Declare route roles and revalidate login before issuing sessions
+
+Classify mapped route methods by public access or minimum role and validate
+the inventory at startup. Keep the loopback upgrade readiness check separate.
+Report status, cancellation and download still require the owning session.
+
+Capture the credential and role, derive the password hash outside the writer
+gate, and compare with the current account under the gate before issuing the
+session. Keep the existing hash cost. First setup verifies the empty account
+table in its write transaction. A periodic task removes expired tickets and
+attempt counters. Logout and account changes revoke affected tickets promptly.

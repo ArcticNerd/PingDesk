@@ -1,7 +1,32 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.4](releases/v1.3.4.md) keeps database schema 122. Priorities
+[PingDesk v1.3.5](releases/v1.3.5.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
+
+## v1.3.5 · Phase 3 maintenance and consistency
+
+| Audit task | Change and checks |
+| --- | --- |
+| T10 · M15, M22 | Preserve legacy and nested interval representations and policy inheritance during edits. Apply consistent latency-chart continuity and markers in the browser and graphical reports. See the [browser fixtures](../qa/dashboard.cjs). |
+| T11 · M16, M17 | Expose retention lag and cutoff, require offline confirmation before advancing a delayed clock, and allow scheduled backup copying and verification to stop cooperatively. See the [maintenance](../qa/MaintenanceChecks.cs) and [backup fault fixtures](../qa/BackupFaultChecks.cs). |
+| T11 · M18, M19 | Historical query cancellation, export byte accounting and concurrent read limits are pending integration and candidate verification. |
+| T12 · M04, I01 | Inventory route permissions, verify credentials outside the writer gate, revalidate them before session issue, and prune expired authentication state. See the [account fixtures](../qa/AccountChecks.cs). |
+
+### Local Phase 3 evidence
+
+- On Ubuntu WSL with .NET SDK 10.0.405, a synthetic 32 MiB scheduled copy
+  stopped at the first staged bytes in 5 ms with cooperative cancellation,
+  compared with 88 ms on `f15cf7f`. In a 96 MiB scheduler fault test,
+  shutdown and integrity verification took 106 ms and no staged partial
+  remained. These were single local observations. Clock-confirmation fixtures
+  covered a missing database, held lock, invalid date and the recorded audit
+  entry.
+- On `aac25b9`, all 14 Edge fixtures passed. Separate offline PNG and PDF
+  checks verified chart discontinuities.
+- On `71c5c8e`, a synthetic login workload measured writer latency at
+  p95 1.79 ms and maximum 2.35 ms across 20 samples. The account fixtures
+  exercised route roles, credential races, ownership and expiry. The short
+  sample does not establish a sustained service budget.
 
 ## v1.3.4 · Phase 2 monitoring and evidence
 

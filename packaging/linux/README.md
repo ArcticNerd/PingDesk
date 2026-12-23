@@ -56,9 +56,11 @@ To test an installed copy under the service account, run `sudo -u pingdesk /opt/
 
 In **Advanced settings**, set **Consecutive pings before warning or critical** on the server, a group or a device. The range is 1–100 and the default for new and upgraded installations is 3. Latency alerts require consecutive replies above the relevant threshold. Loss alerts require consecutive network failures and the corresponding rolling loss. Offline status uses its own consecutive-miss setting and takes precedence.
 
+Editing a device's details preserves its saved interval. Server warning and interval overrides in **Advanced settings** take precedence over the basic settings until cleared.
+
 ### Use report and outage views
 
-Export from a graph to keep its displayed UTC period. Report data comes from the database when generation begins, so readings saved after the graph loaded can appear in the file. Ping filters apply to combined CSV, per-device CSV and the individual ping tables in PDF reports.
+Export from a graph to keep its displayed UTC period. Report data comes from the database when generation begins, so readings saved after the graph loaded can appear in the file. Ping filters apply to combined CSV, per-device CSV and the individual ping tables in PDF reports. Charts break lines across empty or interrupted buckets and mark the type of interruption. A bucket with both replies and an interruption can still show its measured point.
 
 Outage pages keep the same period and rows while you page. Choose **Refresh** for new incidents or after the view expires at 15 minutes. Lists and timelines show up to 10,000 recent incidents and include the exact count. When an outage report exceeds 10,000 matches, choose a shorter period or fewer devices.
 

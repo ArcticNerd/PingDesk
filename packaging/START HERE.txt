@@ -110,6 +110,9 @@ over a summary for more digits or open the device for detailed statistics.
 
 USING HISTORY
 -------------
+Changing device details preserves its check interval. The server's advanced
+warning and interval overrides take precedence until cleared.
+
 Select a device to open its graph. Choose a time period or Custom, drag across
 the graph to zoom, or select Compare. Ping history shows individual results.
 Choose Failures only or Above threshold to narrow the list. Outages shows
@@ -132,7 +135,9 @@ period or fewer devices for an outage report with more than 10,000 matches.
 Export opens a device selector and range picker. When you export from a
 graph, its displayed dates stay fixed in the dialog. Choose PDF, CSV, both
 or PNG. Use Preview PDF to review and print. Reports use UTC. The dashboard
-uses browser local time. Use Outages > Export for group incidents. A report
+uses browser local time. Graphs break at empty buckets and mark network
+failures, pauses, skips, check errors and unknown coverage. A mixed bucket
+can still show a measured point. Use Outages > Export for group incidents. A report
 can include readings saved within the selected period before generation
 begins. Ping filters apply to combined CSV, individual CSV and individual
 ping tables in PDFs. Clear the filter for summary, comparison, outage or PNG

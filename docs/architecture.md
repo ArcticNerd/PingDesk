@@ -6,6 +6,13 @@ The ASP.NET Core host serves an embedded dashboard and the monitoring, history,
 configuration, and export APIs. Accounts and sessions govern access. Monitoring runs independently of browser sessions.
 [Host](../src/Program.cs), [Dashboard](../src/index.html), [Accounts](../src/Accounts.cs).
 
+A method-and-route inventory declares the required access level for each
+endpoint. Startup checks the inventory against mapped routes. Report access
+additionally checks session ownership. Sign-in verifies the password outside
+the writer gate, then rechecks the stored credentials and role under that gate
+before issuing a session. A hosted cleanup removes expired sessions and login
+attempt counters. See [decision 027](decisions.md).
+
 SQLite in WAL mode stores configuration, accounts, readings, incidents, gaps,
 policy revisions, and activity. Report jobs generate files on the server.
 [Storage](../src/Database.cs), [Export jobs](../src/Reports.cs), [Report graphics](../src/ReportGraphics.cs).
@@ -75,7 +82,10 @@ Historical classification looks up the latest revision effective at the probe's
 sequence, even when a reading finishes after a configuration edit. UTC time
 places readings and policy changes on the timeline. Legacy readings without a
 matching revision have unverified thresholds. Current-policy views explicitly
-apply the selected configuration's limits. [Policy storage](../src/Database.cs),
+apply the selected configuration's limits. Browser edits preserve the device's
+existing cadence representation unless the operator changes the interval.
+Server overrides and legacy fallback settings remain distinct. See
+[decision 025](decisions.md). [Policy storage](../src/Database.cs),
 [Probe and history readers](../src/Monitoring.cs).
 
 ## Loss, gaps, and coverage
@@ -96,6 +106,11 @@ and incident endpoints in selected periods. A partial incident can be clipped
 when its recorded endpoints support it. Legacy or clock-adjusted records can
 leave the selected overlap unknown. See [decision 019](decisions.md).
 [Statistics](../src/Monitoring.cs), [Gap and incident storage](../src/Database.cs).
+
+Dashboard, PNG and PDF charts use the same continuity rule. Missing or
+interrupted buckets break the line. A mixed bucket can show a measured point
+with an interruption marker and breaks the line on both sides. See
+[decision 026](decisions.md).
 
 ## History and CSV
 
@@ -163,7 +178,12 @@ installer preflight require them.
 Maintenance checks two independent backup files about once per minute.
 Each period uses server local time, with Monday as the start of the week.
 The automatic backup preference lives in configuration and defaults to
-enabled if absent. See [decisions 009–011 and 015](decisions.md) for replacement,
+enabled if absent. Scheduled copies use cancellable backup steps and
+verification while holding a dedicated read snapshot. A previous verified
+file stays in place until the staged copy is verified and published. Server
+health also shows retention lag and the cleanup cutoff. Offline clock
+confirmation requires the instance lock and records an audit entry. See
+[decisions 023–024](decisions.md). See [decisions 009–011 and 015](decisions.md) for replacement,
 first-account creation and Windows service policy. [Database](../src/Database.cs),
 [backup fixtures](../qa/BackupChecks.cs).
 
