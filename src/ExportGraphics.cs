@@ -9,6 +9,8 @@ record ExportGraphics(bool GraphicsReady,string GraphicsMessage){
  static readonly ExportGraphics Fonts=Failed(OperatingSystem.IsLinux()
   ?"Install libfontconfig1 and fonts-dejavu-core. Check fontconfig can find DejaVu Sans."
   :"Restore the Windows Segoe UI system fonts.");
+ static readonly string Library=OperatingSystem.IsWindows()?"libSkiaSharp.dll":"libSkiaSharp.so";
+ static readonly ExportGraphics Missing=Failed($"Missing {Library}. Extract the full PingDesk package.");
  static readonly ExportGraphics Native=Failed("Restore the matching PingDesk package including native SkiaSharp libraries."+
   (OperatingSystem.IsLinux()?" Check libfontconfig1 and its dependencies.":""));
 
@@ -31,6 +33,7 @@ record ExportGraphics(bool GraphicsReady,string GraphicsMessage){
     // Only expose known messages to API clients.
     if(child.ExitCode==0&&message==Ready.GraphicsMessage)return Ready;
     if(message==Fonts.GraphicsMessage)return Fonts;
+    if(message==Missing.GraphicsMessage)return Missing;
     if(message==Native.GraphicsMessage)return Native;
    }catch(OperationCanceledException){child.Kill();}
   }catch(Exception e){Console.Error.WriteLine("Export check failed: "+e.Message);}
@@ -42,6 +45,19 @@ record ExportGraphics(bool GraphicsReady,string GraphicsMessage){
    if(OperatingSystem.IsLinux()){
     if(!NativeLibrary.TryLoad("libfontconfig.so.1",out var handle))return Fonts;
     NativeLibrary.Free(handle);
+   }
+   // A machine-wide library can mask a broken archive. Verify the absolute
+   // path before SkiaSharp can fall back to the process library search path.
+   if(OperatingSystem.IsWindows()||OperatingSystem.IsLinux()){
+    var path=Path.Combine(AppContext.BaseDirectory,Library);
+    if(!File.Exists(path)){
+     // Framework-dependent development builds retain the NuGet RID layout.
+     path=Path.Combine(AppContext.BaseDirectory,"runtimes",RuntimeInformation.RuntimeIdentifier,"native",Library);
+     if(!File.Exists(path))return Missing;
+    }
+    if(!NativeLibrary.TryLoad(path,out var bundled))return Native;
+    try{return Draw();}
+    finally{NativeLibrary.Free(bundled);}
    }
    return Draw();
   }catch(Exception){return Native;}

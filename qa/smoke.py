@@ -62,13 +62,19 @@ def check_graphics(binary, root):
     result = subprocess.run([binary, "--check-exports"], capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
     library = binary.with_name("libSkiaSharp.dll" if os.name == "nt" else "libSkiaSharp.so")
-    hidden = library.rename(library.with_suffix(".disabled"))
+    # A second working copy on the system search path must not mask a broken bundle.
+    alternate = root / "alternate"
+    alternate.mkdir()
+    hidden = library.rename(alternate / library.name)
+    environment = os.environ.copy()
+    key = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
+    environment[key] = os.pathsep.join(filter(None, [str(alternate), environment.get(key)]))
     try:
         data = root / "render-fault"
         for args in (["--check-exports"], ["--data", data, "--preflight", "--new-install", "--http"]):
-            result = subprocess.run([binary, *args], capture_output=True, timeout=30)
+            result = subprocess.run([binary, *args], capture_output=True, timeout=30, env=environment)
             diagnostic = (result.stdout + result.stderr).lower()
-            assert result.returncode != 0 and b"skia" in diagnostic, diagnostic
+            assert result.returncode != 0 and library.name.lower().encode() in diagnostic, diagnostic
             assert not (data / "PingDesk.db").exists()
         # A running monitor must still be usable after a graphics dependency disappears.
         exercise(binary, binary.parent.parent, data, "http", missing_graphics=True)
