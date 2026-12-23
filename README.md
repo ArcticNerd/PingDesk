@@ -33,7 +33,7 @@ Guest Wi-Fi shows a latency warning, while Patio Wi-Fi has stopped replying. Sel
 
 ### Compare up to eight devices
 
-Open a device graph and select **Compare**. Search by name or address and select up to seven more devices. The graph uses a shared time range and latency scale. Hover to read the values for each device. Summary metrics describe the device you opened. Choose **Stop comparing** to return to its graph.
+Open a device graph and select **Compare**. Search by name or address and select up to seven more devices. The graph uses a shared time range and latency scale. Each comparison panel groups readings by the fastest selected interval, up to 700 time buckets. Slower devices may show isolated points between gaps. Hover to read the values for each device. Summary metrics describe the device you opened. Choose **Stop comparing** to return to its graph.
 
 PNG and report exports from the comparison start with all plotted devices selected. For a spreadsheet, choose **CSV data** and the **Side by side** layout. Blank cells indicate missing observations for that occurrence. For more than eight devices, use the export dialog. PNG and PDF comparison graphs split larger selections into panels of eight.
 
