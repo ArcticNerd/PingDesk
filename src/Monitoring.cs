@@ -629,42 +629,28 @@ static class Readings {
  }
  // Use reservation order and elapsed time for live decisions. UTC only
  // selects the chart, its rolling loss denominator and historical reports.
- static string LiveAlert(SqliteConnection c,int id,SchedulerHealth.Progress progress,Limits policy,
-                         double? loss,long t,long cutoff,long startupHigh){
+ static string LiveAlert(SchedulerHealth.Progress progress,Limits policy,double? loss,long start,long end){
   var recent=progress.Recent;
-  var last=recent[^1];
-  bool network=last.Rtt==null,critical=true;
-  int remaining=policy.Consecutive;
+  // Restart and pause/resume both start a new live run. Never infer missing
+  // members from a UTC-sorted slice of the preceding run.
+  if(recent.Count<policy.Consecutive)return "on";
   long horizon=Math.Max(300,(policy.Consecutive+1L)*policy.Interval+5);
-  bool Continues(double? rtt,string reason){
-   if(network)return rtt==null&&!Sample.IsCheckError(reason);
-   critical&=rtt>policy.Critical;
-   return rtt>policy.Warn;
-  }
-  for(int i=recent.Count-1;i>=0&&remaining>0;i--){
+  long oldest=Environment.TickCount64-horizon*1000;
+  bool network=recent[^1].Rtt==null,critical=true,outside=false;
+  for(int i=recent.Count-1;i>=recent.Count-policy.Consecutive;i--){
    var p=recent[i];
-   if(Environment.TickCount64-p.Tick>horizon*1000||!Continues(p.Rtt,p.Why))return "on";
-   remaining--;
-  }
-  // Bridge a normal restart for slow devices. Pre-start samples cannot set
-  // freshness or the current value. Stop on displaced or unordered evidence.
-  if(remaining>0&&startupHigh>cutoff){
-   using var q=c.Cmd(@"select seq,t,r,reason from samples where id=$id and t>=$a
-    order by t desc,seq desc limit 100",("$id",id),("$a",t-horizon));
-   using var rows=q.ExecuteReader();
-   long previous=recent[0].Sequence;
-   while(remaining>0&&rows.Read()){
-    long seq=rows.GetInt64(0);
-    if(seq>startupHigh)continue;
-    if(seq<=cutoff||seq>=previous||rows.GetInt64(1)>recent[0].At)return "on";
-    if(!Continues(rows.IsDBNull(2)?null:rows.GetDouble(2),rows.GetString(3)))return "on";
-    previous=seq;
-    remaining--;
+   if(p.Tick<oldest)return "on";
+   if(network){
+    if(p.Rtt!=null||Sample.IsCheckError(p.Why))return "on";
+    outside|=p.At>end||i==recent.Count-1&&p.At<start;
+   }else{
+    if(p.Rtt is not double value||value<=policy.Warn)return "on";
+    critical&=value>policy.Critical;
    }
   }
-  if(remaining>0)return "on";
   if(!network)return critical?"critical":"warn";
-  if(loss==null)return "hold";
+  // A rate based only on older outcomes cannot classify a displaced loss run.
+  if(loss==null||outside)return "hold";
   return loss>=policy.LossCritical?"critical":loss>=policy.Loss?"warn":"on";
  }
  public static object Snapshot(Db db,Session user,CancellationToken ct){
@@ -698,7 +684,7 @@ static class Readings {
      r.Close();
      m.Kind=Sample.IsCheckError(m.Why)?"error":!known?"hold":
       m.Miss>=policy.Misses?"off":last.Rtt<=policy.Warn?"on":
-      LiveAlert(c,d.Id,progress,policy,current.Loss,t,cutoff,db.StartupHigh);
+      LiveAlert(progress,policy,current.Loss,start,t);
     }
     if(progress.Stale(step,policy.Timeout))m.Kind="stale";
    }
