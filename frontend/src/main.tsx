@@ -1,4 +1,4 @@
-import {useEffect,useState,useRef} from 'react'
+import {Fragment,useEffect,useState,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {HashRouter,NavLink,Routes,Route,Navigate,useLocation,matchPath} from 'react-router'
 import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query'
@@ -25,11 +25,23 @@ const links=[
   ['Reports','/reports',ChartNoAxesCombined],['Settings','/settings',Settings2],['System','/system',HardDrive]
 ] as const
 
+const narrowScreen=matchMedia('(max-width:940px)')
+
 function Shell(){
   const monitor=useMonitor()
   const {snapshot,error,refresh}=monitor
   const [collapsed,collapse]=useState(()=>readPreference('PingDesk.rail',false))
   const [mobile,open]=useState(false)
+  const [narrow,setNarrow]=useState(narrowScreen.matches)
+  const [groupRail,setGroupRail]=useState<HTMLDivElement|null>(null)
+  useEffect(()=>{
+    function resize(){
+      setNarrow(narrowScreen.matches)
+      if (!narrowScreen.matches) open(false)
+    }
+    narrowScreen.addEventListener('change',resize)
+    return ()=>narrowScreen.removeEventListener('change',resize)
+  },[])
   const [dark,setDark]=useState(()=>readPreference('PingDesk.dark',matchMedia('(prefers-color-scheme: dark)').matches))
   const [logoutError,setLogoutError]=useState('')
   const [leaving,leave]=useState(false)
@@ -46,11 +58,16 @@ function Shell(){
   if(!snapshot)return <main><Feedback error={error} retry={refresh}/></main>
   const pages=links.filter(([name])=>name!=='System'||snapshot.role==='Admin')
   const heading=pages.find(([,path])=>path===location.pathname)?.[0]??'Devices'
-  const inventory=matchPath('/',location.pathname)||matchPath('/devices',location.pathname)
+  const dashboard=matchPath('/',location.pathname)
+  const inventory=dashboard||matchPath('/devices',location.pathname)
   const navigation=<nav aria-label="Main">{pages.map(([label,path,Icon])=>
-    <NavLink key={path} to={path} title={label} aria-label={label} onClick={()=>open(false)}>
-      <Icon/><span>{label}</span>
-    </NavLink>)}</nav>
+    <Fragment key={path}>
+      <NavLink to={path} title={label} aria-label={label} onClick={()=>open(false)}>
+        <Icon/><span>{label}</span>
+      </NavLink>
+      {path==='/' && dashboard && !collapsed && !narrow &&
+        <div className="group-rail" ref={setGroupRail}/>}
+    </Fragment>)}</nav>
   async function logout(){
     leave(true)
     try{await api('logout',{},AbortSignal.timeout(30000));window.location.reload()}
@@ -65,7 +82,7 @@ function Shell(){
         {collapsed?<PanelLeftOpen/>:<PanelLeftClose/>}<span>Collapse</span>
       </button>
     </aside>
-    {mobile&&<Dialog title="Navigation" close={()=>open(false)}>{navigation}</Dialog>}
+    {mobile&&narrow&&<Dialog title="Navigation" close={()=>open(false)}>{navigation}</Dialog>}
     <div className="body">
       <header className="row">
         <button onClickCapture={e=>e.currentTarget.focus()} aria-label="Open navigation" className="icon mobile" onClick={()=>open(true)}><Menu/></button>
@@ -80,7 +97,7 @@ function Shell(){
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
         <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><ReportProvider><Routes>
-          <Route path="/" element={<Inventory table={false} header={dashboardHeader}/>}/>
+          <Route path="/" element={<Inventory table={false} header={dashboardHeader} groupRail={groupRail}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
           <Route path="/devices" element={<Inventory table header={dashboardHeader}/>}/>
           <Route path="/settings" element={<Settings/>}/>

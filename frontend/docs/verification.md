@@ -153,6 +153,22 @@ and tightening its internal spacing resolved the 320 px check in Edge,
 Firefox and WebKit on Windows. The same 25 affected Edge tests passed.
 Touch targets retain their 44 px minimum on coarse pointers.
 
+## Dashboard group navigation
+
+For DD5CAD30 on Windows, `pnpm build` and `pnpm test` passed all 75 frontend
+tests. Independent QA ran five focused header and group tests in each of
+Edge, Firefox and WebKit against synthetic devices. All 15 passed, including
+keyboard navigation, automated accessibility checks, role restrictions,
+group selection across the 940 px breakpoint and counts for nested groups.
+The Firefox run used the local browser cache outside the sandbox after a
+sandbox launch failure. An additional Edge fixture verified Operator drag
+and drop with an intercepted write.
+
+The first single-line style let long labels overlap counts. Restoring that
+style in a fixture reproduced the failure. Parent and subgroup regression
+checks now require an ellipsis, a complete accessible name and title, and
+space for the count and edit control.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

@@ -139,7 +139,7 @@ const sortOptions = ['Custom order','Name','IP address','Offline first','Highest
 const columns = ['Name','IP address','Offline first','Slowest first','Highest loss']
 const special = ['All devices','Favourites','Ungrouped']
 
-export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|null}) {
+export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDivElement|null,groupRail?:HTMLDivElement|null}) {
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
   const stats = snapshot.stats ?? {}
@@ -311,12 +311,16 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
       onDragStart(e:DragEvent<HTMLElement>) {
         if (!writable || selecting || blocked) {e.preventDefault();return}
         drag.current={id:d.id,revision:config.revision}
+        groupRail?.classList.add('dragging')
         e.dataTransfer.effectAllowed='copyMove'
         e.dataTransfer.setData('text/plain',String(d.id))
       },
       onDragEnd() {
         drag.current=null
-        scope.current?.querySelectorAll('.inv-over').forEach(el=>el.classList.remove('inv-over'))
+        groupRail?.classList.remove('dragging')
+        for (const root of [scope.current,groupRail]) {
+          root?.querySelectorAll('.inv-over').forEach(el=>el.classList.remove('inv-over'))
+        }
       },
       onClickCapture(e:MouseEvent<HTMLElement>) {
         if (!selecting || (e.target as Element).closest('button,input')) return
@@ -341,7 +345,8 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
   function chooseGroup(id:number) {
     choose(id)
     clear()
-    if (matchMedia('(max-width: 900px)').matches) expand(false)
+    if (groupRail) window.scrollTo(0,0)
+    else if (matchMedia('(max-width: 940px)').matches) expand(false)
   }
   function groupRow(id:number,nested=false) {
     const children = id > 0 && !nested ? groups.filter(g=>g.parent === id) : []
@@ -470,6 +475,17 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
     })
   }
 
+  const groupList=<section hidden={!groupRail&&!expanded} id="inv-groups" aria-label="Device groups">
+    {groupRow(0)}{groupRow(-1)}
+    <div className="inv-group-heading">
+      Groups
+      {writable && <button className="icon" aria-label="New group" title="New group" disabled={blocked}
+        onClick={()=>open.group(0)}><Plus/></button>}
+    </div>
+    {groups.filter(g=>!g.parent).map(g=>groupRow(g.id))}
+    {groupRow(-2)}
+    {writable && <small className="inv-drop-help">Drop onto a group to move, or hold Ctrl to add a membership.</small>}
+  </section>
   const controls=<>
       <h1>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></h1>
       {writable ? <form className="row inv-add" onSubmit={e=>{e.preventDefault();open.add(input,sourceGroup);setInput('')}}>
@@ -488,9 +504,9 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
     {header && createPortal(controls,header)}
     {error && <strong>Last known readings · {new Date(snapshot.serverTime*1000).toLocaleString()}</strong>}
     <div className="row inv-tools">
-      <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>expand(!expanded)}>
+      {!groupRail && <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>expand(!expanded)}>
         <Folder/>Groups
-      </button>
+      </button>}
       {(devices.length>0 || selecting) && <button aria-pressed={selecting} ref={selectToggle} onClick={()=>selectMode(!selecting)}>
         <CheckSquare/>{selecting?'Done':'Select'}
       </button>}
@@ -536,11 +552,7 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
     {fault && <div className="alert row" role="alert">{fault}<button onClick={()=>setFault('')}>Dismiss</button></div>}
     {notice && <div className="row" role="status">{notice}<button className="icon" aria-label="Dismiss" onClick={()=>setNotice('')}><X/></button></div>}
     <div className="inv-body">
-      <section hidden={!expanded} id="inv-groups" aria-label="Device groups">
-        {writable && <button className="inv-new-group" disabled={blocked} onClick={()=>open.group(0)}><Plus/>New group</button>}
-        {groupRow(0)}{groupRow(-1)}{groups.filter(g=>!g.parent).map(g=>groupRow(g.id))}{groupRow(-2)}
-        {writable && <small className="inv-drop-help">Drop onto a group to move, or hold Ctrl to add a membership.</small>}
-      </section>
+      {groupRail ? createPortal(groupList,groupRail) : groupList}
       <div className="inv-content">
         {visible.length===0 ? <section className="panel inv-empty">
           <Server/><h3>{!devices.length ? 'No devices configured' : query || filter ? 'No matching devices' : 'No devices in this group'}</h3>

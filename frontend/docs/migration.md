@@ -48,6 +48,16 @@ names and Hide status names. This reuses the existing per-user preference in
 this browser for this origin. It never writes server configuration. Clearing
 site data restores the compact default.
 
+## Dashboard groups
+
+The expanded desktop sidebar shows All devices, Favourites, named groups and
+Ungrouped directly below Dashboard. Names use an ellipsis when space runs out.
+Hover to read the full name. Group counts and offline counts stay visible.
+The same group controls move to the Groups button when the sidebar is
+collapsed or the viewport is 940 px wide or narrower. Devices keeps its
+Groups button. Both presentations use the same selection, permissions and
+group actions.
+
 ## Priority and parity gates
 
 1. **Foundation**. Build one offline document with notices and a frozen dependency

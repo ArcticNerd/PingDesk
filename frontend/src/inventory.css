@@ -157,7 +157,30 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 }
 .inv-group .icon{width:29px}
 .inv-group .icon svg.lucide{width:15px;height:15px}
-.inv-new-group{width:100%;margin-bottom:8px}
+.inv-group-heading{display:flex;align-items:center;justify-content:space-between;margin-top:5px;padding:4px 0 0 10px;min-height:34px;
+  border-top:1px solid var(--line);color:var(--muted);font-size:.77rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.group-rail{min-width:0;margin:0 0 4px 9px;border-left:1px solid #35485f;padding-left:5px}
+.group-rail #inv-groups{
+  --line:#34495e;--muted:#afc2d9;--accent:#7ef4de;--red:#ffa7af;
+  max-height:clamp(180px,100dvh - 470px,50dvh);overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#566e87 transparent;font-variant-numeric:tabular-nums;
+  border:0;padding:0;background:none;border-radius:0
+}
+.group-rail button{background:none;color:var(--railtext);border:0;min-height:32px;padding:4px 6px;font-weight:500}
+.group-rail button:focus-visible{outline-offset:-2px;outline-color:var(--accent)}
+.group-rail button.icon{color:var(--muted);flex:none;width:26px;padding:3px}
+.group-rail .inv-group{align-items:center;gap:1px}
+.group-rail .inv-group button:first-child{display:grid;grid-template-columns:15px minmax(0,1fr) auto;column-gap:4px;row-gap:0;padding-inline:4px;text-align:left}
+.group-rail .inv-group button[aria-pressed=true]{background:var(--highlight);color:var(--accent);font-weight:650}
+.group-rail .inv-group button:first-child svg{width:15px;height:15px}
+.group-rail .inv-group span{width:100%;margin:0;line-height:1.35}
+.group-rail .inv-group small{grid-area:1/3;justify-self:end;font-size:.84rem;font-weight:600}
+.group-rail .inv-failed{grid-area:2/2/3/4;font-size:.77rem}
+.group-rail .inv-subgroup{padding-left:15px}
+.group-rail .inv-group-heading{padding-left:6px}
+.group-rail .inv-drop-help{display:none}
+.group-rail.dragging .inv-drop-help{display:block;color:var(--muted);font-size:.82rem}
+.group-rail .inv-over{outline:2px solid var(--accent);outline-offset:-2px;border-radius:6px}
 .inv-add{gap:7px}
 .inv-add input{flex:1 1 178px}
 .inv-selection{background:var(--panel);padding:10px;border:1px solid var(--line);border-radius:10px}
