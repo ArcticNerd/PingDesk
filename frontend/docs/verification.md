@@ -179,6 +179,18 @@ the table and grouped heading focus outlines extended beyond the new edge.
 Moving the desktop focus outline inward resolved both. Final checks on all
 three engines confirmed 8 px vertical and card gaps and no page overflow.
 
+## Sticky inventory controls
+
+In 1015C7AE the header and toolbar both scrolled away. The first sticky
+candidate left part of two device actions covered when opening All at
+320 × 640. Letting both top rows scroll together on short screens fixed
+the target-size failure. For 092B5043 on Windows, `pnpm build` and
+`pnpm test` passed with 77 tests. Independent Firefox and WebKit runs
+passed nine focused browser-header tests each, including the phone menu,
+48-device scrolling, wrapped headers, selection and last-device clearance.
+Edge also passed six viewport sizes with 63 synthetic devices and forward
+and reverse keyboard traversal on Dashboard and Devices.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

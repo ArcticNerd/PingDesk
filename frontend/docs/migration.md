@@ -33,7 +33,15 @@ Dashboard and the Devices list show the active group, visible count and quick
 actions in the application header. On narrow screens actions wrap below the
 heading. Device detail retains its own title. A sticky bottom bar keeps Reset
 dashboard view, the effective interval and configured retention visible on both
-lists. The last device scrolls clear of it. Selection still supports Shift-click
+lists. The last device scrolls clear of it.
+
+The header, toolbar and any selection actions stay together at the top during
+scrolling. A ResizeObserver measures wrapping, including the footer. If pinning
+would leave less than 240 px or 40% of the viewport for the devices, the top
+rows scroll with the page. The footer stays pinned. Keyboard scrolling accounts
+for both bars.
+
+Selection still supports Shift-click
 ranges, Ctrl+A or Command+A for filtered devices and Escape to exit.
 
 The bottom bar on both lists displays only nonzero status counts for the

@@ -1,5 +1,8 @@
-/* Keep the inventory footer in document flow so the last row can scroll clear of it. */
-html:has(.inventory){scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)}
+/* Let keyboard focus and scrollIntoView clear both sticky bars. */
+html:has(.inventory){
+  scroll-padding-top:var(--inv-pinned-height,0px);
+  scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)
+}
 .body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:8px;--inventory-edge:var(--gutter)}
 @media(width > 940px){
   .body:has(.inventory){--inventory-edge:2px}
@@ -94,6 +97,12 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 .inv-search{position:relative;flex:1 1 175px;min-width:0}
 .inv-search svg{position:absolute;top:50%;left:10px;transform:translateY(-50%);color:var(--muted)}
 .inv-search input{padding-left:36px;width:100%}
+.body:has(.inventory[data-pinned])>header{position:sticky;top:0;z-index:2}
+.inv-toolbar{
+  display:flex;flex-direction:column;gap:var(--gutter);background:var(--bg);
+  margin:calc(-1 * var(--gutter)) calc(-1 * var(--inventory-edge));padding:var(--gutter) var(--inventory-edge)
+}
+.inventory[data-pinned]>.inv-toolbar{position:sticky;top:var(--inv-heading-height);z-index:1}
 .inv-tools{gap:8px}
 .inv-view{display:flex;gap:2px}
 .inv-tools .icon{background:var(--panel);border:1px solid var(--line)}

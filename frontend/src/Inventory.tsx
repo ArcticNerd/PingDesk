@@ -204,14 +204,36 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
   const anchor = useRef<number>(0)
   const scope = useRef<HTMLDivElement>(null)
   const footer = useRef<HTMLElement>(null)
-  // Wrapping status buttons and the safe area change how much space to reserve.
+  const toolbar = useRef<HTMLDivElement>(null)
+  // Measure wrapped controls, including selection actions, without listening to scroll.
   useEffect(()=>{
-    const bar=footer.current!
+    const top=header?.parentElement
+    if (!top) return
+    const list=scope.current!, tools=toolbar.current!, bar=footer.current!
     const style=document.documentElement.style
-    const observer=new ResizeObserver(()=>style.setProperty('--inv-bar-height',bar.offsetHeight+'px'))
-    observer.observe(bar,{box:'border-box'})
-    return ()=>{observer.disconnect();style.removeProperty('--inv-bar-height')}
-  },[])
+    const measure=()=>{
+      const heading=top.getBoundingClientRect().height
+      const controls=heading+tools.getBoundingClientRect().height
+      const bottom=bar.getBoundingClientRect().height
+      // Keep enough room for a device when controls wrap or the page is zoomed.
+      const budget=window.innerHeight-Math.max(240,window.innerHeight*.4)-bottom
+      const pinned=controls<=budget
+      list.toggleAttribute('data-pinned',pinned)
+      style.setProperty('--inv-heading-height',heading+'px')
+      style.setProperty('--inv-pinned-height',(pinned?controls+4:0)+'px')
+      style.setProperty('--inv-bar-height',bottom+'px')
+    }
+    const observer=new ResizeObserver(measure)
+    for (const el of [top,tools,bar]) observer.observe(el,{box:'border-box'})
+    window.addEventListener('resize',measure)
+    measure()
+    return ()=>{
+      observer.disconnect()
+      window.removeEventListener('resize',measure)
+      list.removeAttribute('data-pinned')
+      for (const key of ['--inv-heading-height','--inv-pinned-height','--inv-bar-height']) style.removeProperty(key)
+    }
+  },[header])
   const selectToggle = useRef<HTMLButtonElement>(null)
   const drag = useRef<{id:number,revision:number} | null>(null)
   const live = new Set(devices.map(d=>d.id))
@@ -503,52 +525,57 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
   return <div className="inventory" ref={scope} onKeyDown={keyDown} data-selecting={selecting}>
     {header && createPortal(controls,header)}
     {error && <strong>Last known readings · {new Date(snapshot.serverTime*1000).toLocaleString()}</strong>}
-    <div className="row inv-tools">
-      {!groupRail && <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>expand(!expanded)}>
-        <Folder/>Groups
-      </button>}
-      {(devices.length>0 || selecting) && <button aria-pressed={selecting} ref={selectToggle} onClick={()=>selectMode(!selecting)}>
-        <CheckSquare/>{selecting?'Done':'Select'}
-      </button>}
-      <label className="inv-search"><Search/><input aria-label="Filter devices" type="search"
-        placeholder="Filter devices…" value={query} onChange={e=>search(e.target.value)}/></label>
-      <select aria-label="Sort devices" value={prefs.sort}
-        onChange={e=>{reverseOrder(false);updatePrefs({sort:e.target.value})}}>
-        {sortOptions.map(s=><option key={s}>{s}</option>)}
-      </select>
-      <HistoryPicker devices={visible}/>
-      <button disabled={!visible.length} onClick={()=>report({ids:visible.map(d=>d.id),scope:'selected'})}>Export</button>
-      {(query || filter) && <button onClick={clear}><X/>Clear filters</button>}
-      <button className="icon" title="Group devices by site" aria-label="Group devices by site"
-        aria-pressed={prefs.grouped} onClick={()=>updatePrefs({grouped:!prefs.grouped})}><Layers/></button>
-      {!table && <>
-        {!isTable && <select aria-label="Columns" value={prefs.cols} onChange={e=>updatePrefs({cols:+e.target.value})}>
-          <option value="0">Auto columns</option>
-          {[2,3,4,5,6,7].map(n=><option key={n} value={n}>{n} columns</option>)}
-        </select>}
-        <div className="inv-view">
-          <button className="icon" aria-label="Tile view" title="Tile view" aria-pressed={!isTable}
-            onClick={()=>updatePrefs({layout:'Standard'})}><LayoutGrid/></button>
-          <button className="icon" aria-label="Table view" title="Table view" aria-pressed={isTable}
-            onClick={()=>updatePrefs({layout:'Table'})}><Table2/></button>
-        </div>
-      </>}
+    <div className="inv-toolbar" ref={toolbar}>
+      <div className="row inv-tools">
+        {!groupRail && <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>{
+          if (!expanded) window.scrollTo(0,0)
+          expand(!expanded)
+        }}>
+          <Folder/>Groups
+        </button>}
+        {(devices.length>0 || selecting) && <button aria-pressed={selecting} ref={selectToggle} onClick={()=>selectMode(!selecting)}>
+          <CheckSquare/>{selecting?'Done':'Select'}
+        </button>}
+        <label className="inv-search"><Search/><input aria-label="Filter devices" type="search"
+          placeholder="Filter devices…" value={query} onChange={e=>search(e.target.value)}/></label>
+        <select aria-label="Sort devices" value={prefs.sort}
+          onChange={e=>{reverseOrder(false);updatePrefs({sort:e.target.value})}}>
+          {sortOptions.map(s=><option key={s}>{s}</option>)}
+        </select>
+        <HistoryPicker devices={visible}/>
+        <button disabled={!visible.length} onClick={()=>report({ids:visible.map(d=>d.id),scope:'selected'})}>Export</button>
+        {(query || filter) && <button onClick={clear}><X/>Clear filters</button>}
+        <button className="icon" title="Group devices by site" aria-label="Group devices by site"
+          aria-pressed={prefs.grouped} onClick={()=>updatePrefs({grouped:!prefs.grouped})}><Layers/></button>
+        {!table && <>
+          {!isTable && <select aria-label="Columns" value={prefs.cols} onChange={e=>updatePrefs({cols:+e.target.value})}>
+            <option value="0">Auto columns</option>
+            {[2,3,4,5,6,7].map(n=><option key={n} value={n}>{n} columns</option>)}
+          </select>}
+          <div className="inv-view">
+            <button className="icon" aria-label="Tile view" title="Tile view" aria-pressed={!isTable}
+              onClick={()=>updatePrefs({layout:'Standard'})}><LayoutGrid/></button>
+            <button className="icon" aria-label="Table view" title="Table view" aria-pressed={isTable}
+              onClick={()=>updatePrefs({layout:'Table'})}><Table2/></button>
+          </div>
+        </>}
+      </div>
+      {(selecting || (open.undo && writable)) && <div className="row inv-selection">
+        {selecting && <>
+          <strong role="status">{ids.length} selected{outside>0 && ' · '+outside+' outside filter'}</strong>
+          <button onClick={selectFiltered}>Select filtered</button>
+          <button onClick={()=>{pick([]);anchor.current=0}}>Clear selection</button>
+          {ids.length>0 && <button onClick={()=>report({ids,scope:'selected'})}>Export selected</button>}
+          {ids.length>0 && writable && <button className="primary" disabled={blocked} onClick={()=>open.bulk(ids)}>Edit selected</button>}
+          {ids.length===1 && writable && <select aria-label="Move to position" value="" disabled={blocked}
+            onChange={e=>void move(ids[0],Number(e.target.value))}>
+            <option disabled value="">Move to position</option>
+            {devices.map((d,i)=><option value={i} key={d.id}>{i+1} · {d.name}</option>)}
+          </select>}
+        </>}
+        {writable && open.undo && <button disabled={blocked} onClick={open.undo}><Undo2/>Undo bulk changes</button>}
+      </div>}
     </div>
-    {(selecting || (open.undo && writable)) && <div className="row inv-selection">
-      {selecting && <>
-        <strong role="status">{ids.length} selected{outside>0 && ' · '+outside+' outside filter'}</strong>
-        <button onClick={selectFiltered}>Select filtered</button>
-        <button onClick={()=>{pick([]);anchor.current=0}}>Clear selection</button>
-        {ids.length>0 && <button onClick={()=>report({ids,scope:'selected'})}>Export selected</button>}
-        {ids.length>0 && writable && <button className="primary" disabled={blocked} onClick={()=>open.bulk(ids)}>Edit selected</button>}
-        {ids.length===1 && writable && <select aria-label="Move to position" value="" disabled={blocked}
-          onChange={e=>void move(ids[0],Number(e.target.value))}>
-          <option disabled value="">Move to position</option>
-          {devices.map((d,i)=><option value={i} key={d.id}>{i+1} · {d.name}</option>)}
-        </select>}
-      </>}
-      {writable && open.undo && <button disabled={blocked} onClick={open.undo}><Undo2/>Undo bulk changes</button>}
-    </div>}
     {fault && <div className="alert row" role="alert">{fault}<button onClick={()=>setFault('')}>Dismiss</button></div>}
     {notice && <div className="row" role="status">{notice}<button className="icon" aria-label="Dismiss" onClick={()=>setNotice('')}><X/></button></div>}
     <div className="inv-body">

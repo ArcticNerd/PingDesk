@@ -175,7 +175,68 @@ async function checkBottomBar(page, interval, days) {
   return (await footer(page).boundingBox()).y
 }
 
+async function scrollInventory(page, fraction) {
+  const offset = await page.evaluate(async fraction => {
+    window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * fraction)
+    await new Promise(requestAnimationFrame)
+    return scrollY
+  }, fraction)
+  assert.ok(offset > 0, 'Fixture must scroll past the first devices')
+}
+
+async function checkPinned(page) {
+  const header = await page.getByRole('banner').boundingBox()
+  const tools = await page.locator('.inv-tools').boundingBox()
+  assert.ok(Math.abs(header.y) <= 1, 'Header moved off screen to ' + header.y)
+  assert.ok(Math.abs(tools.y - header.height - 8) <= 1, 'Toolbar must remain 8px below header')
+  return tools.y + tools.height
+}
+
 for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
+  test(route + ' keeps the header and toolbar reachable while scrolling and resizing', async t => {
+    const { page, requests } = await fixture(t, { hash, state: snapshot(Array(48).fill('on')) })
+    const header = page.getByRole('banner')
+    const select = button(page, 'Select')
+    const last = page.locator('[data-device="48"]')
+    await last.waitFor()
+    const first = await page.locator('.inv-grid, .inv-table').boundingBox()
+    const top = await checkPinned(page)
+    assert.ok(Math.abs(first.y - top - 8) <= 1, 'Expected 8px above the inventory')
+    const height = (await header.boundingBox()).height
+    await scrollInventory(page, 0.5)
+    await checkPinned(page)
+    await select.click()
+    await scrollInventory(page, 0.75)
+    const toolsBottom = await checkPinned(page)
+    const selection = await page.locator('.inv-selection').boundingBox()
+    assert.ok(Math.abs(selection.y - toolsBottom - 8) <= 1, 'Selection must stay below the toolbar')
+    await button(page, 'Select filtered').click()
+    await page.getByText('48 selected', { exact: true }).waitFor()
+    await button(page, 'Done').press('Escape')
+
+    // At this width the quick-add form moves to its own row.
+    await page.setViewportSize({ width: 1024, height: 850 })
+    await scrollInventory(page, 0.5)
+    assert.ok((await header.boundingBox()).height > height)
+    await checkPinned(page)
+    await scrollInventory(page, 1)
+    const toolbarBottom = await checkPinned(page)
+    const box = await last.boundingBox()
+    assert.ok(box.y >= toolbarBottom && box.y + box.height <= (await footer(page).boundingBox()).y)
+    await checkLayout(page, route + '-wrapped-header')
+
+    // On short screens the controls can scroll away to make room for the list.
+    await page.setViewportSize({ width: 320, height: 420 })
+    await button(page, 'Favourite Device 48').click({ trial: true })
+    await select.click()
+    await button(page, 'Select filtered').click()
+    await page.getByText('48 selected', { exact: true }).waitFor()
+    await button(page, 'Done').click()
+    await button(header, 'Refresh status').click({ trial: true })
+    await checkLayout(page, route + '-short-screen')
+    assert.ok(requests.every(r => r.method === 'GET'))
+  })
+
   test(route + ' selection shortcuts work without the inline hint', async t => {
     const { page, requests } = await fixture(t, { hash })
     await button(page, 'Select').press('Enter')
