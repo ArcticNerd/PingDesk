@@ -36,10 +36,17 @@ dashboard view, the effective interval and configured retention visible on both
 lists. The last device scrolls clear of it. Selection still supports Shift-click
 ranges, Ctrl+A or Command+A for filtered devices and Escape to exit.
 
-Both views share a compact status row by default. Counts stay visible, and hover or keyboard focus reveals names.
-Use the chevrons to keep names visible. The choice is saved with the existing
-per-user preferences in this browser for this origin. It never writes server
-configuration. Clearing site data restores the compact default.
+The bottom bar on both lists displays only nonzero status counts for the
+current group, before search and status filtering. Select a count to filter
+devices or select it again to clear the status. Open All for every status,
+including zeros. If the selected count falls to zero, its shortcut disappears
+and the selection remains active in All. All devices clears just the status,
+preserving the group and search. Escape closes the dropdown.
+
+Hover or focus a compact icon to read its name. All also provides Show status
+names and Hide status names. This reuses the existing per-user preference in
+this browser for this origin. It never writes server configuration. Clearing
+site data restores the compact default.
 
 ## Priority and parity gates
 

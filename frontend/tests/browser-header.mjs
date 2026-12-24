@@ -5,7 +5,11 @@ import { setupBrowser, fixture, snapshot, checkLayout, checkAccessibility } from
 setupBrowser()
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
-const filters = page => page.getByRole('group', { name: 'Filter by status' })
+const footer = page => page.locator('footer')
+const filters = page => footer(page).getByRole('group', { name: 'Filter by status' })
+const trigger = page => button(footer(page), 'All')
+const menu = page => footer(page).getByRole('group', { name: 'All statuses' })
+const choice = (scope, label, count) => scope.getByRole('button', { name: new RegExp('^' + label + ' *' + count + '$') })
 const heading = (page, name) => page.getByRole('banner').getByRole('heading', { level: 1, name })
 
 test('Dashboard header combines the current group, visible count and quick actions', async t => {
@@ -41,27 +45,56 @@ test('Dashboard header combines the current group, visible count and quick actio
   assert.ok(requests.every(r => r.method === 'GET'))
 })
 
-test('Compact status counts retain accessible names and keyboard filtering on a phone', async t => {
+async function openStatuses(page) {
+  await trigger(page).press('Enter')
+  await menu(page).waitFor()
+  assert.equal(await trigger(page).getAttribute('aria-expanded'), 'true')
+}
+
+async function checkNames(page, shown, toggle = false) {
+  await openStatuses(page)
+  const option = button(menu(page), shown ? 'Hide status names' : 'Show status names')
+  assert.equal(await option.getAttribute('aria-pressed'), String(shown))
+  await option.press(toggle ? 'Space' : 'Escape')
+  await menu(page).waitFor({ state: 'hidden' })
+  assert.equal(await trigger(page).getAttribute('aria-expanded'), 'false')
+  assert.ok(await trigger(page).evaluate(node => node === document.activeElement))
+}
+
+test('Phone footer offers nonzero filters, a complete keyboard menu and optional names', async t => {
   const { page, requests } = await fixture(t, { width: 320, height: 640, scheme: 'dark' })
-  await filters(page).waitFor()
-  const show = button(page, 'Show status names')
-  assert.equal(await show.getAttribute('aria-expanded'), 'false')
-  const names = ['Online', 'Warning', 'Critical', 'Offline', 'Upstream', 'Check error', 'Stale', 'Paused', 'Pending']
+  const quick = filters(page)
+  await quick.waitFor()
+  assert.equal(await quick.getByRole('button').count(), 8)
+  const names = ['Online', 'Warning', 'Critical', 'Offline', 'Upstream', 'Check error', 'Stale', 'Paused']
   for (const name of names) {
-    const count = name === 'Pending' ? '0' : '1'
-    const filter = filters(page).getByRole('button', { name: new RegExp(name + '.*' + count) })
-    assert.ok(await filter.getByText(count, { exact: true }).isVisible(), name)
+    const filter = choice(quick, name, 1)
+    assert.ok(await filter.getByText('1', { exact: true }).isVisible(), name)
     assert.ok((await filter.getByText(name, { exact: true }).boundingBox())?.width <= 1, name)
     assert.ok(await filter.locator('svg').isVisible(), name)
   }
   await checkLayout(page, 'compact-status-phone')
-  const offline = filters(page).getByRole('button', { name: /Offline/ })
+  await openStatuses(page)
+  await page.keyboard.press('Tab')
+  assert.ok(await choice(menu(page), 'All devices', 8).evaluate(node => node === document.activeElement))
+  for (const name of names) {
+    assert.ok(await choice(menu(page), name === 'Upstream' ? 'Upstream failure' : name, 1).isVisible(), name)
+  }
+  await choice(menu(page), 'Pending', 0).waitFor()
+  await checkLayout(page, 'all-statuses-phone')
+  await checkAccessibility(page)
+  await page.keyboard.press('Escape')
+  assert.ok(await trigger(page).evaluate(node => node === document.activeElement))
+  await openStatuses(page)
+  await page.getByRole('searchbox').click()
+  await menu(page).waitFor({ state: 'hidden' })
+
+  const offline = choice(quick, 'Offline', 1)
   await offline.press('Enter')
   await heading(page, /All devices.*1 of 8/).waitFor()
   assert.equal(await page.getByRole('article').count(), 1)
   await page.getByRole('link', { name: /Device 2/ }).waitFor()
-  await show.press('Space')
-  assert.equal(await button(page, 'Hide status names').getAttribute('aria-expanded'), 'true')
+  await checkNames(page, false, true)
   assert.ok((await offline.getByText('Offline', { exact: true }).boundingBox()).width > 1)
   assert.equal(await offline.getAttribute('aria-pressed'), 'true')
   await checkLayout(page, 'expanded-status-phone')
@@ -71,13 +104,41 @@ test('Compact status counts retain accessible names and keyboard filtering on a 
   assert.ok(requests.every(r => r.method === 'GET'))
 })
 
+test('A status falling to zero stays selected in All until cleared without losing the group or search', async t => {
+  const { page, requests, state } = await fixture(t, { hash: '#/devices' })
+  await button(page, 'Groups').click()
+  await page.getByRole('region', { name: 'Device groups' }).getByRole('button', { name: /^Lab/ }).click()
+  await heading(page, /Lab.*4 of 8/).waitFor()
+  assert.equal(await filters(page).getByRole('button').count(), 4)
+  await page.getByRole('searchbox').fill('device1.invalid')
+  await openStatuses(page)
+  await choice(menu(page), 'All devices', 4).waitFor()
+  await choice(menu(page), 'Online', 1).press('Enter')
+  await menu(page).waitFor({ state: 'hidden' })
+  assert.equal(await choice(filters(page), 'Online', 1).getAttribute('aria-pressed'), 'true')
+
+  state.stats[1] = snapshot(['off']).stats[1]
+  await button(page, 'Refresh status').click()
+  await heading(page, /Lab.*0 of 8/).waitFor()
+  await page.getByText('No matching devices').waitFor()
+  assert.equal(await filters(page).getByRole('button', { name: /Online/ }).count(), 0)
+  await choice(filters(page), 'Offline', 1).waitFor()
+  await openStatuses(page)
+  assert.equal(await choice(menu(page), 'Online', 0).getAttribute('aria-pressed'), 'true')
+  await choice(menu(page), 'All devices', 4).click()
+  await menu(page).waitFor({ state: 'hidden' })
+  await heading(page, /Lab.*1 of 8/).waitFor()
+  assert.equal(await page.getByRole('searchbox').inputValue(), 'device1.invalid')
+  await page.getByRole('link', { name: 'Device 1', exact: true }).waitFor()
+  assert.ok(requests.every(r => r.method === 'GET'))
+})
+
 test('Status names persist per account across reloads and fresh browser sessions', async t => {
   const { page, requests } = await fixture(t)
-  await button(page, 'Show status names').click()
-  await button(page, 'Hide status names').waitFor()
+  await checkNames(page, false, true)
   await checkLayout(page, 'expanded-status-desktop')
   await page.reload()
-  await button(page, 'Hide status names').waitFor()
+  await checkNames(page, true)
 
   // Transfer durable browser storage only. Session storage and app memory do not follow.
   const profile = await page.context().storageState()
@@ -86,17 +147,16 @@ test('Status names persist per account across reloads and fresh browser sessions
   await next.page.context().setStorageState(profile)
   await next.page.reload()
   await heading(next.page, /All devices.*8 of 8/).waitFor()
-  await button(next.page, 'Show status names').waitFor()
+  await checkNames(next.page, false)
   assert.equal(await next.page.getByLabel('New targets').count(), 0)
   assert.equal(await button(next.page, 'Add devices').count(), 0)
   assert.equal(await button(next.page, 'Pause all').count(), 0)
 
   viewer.user = 'tester'
   await next.page.reload()
-  await button(next.page, 'Hide status names').click()
-  await button(next.page, 'Show status names').waitFor()
+  await checkNames(next.page, true, true)
   await next.page.reload()
-  await button(next.page, 'Show status names').waitFor()
+  await checkNames(next.page, false)
   assert.ok([...requests, ...next.requests].every(r => r.method === 'GET'))
 })
 
@@ -105,12 +165,12 @@ async function checkBottomBar(page, interval, days) {
   const policy = page.getByText(interval + ' s default interval · ' + days + ' days retained', { exact: true })
   await policy.waitFor()
   const height = page.viewportSize().height
-  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox()])
+  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox(), trigger(page).boundingBox(), filters(page).boundingBox()])
   for (const box of boxes) {
     assert.ok(box && box.y >= height - 120 && box.y + box.height <= height + 1,
       'Bottom bar must stay inside the viewport at ' + height + 'px, got ' + JSON.stringify(box))
   }
-  return Math.min(...boxes.map(box => box.y))
+  return (await footer(page).boundingBox()).y
 }
 
 for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
@@ -142,6 +202,8 @@ for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
       await header.getByRole('textbox', { name: 'New targets' }).waitFor()
       await button(header, 'Add devices').waitFor()
       await button(header, 'Pause all').waitFor()
+      await choice(filters(page), 'Online', 32).waitFor()
+      assert.equal(await filters(page).getByRole('button').count(), 1)
       await checkLayout(page, route + '-long-' + width)
       await checkBottomBar(page, 5, 30)
       const last = page.locator('[data-device="32"]')

@@ -1,9 +1,9 @@
-import { useState, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
+import { useState, useRef, useEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import {
   CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
-  Camera, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp, CircleCheck, CircleHelp, CirclePause, CircleX,
+  Camera, ChevronDown, ChevronRight, ListFilter, Tags, CircleCheck, CircleHelp, CirclePause, CircleX,
   Clock, FileText, Folder, Globe, HardDrive, Layers, LayoutGrid, Monitor,
   Network, Printer, Router, Search, Server, Star, Table2, TriangleAlert,
   Unplug, Wifi, Wrench, X, type LucideIcon
@@ -38,6 +38,79 @@ const statusOf = (d: Device,m: Metric):Status => d.paused ? 'paused' : m?.kind ?
 function Badge({status,summary=false}:{status:Status,summary?:boolean}) {
   const [label, Icon] = labels[status]
   return <span className="inv-badge" data-kind={status}><Icon/><span>{summary && status==='upstream' ? 'Upstream' : label}</span></span>
+}
+
+const statuses = Object.keys(labels) as Status[]
+
+function StatusFilters({counts,filter,filterBy}:{
+  counts:Map<Status,number>, filter?:Status, filterBy:(next?:Status)=>void
+}) {
+  const {prefs:{compactStatus},updatePrefs}=useDesk()
+  const [open,setOpen]=useState(false)
+  const trigger=useRef<HTMLButtonElement>(null)
+  const menu=useRef<HTMLDivElement>(null)
+  const total=Array.from(counts.values()).reduce((sum,n)=>sum+n,0)
+  const toggleLabel=compactStatus?'Show status names':'Hide status names'
+
+  function close() {
+    setOpen(false)
+    trigger.current?.focus({preventScroll:true})
+  }
+  useEffect(()=>{
+    if (!open) return
+    function outside(e:Event) {
+      if (e.target instanceof Node && !menu.current?.contains(e.target) && !trigger.current?.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown',outside)
+    document.addEventListener('focusin',outside)
+    return ()=>{
+      document.removeEventListener('pointerdown',outside)
+      document.removeEventListener('focusin',outside)
+    }
+  },[open])
+
+  function choice(status:Status,quick:boolean) {
+    const count=counts.get(status)??0
+    if (quick && count===0) return null
+    return <button type="button" key={status} aria-pressed={filter===status}
+      onClick={()=>{
+        filterBy(filter===status ? undefined : status)
+        if (!quick) close()
+      }}>
+      <Badge status={status} summary={quick}/><b>{count}</b>
+    </button>
+  }
+  return <div className="inv-status"
+    onMouseDown={e=>{
+      // WebKit otherwise focuses the enclosing main and dismisses the popup before click.
+      const button=(e.target as Element).closest('button')
+      if (open && e.button===0 && button) {
+        e.preventDefault()
+        button.focus({preventScroll:true})
+      }
+    }}
+    onKeyDown={e=>{
+      if (open && e.key==='Escape') {e.preventDefault();close()}
+    }}>
+    <div className="inv-summary" role="group" aria-label="Filter by status" data-compact={compactStatus}>
+      {statuses.map(status=>choice(status,true))}
+    </div>
+    <button type="button" ref={trigger} className="inv-all" aria-controls="all-statuses"
+      aria-description={filter?'Current filter: '+labels[filter][0]:undefined}
+      aria-expanded={open} onClick={e=>{e.currentTarget.focus({preventScroll:true});setOpen(!open)}}>
+      {filter && !counts.has(filter) && <ListFilter aria-hidden/>}All<ChevronDown/>
+    </button>
+    <div id="all-statuses" ref={menu} hidden={!open} className="inv-popup" role="group" aria-label="All statuses">
+      <button type="button" aria-pressed={!filter} onClick={()=>{filterBy(undefined);close()}}>
+        <Layers/>All devices<b>{total}</b>
+      </button>
+      {statuses.map(status=>choice(status,false))}
+      <button type="button" className="inv-names" aria-pressed={!compactStatus}
+        onClick={()=>{updatePrefs({compactStatus:!compactStatus});close()}}>
+        <Tags/>{toggleLabel}
+      </button>
+    </div>
+  </div>
 }
 
 // Batch bars by outcome into SVG paths so a large dashboard does not create
@@ -130,6 +203,15 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
   const [notice,setNotice] = useState('')
   const anchor = useRef<number>(0)
   const scope = useRef<HTMLDivElement>(null)
+  const footer = useRef<HTMLElement>(null)
+  // Wrapping status buttons and the safe area change how much space to reserve.
+  useEffect(()=>{
+    const bar=footer.current!
+    const style=document.documentElement.style
+    const observer=new ResizeObserver(()=>style.setProperty('--inv-bar-height',bar.offsetHeight+'px'))
+    observer.observe(bar,{box:'border-box'})
+    return ()=>{observer.disconnect();style.removeProperty('--inv-bar-height')}
+  },[])
   const selectToggle = useRef<HTMLButtonElement>(null)
   const drag = useRef<{id:number,revision:number} | null>(null)
   const live = new Set(devices.map(d=>d.id))
@@ -402,25 +484,9 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
         </button>}
       </form> : <small>Read only</small>}
     </>
-  const {compactStatus}=prefs
-  const toggleLabel=compactStatus?'Show status names':'Hide status names'
   return <div className="inventory" ref={scope} onKeyDown={keyDown} data-selecting={selecting}>
     {header && createPortal(controls,header)}
     {error && <strong>Last known readings · {new Date(snapshot.serverTime*1000).toLocaleString()}</strong>}
-    <div className="inv-status">
-      <div className="inv-summary" id="status-filters" data-compact={compactStatus} role="group" aria-label="Filter by status">
-        {(Object.keys(labels) as Status[]).map(status=>
-          <button key={status} aria-pressed={filter===status}
-            onClick={()=>filterBy(filter===status ? undefined : status)}>
-            <Badge status={status} summary/><b>{counts.get(status) ?? 0}</b>
-          </button>)}
-      </div>
-      <button className="inv-fold" aria-label={toggleLabel} title={toggleLabel}
-        aria-controls="status-filters" aria-expanded={!compactStatus}
-        onClick={()=>updatePrefs({compactStatus:!compactStatus})}>
-        {compactStatus?<ChevronsDown/>:<ChevronsUp/>}
-      </button>
-    </div>
     <div className="row inv-tools">
       <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>expand(!expanded)}>
         <Folder/>Groups
@@ -482,11 +548,12 @@ export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|nu
         </section> : prefs.grouped ? grouped() : block(visible)}
       </div>
     </div>
-    <footer className="inv-footer">
+    <footer ref={footer} className="inv-footer">
       <button onClick={()=>{
         chooseGroup(0);fold([]);reverseOrder(false);selectMode(false);expand(false)
         updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})
       }}><RotateCcw/>Reset dashboard view</button>
+      <StatusFilters counts={counts} filter={filter} filterBy={filterBy}/>
       <small>{effective(config).interval} s default interval · {config.keep} days retained</small>
     </footer>
   </div>

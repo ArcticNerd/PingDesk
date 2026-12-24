@@ -102,6 +102,23 @@ list and a single search result, the last device clearing the bar, changing
 interval and retention, reset, selection shortcuts and device detail navigation.
 The expanded and compact status layouts remain unchanged.
 
+## Status filters in the bottom bar
+
+On d2714f0 the separate strip showed seven zero counts for a two-status
+fixture. The new footer hides zero counts and retains all nine status
+choices in All. WebKit initially moved focus to the main area before a
+menu click was delivered. Explicit focus on button press fixed the
+reproduced lost click without changing tab order.
+
+For HTML SHA-256 prefix C970864F, `pnpm build` and `pnpm test` passed
+on Windows Edge (73/73). Independent Edge QA and integration runs with
+BROWSER_ENGINE=firefox and BROWSER_ENGINE=webkit passed all ten
+`node --test tests/browser-header.mjs` cases each. These include a selected
+status dropping to zero, retaining group and search, keyboard dismissal,
+label preferences and last-device visibility. Synthetic layout checks on
+the same CSS covered compact and expanded modes, including scrolling through
+nine nonzero statuses on narrow screens. Physical touch devices remain untested.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,
