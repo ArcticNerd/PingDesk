@@ -119,6 +119,18 @@ label preferences and last-device visibility. Synthetic layout checks on
 the same CSS covered compact and expanded modes, including scrolling through
 nine nonzero statuses on narrow screens. Physical touch devices remain untested.
 
+## Inventory toolbar spacing
+
+The header gap on both lists changed from 24/16/12 px to 12/10/8 px at
+desktop, tablet and phone widths. Windows Edge, Firefox and WebKit fixture
+measurements covered 320, 390, 640, 641, 768, 940, 941 and 1366 px. An initial
+360×740 Edge accessibility check caught a partly covered favourite button.
+Tightening compact footer spacing kept eight single-digit counts on one row
+in that fixture. Coarse pointers retain the 44 px minimum. For HTML SHA-256
+prefix DE34760E, `pnpm build` and the targeted Edge run
+`node --test --test-concurrency=1 tests/browser-header.mjs tests/browser.mjs`
+passed (17/17). No physical mobile devices were tested.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

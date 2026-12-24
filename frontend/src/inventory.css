@@ -1,7 +1,7 @@
 /* Keep the inventory footer in document flow so the last row can scroll clear of it. */
 html:has(.inventory){scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)}
 .body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh}
-main:has(>.inventory){display:flex;flex-direction:column;flex:1;--gutter:26px;padding:24px var(--gutter) 0}
+main:has(>.inventory){display:flex;flex-direction:column;flex:1;--gutter:26px;padding:12px var(--gutter) 0}
 .inventory{display:flex;flex-direction:column;flex:1;gap:16px;font-variant-numeric:tabular-nums;container-type:inline-size}
 .inv-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;margin-inline:calc(-1 * var(--gutter));position:sticky;bottom:0;z-index:2;
   background:var(--panel);border-top:1px solid var(--line);padding:5px var(--gutter) calc(5px + env(safe-area-inset-bottom))}
@@ -11,8 +11,8 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;--gutter:26px;pa
 .inv-drop-help{display:block;padding:8px}
 .inventory~.resume-job{bottom:calc(var(--inv-bar-height,64px) + 12px)}
 .inventory:has(.inv-all[aria-expanded=true])~.resume-job{visibility:hidden}
-@media(max-width:940px){main:has(>.inventory){--gutter:16px;padding-top:16px}}
-@media(max-width:640px){main:has(>.inventory){--gutter:12px;padding-top:12px}.inventory{gap:12px}}
+@media(max-width:940px){main:has(>.inventory){--gutter:16px;padding-top:10px}}
+@media(max-width:640px){main:has(>.inventory){--gutter:12px;padding-top:8px}.inventory{gap:12px}}
 @container (max-width:740px){
   .inv-footer{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:0}
   .inv-status{grid-row:1;grid-column:1/-1}
@@ -76,6 +76,7 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 .inv-popup .inv-names{grid-column:1/-1;justify-content:center;color:var(--accent)}
 @container (max-width:530px){
   .inv-status button{padding-inline:5px}
+  .inv-summary[data-compact=true] button{padding-inline:2px;gap:3px}
   .inv-summary[data-compact=false] button{min-height:34px}
   .inv-status .inv-badge{font-size:.85rem}
   .inv-summary[data-compact=true] button:is(:hover,:focus-visible) .inv-badge span{left:0;transform:none}
