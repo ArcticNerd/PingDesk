@@ -139,6 +139,12 @@ the 12 px grid gaps and clearance above the footer. After `pnpm build`,
 `node --test --test-concurrency=1 --test-timeout=30000 tests/browser-header.mjs tests/browser.mjs tests/browser-monitor.mjs`
 passed all 25 checks in Edge.
 
+For HTML 7FEC6424 the matching gaps are 10 px above 940 px and 8 px on
+smaller screens. A 6 px phone trial failed the 320 px accessibility check
+with the status menu open, so phone spacing stays at 8 px. The same 25 Edge
+tests and eight-width measurements on Edge, Firefox and WebKit passed.
+Card-to-card spacing remains 12 px.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,
