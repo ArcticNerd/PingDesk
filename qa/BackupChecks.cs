@@ -39,9 +39,11 @@ static class BackupChecks {
     create table samples(id integer,t integer,r real,reason text,step integer,primary key(id,t));
     create table incidents(id integer,a integer,z integer,last integer,reason text,lost integer,ended integer);";
    var path=Copy("legacy-"+version,layout,json);
-   if(Db.InspectBackup(path).Schema!=version)throw new Exception("Legacy schema "+version);
+   var full=Db.InspectBackup(path);
+   if(full.Schema!=version||full.Verification!="compatible-for-upgrade")throw new Exception("Legacy schema "+version);
    var minimal=Copy("minimal-"+version,layout+"drop table users;drop table config;");
-   if(Db.InspectBackup(minimal).Schema!=version)throw new Exception("Minimal legacy schema "+version);
+   var partial=Db.InspectBackup(minimal);
+   if(partial.Schema!=version||partial.Verification!="structural-only")throw new Exception("Minimal legacy schema "+version);
    var malformed=Copy("malformed-"+version,layout,"{");
    Reject("Malformed schema "+version+" JSON",()=>Db.InspectBackup(malformed));
   }
@@ -108,6 +110,64 @@ static class BackupChecks {
   if(!Equals(before,versionCheck.ExecuteScalar()))failures.Add("Source changed");
   if(failures.Count>0)throw new Exception(string.Join("; ",failures));
   Console.WriteLine("PASS: invalid configurations and missing tables rejected without publication or source changes");
+ }
+ public static void CheckPolicyCopies(){
+  var root=Directory.CreateTempSubdirectory("PingDesk-policy-copy-");
+  try{
+   var db=new Db(Path.Combine(root.FullName,"source"));
+   var actor=new Session("Fixture","Admin",DateTime.MaxValue);
+   var first=db.Save(db.State with{Devices=[new(1,"192.0.2.1","Fixture",[])],Limit=50},actor);
+   long t=Db.Time;
+   db.Append([new(1,t-5,60,"",5)]);
+   db.Save(first with{Limit=100},actor);
+   db.Append([new(1,t,60,"",5)]);
+
+   var when=new DateTimeOffset(new DateTime(2025,1,8,12,0,0,DateTimeKind.Local));
+   db.AutomaticBackup(when);
+   string backups=Path.Combine(db.Folder,"Backups");
+   var prior=new[]{"Daily.db","Weekly.db"}.ToDictionary(name=>Path.Combine(backups,name),name=>File.ReadAllBytes(Path.Combine(backups,name)));
+   string copy=Path.Combine(root.FullName,"PingDesk.db");
+   File.Copy(Path.Combine(backups,"Daily.db"),copy);
+   using(var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=copy,Pooling=false}.ToString())){
+    c.Open();
+    var limits=first.Policy(first.Devices[0]);
+    string Serialize(Limits p)=>JsonSerializer.Serialize(p,Db.Json);
+    foreach(var json in new[]{"{","null","{}",Serialize(limits with{Warn=limits.Critical}),Serialize(limits with{LossCritical=101}),
+                              Serialize(limits with{Interval=0}),Serialize(limits with{Consecutive=0}),Serialize(limits with{Consecutive=101})}){
+     using var edit=c.Cmd("update policies set limits_json=$j where first_seq=1",("$j",json));
+     if(edit.ExecuteNonQuery()!=1)throw new Exception("Expected one older policy");
+     try{Db.InspectBackup(copy);throw new Exception("Invalid historical thresholds accepted");}
+     catch(Invalid e)when(e.Message.Contains("historical threshold policy")){}
+    }
+    // A valid schema 122 policy written before v1.3.4 has no consecutive field.
+    using var old=c.Cmd("update policies set limits_json=json_remove($j,'$.consecutive') where first_seq=1",("$j",Serialize(limits)));
+    old.ExecuteNonQuery();
+   }
+   if(Db.InspectBackup(copy).Verification!="compatible-policy-checked")throw new Exception("Pre-v1.3.4 policy rejected");
+   var restored=new Db(root.FullName,requireExisting:true);
+   using(var read=restored.Open()){
+    var history=new PolicyHistory(read,restored.State,restored.State.Devices[0],false);
+    if(history.At(1).Classify(60,"")!="High latency"||history.At(2).Classify(60,"")!="Success")
+     throw new Exception("Restored history lost its threshold change");
+    using var csv=new StringWriter();
+    Readings.WriteRaw(csv,read,restored.State,restored.State.Devices,t-5,t,"",0,false,default,ExportTime.Utc);
+    if(!csv.ToString().Contains("\"High latency\",1,Historical")||!csv.ToString().Contains("\"Success\",2,Historical"))
+     throw new Exception("Restored CSV lost historical evidence");
+   }
+   using(var c=db.Open()){
+    using var edit=c.Cmd("update policies set limits_json='{' where first_seq=1");
+    edit.ExecuteNonQuery();
+   }
+   try{db.AutomaticBackup(when.AddDays(7));throw new Exception("Damaged policy published");}
+   catch(AggregateException e)when(e.InnerExceptions.Count==2&&e.InnerExceptions.All(x=>x.InnerException is Invalid)){}
+   if(db.BackupError?.Contains("historical threshold policy")!=true||Directory.EnumerateFiles(backups,"*.partial*").Any()||
+      prior.Any(entry=>!entry.Value.SequenceEqual(File.ReadAllBytes(entry.Key))))
+    throw new Exception("Policy verification failed without a diagnostic or changed the previous backups");
+   Console.WriteLine("PASS: historical policy validation, legacy limits, restored history and CSV, protected daily and weekly slots");
+  }finally{
+   SqliteConnection.ClearAllPools();
+   root.Delete(recursive:true);
+  }
  }
  static void CheckRestore(string folder){
   string missing=Path.Combine(folder,"missing");
