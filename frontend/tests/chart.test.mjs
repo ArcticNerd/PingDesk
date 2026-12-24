@@ -60,7 +60,7 @@ test('Comparison retains range and IDs, disambiguates names and uses two readers
   await page.getByText('Device 1 · Primary device').waitFor()
   assert.equal(max,2)
   assert.deepEqual(series(requests).slice(start),Array.from({length:8},(_,i)=>({...first,id:String(i+1),slots:'700'})))
-  await page.getByRole('slider').press('Home')
+  await page.getByRole('slider',{name:'Inspect readings'}).press('Home')
   for(const i of [2,3])await page.locator('.keyboard-readout').getByText('Repeat <edge> · device'+i+'.invalid').waitFor()
   assert.equal(await page.locator('edge').count(),0)
   await checkLayout(page,'mobile-comparison')

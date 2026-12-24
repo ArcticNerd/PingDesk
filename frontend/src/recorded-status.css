@@ -1,0 +1,13 @@
+.recorded-status{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));
+  gap:10px 20px;
+  padding:10px 14px;
+  background:var(--bg);
+  border-left:3px solid var(--accent);
+  border-radius:7px;
+  overflow-wrap:anywhere;
+}
+.recorded-status>div{display:grid;align-content:start;gap:2px}
+.recorded-status .recorded-loss{color:var(--red)}
+.recorded-status .recorded-error{color:var(--amber)}

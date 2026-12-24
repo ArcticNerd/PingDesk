@@ -66,6 +66,35 @@ collapsed or the viewport is 940 px wide or narrower. Devices keeps its
 Groups button. Both presentations use the same selection, permissions and
 group actions.
 
+## Historical timeline
+
+Open a device from Dashboard or Devices and select Graph. The playhead is the
+inclusive end of the displayed UTC window. Click or drag to seek, scroll
+horizontally or Shift+scroll to pan, or use the arrows for single seconds.
+Page Up moves forward a window and Page Down moves back. Home and End choose
+the retention edges. Zoom in or out to change the span around a fixed end.
+The named duration presets follow the latest readings. Live returns to the
+five-minute rolling view. The local end stamp includes its UTC offset so the
+two instances of a repeated hour can be distinguished.
+
+Only the primary device supplies the overview. Its bars show bucket peaks,
+with the window maximum at its recorded time. A bucket can contain both
+observations and interruptions. Blank intervals, unqueried time, pauses,
+skipped checks, local errors, losses and outage intervals remain distinct.
+The historical readout describes the selected second and separately labels
+any earlier observation. Status now and the live scheduler continue to
+describe the present. See [evidence limits](backend-observations.md).
+
+The overview reuses the graph response. Pointer changes update the selection
+immediately, retire the active read and wait 180 ms before fetching. The
+window uses at most 600 buckets for one track or 700 per comparison track,
+with at most two readers at once. The comparison is published as a unit.
+A device-local cache holds at most eight historical series for 30 seconds,
+excluding the most recent minute and large outage or policy lists. It keys
+on revision, device order, threshold basis, period and resolution. Leaving
+the device releases the cache. Ping history, outages, statistics and reports
+use the same selected bounds through their existing request paths.
+
 ## Priority and parity gates
 
 1. **Foundation**. Build one offline document with notices and a frozen dependency
