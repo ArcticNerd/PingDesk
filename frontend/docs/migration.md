@@ -4,7 +4,9 @@ Baseline 94f4f52b50b2281b06a1dd0e7a4e78ea22d8a5e2 on development-ui, v1.3.7,
 schema 122. Started with clean index and files. baseline.sha256 records raw Windows
 checkout hashes, including the recovery HTML, server, tests, packaging and CI. On
 other platforms compare Git blobs for line-ending independence. Recovery source is
-`git show 94f4f52:src/index.html`. Retain the current resource until approval.
+`frontend/recovery/index.html`, identical in Git to `94f4f52:src/index.html`.
+The approved React demo is the default on development-ui. Normal .NET builds
+embed the tracked `src/index.html`. See [delivery and recovery](../README.md#delivery-and-recovery).
 
 ## Design decisions
 
@@ -103,7 +105,8 @@ group actions.
    print, background, edit, failure, expiry and session ownership. GET export
    is the direct CSV API. The original dashboard uses jobs for CSV. Exercise
    direct CSV separately in package tests. Never reconstruct exports in JS.
-5. **Acceptance**. Compare against qa/dashboard.cjs, qa/first_admin.py,
+5. **Acceptance**. Run React browser fixtures and compare with the original
+   dashboard in a recovery checkout using qa/dashboard.cjs. Run qa/first_admin.py,
    qa/export_timezones.py, offline .NET tests, browser checks and package smoke
    on matching Windows and Linux. Check notices, built HTML, hashes and installer
    inputs. No merge, release, deployment, service installation or WSL changes.

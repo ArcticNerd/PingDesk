@@ -2,9 +2,12 @@
 
 The repository guidance also applies. Work in the dedicated development-ui checkout.
 Contributors share this one candidate by explicit, disjoint file ownership. Sequence
-changes to shared interfaces through the lead. Do not edit the source captured in
-docs/baseline.sha256. Only promote the built HTML after independent acceptance.
-Keep the original embedded page available for recovery. No service tests on this host.
+changes to shared interfaces through the lead. Keep the non-HTML inputs in
+docs/baseline.sha256 unchanged. The original HTML is in recovery/index.html.
+After independent acceptance, run `pnpm embed` followed by
+`node scripts/baseline.mjs --candidate` from frontend.
+Commit the generated `../src/index.html` with the React source.
+No service tests on this host.
 
 Use pnpm with the pinned lock, strict TypeScript, user-scoped local preferences and
 react-router hash locations. Use the shared transport. A retry is a new user action.

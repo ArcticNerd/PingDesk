@@ -239,7 +239,7 @@ Use PowerShell 7.4+, the x64 .NET 10 SDK (tested with 10.0.405), and access to N
     dotnet restore qa/Storage.csproj --locked-mode
     dotnet run --project qa/Storage.csproj --no-restore
 
-The separate [dashboard tests](qa/dashboard.cjs) use Node.js, Playwright and Chromium with intercepted requests. In a development environment with Playwright available to Node, run `node --test qa/dashboard.cjs`. To use installed Edge, set `BROWSER_CHANNEL=msedge`. The local test environment used Node 24 and Playwright 1.62.1. These tools are only needed for browser tests.
+On `development-ui`, the normal build embeds the checked-in React dashboard. No Node.js or pnpm step is required to build the app. See the [frontend guide](frontend/README.md) for UI development, browser tests and recovery. The [original dashboard tests](qa/dashboard.cjs) apply to the recovery page.
 
 Keep the archive's `BuildManifest.json` with your release records. It lists source input hashes, target platform, dependency versions, SDK, runtimes and build identity. Compare that identity with `--version`, Server health and `createdBy` from `--backup-info FILE` on a new backup. The separate `sourceBuild` field describes the source database and may identify an older build. The bundled third-party license files apply to those components. PingDesk's own terms remain unchanged.
 
@@ -266,8 +266,8 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
 - src/Reports.cs manages export jobs and CSV layouts. src/ReportGraphics.cs draws PDFs and PNGs.
 - src/Installer.cs handles the Windows service, network access and file permissions.
 - src/Deployment.cs handles update checks, recovery snapshots, startup verification and rollback on both platforms.
-- src/index.html contains the dashboard, charts and browser controls. Rebuild
-  after editing it because it is embedded into the application.
+- frontend/src contains the React dashboard, charts and browser controls.
+  Run `pnpm embed` in frontend to regenerate the embedded src/index.html.
 - packaging contains the setup scripts, user guide and third-party notices.
 
 See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.7 release notes](docs/releases/v1.3.7.md).

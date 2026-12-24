@@ -6,3 +6,8 @@
 *.cmd -text whitespace=cr-at-eol
 packaging/START[[:space:]]HERE.txt -text whitespace=cr-at-eol
 src/packages.lock.json -text whitespace=cr-at-eol
+# Preserve the exact Vite input and generated single-file page on all platforms.
+frontend/index.html -text whitespace=cr-at-eol
+src/index.html -text linguist-generated=true whitespace=-blank-at-eol
+# Preserve the original Git blob and its recorded Windows recovery checksum.
+frontend/recovery/index.html text eol=crlf whitespace=-blank-at-eol

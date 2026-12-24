@@ -191,6 +191,29 @@ passed nine focused browser-header tests each, including the phone menu,
 Edge also passed six viewport sizes with 63 synthetic devices and forward
 and reverse keyboard traversal on Dashboard and Devices.
 
+## React as the default embedded page
+
+The approved demo used frontend revision 0432800. Its source tree matches
+ed90803. The HTML produced by `pnpm embed` and the Git checkout of
+`src/index.html` both have SHA-256
+`092B5043CA9506D0F706750C97EF1769A65C56FC329623BF2CFA01981AEE0144`.
+The page served by the demo matched after version substitution. Independent
+review confirmed the same staged bytes and the original dashboard Git blob
+in `frontend/recovery/index.html`. All 50 protected inputs are unchanged.
+
+On Windows, a fresh export of the Git index with no frontend build step passed
+locked restore, `dotnet build src/PingDesk.csproj -c Release --no-restore` and
+`./Build.ps1`. Both Windows and Linux x64 manifests list the HTML hash above.
+The extracted Windows ZIP passed `node frontend/scripts/loopback.mjs <exe>`
+with the packaged React interface and `python qa/smoke.py <archive>` over
+HTTP and HTTPS. The unchanged offline Storage suite passed. Linux was
+cross-built only.
+
+All 77 React checks passed with `pnpm test`. In a second disposable export,
+copying the recovery page to `src/index.html` restored the original checksum.
+The .NET Release build and all 23 legacy checks in `qa/dashboard.cjs` passed
+with installed Edge and synthetic fixtures.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,
@@ -198,4 +221,4 @@ rollback, manual screen-reader assessment and extended load testing remain
 unverified. Browser engines on Windows do not establish native Safari or
 mobile OS behaviour. Automated checks cover representative workflows and
 do not certify every combination in the [parity checklist](migration.md).
-Keep the original page in place pending acceptance and promotion approval.
+The original dashboard remains available in `frontend/recovery/index.html`.

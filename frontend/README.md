@@ -1,7 +1,9 @@
 # PingDesk web client
 
 See [migration and acceptance](docs/migration.md) and [local guidance](AGENTS.md).
-The packaged app continues to embed `../src/index.html` until explicit approval.
+On `development-ui`, standard .NET builds and `Build.ps1` embed the checked-in
+React bundle at [src/index.html](../src/index.html). No Node or pnpm step is
+needed to build or run the application. Use the tools below when changing the UI.
 
 ## Build and test
 
@@ -32,10 +34,10 @@ MIT and ISC, including the Feather attribution inside Lucide's notice.
 Development packages also use BSD-3-Clause, Apache-2.0 and MPL-2.0.
 Recheck all notices, lockfile changes and audit results on updates.
 
-After independent acceptance and product-owner approval, `pnpm embed`
-rebuilds and copies the file to the existing HTML resource on development-ui.
-It refuses local edits to that resource. Review the diff and keep the prior
-Git revision for recovery. The server substitutes `__PINGDESK_VERSION__`
+After verifying a frontend change, run `pnpm embed` from this directory.
+It refuses local edits to the embedded page. Run
+`node scripts/baseline.mjs --candidate` and commit the generated
+`../src/index.html` with its sources. The server substitutes `__PINGDESK_VERSION__`
 at startup. No Node runtime, web server or asset directory is added to either
 package. The existing build manifest fingerprints the embedded HTML.
 
@@ -44,10 +46,25 @@ each platform. Run the unchanged storage checks and verify the corresponding
 Windows x64 ZIP and Linux x64 tarball with the loopback smoke and export
 tests. Check sign-in, hash navigation after refresh and downloads against the
 packaged app. Cross-building does not verify native execution. Reserve service
-and rollback tests for approved disposable machines. For recovery rebuild
-with the saved HTML from the same backend revision and repeat these checks.
+and rollback tests for approved disposable machines.
 
-## Reproducing the review build
+### Recover the original dashboard
+
+[recovery/index.html](recovery/index.html) is the original dashboard from
+`ed90803:src/index.html`. It is outside the server project. In a clean,
+disposable checkout of this backend revision, run these commands from the repository root.
+
+```powershell
+Copy-Item -LiteralPath frontend/recovery/index.html -Destination src/index.html
+./Build.ps1
+```
+
+The legacy `qa/dashboard.cjs` browser checks target that original page.
+Use `pnpm test` for React. To return the disposable checkout to the committed
+React UI, run `git restore --source=HEAD --worktree -- src/index.html`
+and rebuild. Neither operation requires a database change.
+
+## Reviewing a new bundle before embedding it
 
 Run `pnpm exec playwright install firefox webkit` to add the other test engines.
 Set `BROWSER_ENGINE` to `firefox` or `webkit` and repeat `pnpm test` for each.

@@ -13,19 +13,26 @@ const originals = git('ls-tree','-r','--name-only',baseline,'--',...paths).split
 assert.deepEqual(tracked.map(row=>row.slice(66)).sort(), originals.sort())
 const extra = git('ls-files','--others','--exclude-standard','--',...paths)
 assert.equal(extra,'','Unexpected untracked source')
-const embedded = process.argv.includes('--candidate')
-const files = originals.filter(p => !embedded || p !== 'src/index.html')
-const scope = embedded ? [...paths, ':(exclude)src/index.html'] : paths
+const page = 'src/index.html'
+const recovery = 'frontend/recovery/index.html'
+const scope = [...paths, ':(exclude)'+page]
 git('diff','--exit-code',baseline,'--',...scope)
 git('diff','--cached','--exit-code',baseline,'--',...scope)
 let exact = 0
 for (const row of tracked) {
-  const file = row.slice(66)
-  if (!files.includes(file)) continue
+  const original = row.slice(66)
+  const file = original === page ? recovery : original
   const bytes = await readFile(new URL('../../'+file,import.meta.url))
   if (createHash('sha256').update(bytes).digest('hex').toUpperCase() === row.slice(0,64)) exact++
-  else assert.equal(git('hash-object','--path='+file,file),git('rev-parse',baseline+':'+file),file)
+  else assert.equal(git('hash-object','--path='+file,file),git('rev-parse',baseline+':'+original),file)
 }
-if (embedded) assert.deepEqual(await readFile(new URL('../../src/index.html',import.meta.url)),
-  await readFile(new URL('../dist/index.html',import.meta.url)))
-console.log(files.length+' baseline inputs unchanged, '+exact+' byte-identical')
+assert.equal(git('rev-parse',':'+recovery),git('rev-parse',baseline+':'+page),'Recovery page differs from original')
+if (process.argv.includes('--candidate')) {
+  const built = await readFile(new URL('../dist/index.html',import.meta.url))
+  const embedded = await readFile(new URL('../../src/index.html',import.meta.url))
+  assert.ok(embedded.equals(built),'Embedded page differs from the frontend build')
+  console.log('Embedded HTML matches the frontend build')
+} else {
+  git('diff','--quiet','HEAD','--',page)
+}
+console.log((originals.length-1)+' protected inputs and original recovery page verified, '+exact+' byte-identical')
