@@ -1,0 +1,28 @@
+import {useLayoutEffect, useId, useRef, type ReactNode} from 'react'
+import {X} from 'lucide-react'
+
+export function Dialog({title,children,close,wide=false}:{title:string,children:ReactNode,close:()=>void,wide?:boolean}){
+  const ref=useRef<HTMLDialogElement>(null), id=useId()
+  useLayoutEffect(()=>{
+    const node=ref.current!
+    node.showModal()
+    return ()=>node.close()
+  },[])
+  return <dialog ref={ref} aria-labelledby={id} className={wide?'wide':''}
+      onCancel={e=>{e.preventDefault();close()}}>
+    <div className="row spread"><h2 id={id}>{title}</h2>
+      <button type="button" className="icon" aria-label="Close" onClick={close}><X/></button>
+    </div>{children}
+  </dialog>
+}
+
+export function Feedback({error,retry}:{error?:string|null,retry?:()=>void}){
+  return error?<div className="alert row" role="alert">{error}{retry&&<button onClick={retry}>Retry</button>}</div>:
+    <p role="status" className="muted">Loading…</p>
+}
+export function readPreference<T>(key:string,fallback:T):T {
+  try{return JSON.parse(localStorage.getItem(key)??'null')??fallback}catch{return fallback}
+}
+export function persist(key:string,value:unknown){
+  try{localStorage.setItem(key,JSON.stringify(value))}catch{/* Storage is optional. */}
+}

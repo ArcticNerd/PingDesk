@@ -1,0 +1,87 @@
+import {useEffect,useState,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {HashRouter,NavLink,Routes,Route,Navigate,useLocation} from 'react-router'
+import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query'
+import {Activity,LayoutDashboard,Server,TriangleAlert,ChartNoAxesCombined,Settings2,HardDrive,Menu,
+  PanelLeftClose,PanelLeftOpen,Moon,Sun,RefreshCw,LogOut} from 'lucide-react'
+import {api,useMonitor} from './api'
+import {Feedback,Dialog,persist,readPreference} from './ui'
+import './style.css'
+
+const client=new QueryClient({defaultOptions:{
+  queries:{retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,networkMode:'always'},
+  mutations:{retry:false,networkMode:'always'}
+}})
+const links=[
+  ['Dashboard','/',LayoutDashboard],['Devices','/devices',Server],['Outages','/outages',TriangleAlert],
+  ['Reports','/reports',ChartNoAxesCombined],['Settings','/settings',Settings2],['System','/system',HardDrive]
+] as const
+
+function Shell(){
+  const monitor=useMonitor()
+  const {snapshot,error,refresh}=monitor
+  const [collapsed,collapse]=useState(()=>readPreference('PingDesk.rail',false))
+  const [mobile,open]=useState(false)
+  const [dark,setDark]=useState(()=>readPreference('PingDesk.dark',matchMedia('(prefers-color-scheme: dark)').matches))
+  const [logoutError,setLogoutError]=useState('')
+  const [leaving,leave]=useState(false)
+  const location=useLocation()
+  const main=useRef<HTMLElement>(null)
+  useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';persist('PingDesk.dark',dark)},[dark])
+  useEffect(()=>persist('PingDesk.rail',collapsed),[collapsed])
+  useEffect(()=>{
+    open(false)
+    main.current?.focus({preventScroll:true})
+    window.scrollTo(0,0)
+  },[location.pathname])
+  if(!snapshot)return <main><Feedback error={error} retry={refresh}/></main>
+  const pages=links.filter(([name])=>name!=='System'||snapshot.role==='Admin')
+  const heading=pages.find(([,path])=>path===location.pathname)?.[0]??'Devices'
+  const navigation=<nav aria-label="Main">{pages.map(([label,path,Icon])=>
+    <NavLink key={path} to={path} title={label} aria-label={label} onClick={()=>open(false)}>
+      <Icon/><span>{label}</span>
+    </NavLink>)}</nav>
+  async function logout(){
+    leave(true)
+    try{await api('logout',{});window.location.reload()}
+    catch(e){setLogoutError((e as Error).message);leave(false)}
+  }
+  return <div className={'app'+(collapsed?' collapsed':'')}>
+    <a href="#workspace" className="skip" onClick={e=>{e.preventDefault();main.current?.focus()}}>Skip navigation</a>
+    <aside className="rail">
+      <div className="brand"><Activity/><span>PingDesk</span></div>
+      {navigation}
+      <button className="collapse" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
+        {collapsed?<PanelLeftOpen/>:<PanelLeftClose/>}<span>Collapse</span>
+      </button>
+    </aside>
+    {mobile&&<Dialog title="Navigation" close={()=>open(false)}>{navigation}</Dialog>}
+    <div className="body">
+      <header className="row">
+        <button onClickCapture={e=>e.currentTarget.focus()} aria-label="Open navigation" className="icon mobile" onClick={()=>open(true)}><Menu/></button>
+        <h1>{heading}</h1>
+        <span className="grow"/>
+        <small className="updated">Updated {new Date(snapshot.serverTime*1000).toLocaleTimeString()}</small>
+        <button className="icon" aria-label="Refresh status" title="Refresh status" onClick={refresh}><RefreshCw/></button>
+        <button className="icon" aria-label={dark?'Use light theme':'Use dark theme'} title="Switch theme" onClick={()=>setDark(!dark)}>{dark?<Sun/>:<Moon/>}</button>
+        <div className="identity"><strong>{snapshot.user}</strong><small>{snapshot.role}</small></div>
+        <button className="icon" aria-label="Sign out" title="Sign out" disabled={leaving} onClick={logout}><LogOut/></button>
+      </header>
+      <main id="workspace" ref={main} tabIndex={-1}>
+        {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
+        <Routes>
+          {pages.map(([name,path])=><Route path={path} key={name} element={<section className="panel">{name} · {snapshot.config.devices.length} devices</section>}/>)}
+          <Route path="*" element={<Navigate to="/" replace/>}/>
+        </Routes>
+      </main>
+    </div>
+  </div>
+}
+
+function App(){
+  const who=useQuery({queryKey:['who'],queryFn:({signal})=>api<{logged:boolean,setup:boolean}>('who',undefined,signal),staleTime:Infinity})
+  if(!who.data)return <main><Feedback error={who.error?.message} retry={()=>who.refetch()}/></main>
+  return who.data.logged?<Shell/>:<main>Sign in to PingDesk</main>
+}
+
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><HashRouter><App/></HashRouter></QueryClientProvider>)
