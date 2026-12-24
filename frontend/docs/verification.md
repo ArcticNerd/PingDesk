@@ -145,6 +145,14 @@ with the status menu open, so phone spacing stays at 8 px. The same 25 Edge
 tests and eight-width measurements on Edge, Firefox and WebKit passed.
 Card-to-card spacing remains 12 px.
 
+The 9557F62E frontend uses 8 px for both outer margins and card gaps,
+including the custom column calculation. Edge QA verified 2–7 columns and
+last-device clearance. The initial phone layout left a partially covered
+device link under the open All popup. Docking the narrow menu to the footer
+and tightening its internal spacing resolved the 320 px check in Edge,
+Firefox and WebKit on Windows. The same 25 affected Edge tests passed.
+Touch targets retain their 44 px minimum on coarse pointers.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

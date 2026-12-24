@@ -1,6 +1,6 @@
 /* Keep the inventory footer in document flow so the last row can scroll clear of it. */
 html:has(.inventory){scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)}
-.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:10px}
+.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:8px}
 .body:has(.inventory)>header.row{padding-inline:var(--gutter)}
 main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gutter) var(--gutter) 0}
 .inventory{display:flex;flex-direction:column;flex:1;gap:var(--gutter);font-variant-numeric:tabular-nums;container-type:inline-size}
@@ -12,7 +12,6 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gu
 .inv-drop-help{display:block;padding:8px}
 .inventory~.resume-job{bottom:calc(var(--inv-bar-height,64px) + 12px)}
 .inventory:has(.inv-all[aria-expanded=true])~.resume-job{visibility:hidden}
-@media(max-width:940px){.body:has(.inventory){--gutter:8px}}
 @container (max-width:740px){
   .inv-footer{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:0}
   .inv-status{grid-row:1;grid-column:1/-1}
@@ -81,6 +80,9 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
   .inv-status .inv-badge{font-size:.85rem}
   .inv-summary[data-compact=true] button:is(:hover,:focus-visible) .inv-badge span{left:0;transform:none}
 }
+@container (max-width:340px){
+  .inv-popup:not([hidden]){width:100%;bottom:100%;border-radius:10px 10px 0 0;row-gap:1px;padding:5px}
+}
 @media(pointer:coarse){
   .inv-status button,.inv-summary[data-compact=false] button{min-height:44px;min-width:44px}
 }
@@ -102,8 +104,8 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 .inv-failed{color:var(--red);white-space:nowrap;font-size:.81rem}
 .inv-content{flex:1;min-width:0;container-type:inline-size}
 .inv-grid{
-  --min:256px;display:grid;gap:12px;
-  grid-template-columns:repeat(auto-fill,minmax(min(100%,max(var(--min),calc((100% + 12px) / var(--cols,1000) - 12px))),1fr))
+  --min:256px;display:grid;gap:var(--gutter);
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,max(var(--min),calc((100% + var(--gutter)) / var(--cols,1000) - var(--gutter)))),1fr))
 }
 .inv-grid[data-layout=Large]{--min:324px}
 .inv-grid[data-layout=Compact]{--min:220px}
