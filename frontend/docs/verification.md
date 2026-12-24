@@ -131,6 +131,14 @@ prefix DE34760E, `pnpm build` and the targeted Edge run
 `node --test --test-concurrency=1 tests/browser-header.mjs tests/browser.mjs`
 passed (17/17). No physical mobile devices were tested.
 
+The next build (E598C6EC) uses the same 12/10/8 px spacing below the toolbar
+and along both sides of Dashboard and Devices. Windows Edge, Firefox and
+WebKit measurements at the same eight widths confirmed matching gaps and no
+horizontal page overflow. Independent Edge review at 12 widths confirmed
+the 12 px grid gaps and clearance above the footer. After `pnpm build`,
+`node --test --test-concurrency=1 --test-timeout=30000 tests/browser-header.mjs tests/browser.mjs tests/browser-monitor.mjs`
+passed all 25 checks in Edge.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

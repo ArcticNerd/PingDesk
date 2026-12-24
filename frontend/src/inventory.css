@@ -1,8 +1,9 @@
 /* Keep the inventory footer in document flow so the last row can scroll clear of it. */
 html:has(.inventory){scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)}
-.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh}
-main:has(>.inventory){display:flex;flex-direction:column;flex:1;--gutter:26px;padding:12px var(--gutter) 0}
-.inventory{display:flex;flex-direction:column;flex:1;gap:16px;font-variant-numeric:tabular-nums;container-type:inline-size}
+.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:12px}
+.body:has(.inventory)>header.row{padding-inline:var(--gutter)}
+main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gutter) var(--gutter) 0}
+.inventory{display:flex;flex-direction:column;flex:1;gap:var(--gutter);font-variant-numeric:tabular-nums;container-type:inline-size}
 .inv-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;margin-inline:calc(-1 * var(--gutter));position:sticky;bottom:0;z-index:2;
   background:var(--panel);border-top:1px solid var(--line);padding:5px var(--gutter) calc(5px + env(safe-area-inset-bottom))}
 .inv-footer>button{flex:none;padding-inline:3px;border-color:transparent;font-size:.92rem;color:var(--accent)}
@@ -11,8 +12,8 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;--gutter:26px;pa
 .inv-drop-help{display:block;padding:8px}
 .inventory~.resume-job{bottom:calc(var(--inv-bar-height,64px) + 12px)}
 .inventory:has(.inv-all[aria-expanded=true])~.resume-job{visibility:hidden}
-@media(max-width:940px){main:has(>.inventory){--gutter:16px;padding-top:10px}}
-@media(max-width:640px){main:has(>.inventory){--gutter:12px;padding-top:8px}.inventory{gap:12px}}
+@media(max-width:940px){.body:has(.inventory){--gutter:10px}}
+@media(max-width:640px){.body:has(.inventory){--gutter:8px}}
 @container (max-width:740px){
   .inv-footer{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:0}
   .inv-status{grid-row:1;grid-column:1/-1}
@@ -91,7 +92,7 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 .inv-view{display:flex;gap:2px}
 .inv-tools .icon{background:var(--panel);border:1px solid var(--line)}
 .inv-tools .icon[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
-.inv-body{display:flex;align-items:start;gap:14px}
+.inv-body{display:flex;align-items:start;gap:var(--gutter)}
 #inv-groups{flex:0 0 255px;background:var(--panel);border:1px solid var(--line);padding:6px;border-radius:10px;min-width:0}
 .inv-group{display:flex}
 .inv-group button{border-color:transparent;font-size:.9rem}
