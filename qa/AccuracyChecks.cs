@@ -88,6 +88,25 @@ static class AccuracyChecks {
   Summary Range(long a,long z)=>Readings.Read(c,cfg,targets[0],a,z,1,false,default);
   if(Range(t-2,t) is not {Sent:1,Value:2}||Range(t+120,t+120) is not {Sent:1,Value:900}
      ||view.GetProperty("1").GetProperty("sent").GetInt32()!=1)failures.Add("UTC buckets changed");
+  // A late result can break a streak but must not rewind a fresher reply.
+  var slow=db.BeginProbe(8)!.Value.Sequence;
+  Add(8,0,8);
+  db.Append([new(8,t+2,null,timeout,1){Sequence=slow,Tick=tick-60000}]);
+  view=Snapshot();
+  Check(8,"on",8);
+  if(Readings.Events(c,t-3,t+120,[8]).Any(e=>e.Z==null))failures.Add("A late loss reopened an outage");
+  Add(1,120,null,timeout);
+  view=Snapshot();
+  Check(1,"hold",null);
+  // Pre-start UTC order (51,52 most recent) would hide the later-acquired
+  // healthy reading. No historical observation can establish fresh status.
+  Add(12,-15,51);Add(12,-10,52);Add(12,-20,20);
+  db=new Db(folder);db.OnStart();
+  view=Snapshot();Check(12,"hold",null);
+  Add(12,0,53);
+  view=Snapshot();Check(12,"on",53);
+  Add(12,120,54);Add(12,0,55);
+  view=Snapshot();Check(12,"warn",55);
   if(failures.Count>0)throw new Exception(string.Join("; ",failures));
   Console.WriteLine("PASS: ordered live value, alert breakers, clock steps, errors, losses, skipped slots and UTC history");
  }

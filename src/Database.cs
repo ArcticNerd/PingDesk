@@ -201,7 +201,6 @@ class HistoryExpired():Exception("History changed or expired. Refresh to start a
 class Db {
  public readonly HistoryViews History=new(0);
  readonly object ordering=new();
- internal long StartupHigh{get;}
  readonly Dictionary<int,long> resumedAfter=[];
  readonly Dictionary<int,ProbeSchedule> schedules=[];
  public ProbeSchedule? StartSchedule(Config cfg,Target d,int step){
@@ -542,7 +541,7 @@ class Db {
   var store=ValidateStore(db,allowEmpty:!existing);
   State=store.Settings??new(1,1,5,90,100,[],[]);
   if(maintenanceOnly)return;
-  StartupHigh=high=store.High;
+  high=store.High;
   Upgrade(db,store,prepared);
   anchorTick=observedTick=Environment.TickCount64;
   anchorUtc=observedUtc=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
