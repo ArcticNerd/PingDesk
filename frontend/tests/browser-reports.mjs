@@ -29,8 +29,18 @@ test('A Viewer can inspect a PDF preview and the downloaded file comes from the 
   assert.equal(jobs(requests)[0].timeZone,'America/Halifax')
   await checkLayout(page,'mobile-report-preview')
   await checkAccessibility(page)
-  const [download] = await Promise.all([page.waitForEvent('download'),
-    page.getByRole('link',{name:/Download/i}).click()])
+  const close = button(page,'Close')
+  const edit = button(page,'Edit options')
+  const link = page.getByRole('link',{name:/Download/i})
+  await close.focus()
+  for (const [key, target] of [
+    ['Shift+Tab',link],['Shift+Tab',open],['Shift+Tab',edit],['Shift+Tab',close],
+    ['Tab',edit],['Tab',open],['Tab',link],['Tab',close],
+  ]) {
+    await page.keyboard.press(key)
+    assert.ok(await target.evaluate(n => n === document.activeElement), key + ' should stay inside PDF preview')
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'),link.click()])
   assert.equal(new URL(download.url()).pathname,status+'/file')
   const chunks = []
   for await (const part of await download.createReadStream()) chunks.push(part)
