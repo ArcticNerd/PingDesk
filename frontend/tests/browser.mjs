@@ -62,7 +62,7 @@ test('Small-screen navigation closes on Escape and on selection', async t => {
   await nav(page, 'Devices').click()
   await page.waitForURL('**/#/devices')
   await nav(page, 'Devices').waitFor({ state: 'hidden' })
-  await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor()
+  await page.getByRole('banner').getByRole('heading', { level: 1, name: /All devices.*8 of 8/ }).waitFor()
   await checkLayout(page, 'mobile-devices')
   await checkAccessibility(page)
 })

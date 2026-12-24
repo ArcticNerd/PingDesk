@@ -2,7 +2,7 @@ import { useState, useRef, type CSSProperties, type KeyboardEvent, type MouseEve
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import {
-  CheckSquare, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
+  CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
   Camera, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp, CircleCheck, CircleHelp, CirclePause, CircleX,
   Clock, FileText, Folder, Globe, HardDrive, Layers, LayoutGrid, Monitor,
   Network, Printer, Router, Search, Server, Star, Table2, TriangleAlert,
@@ -66,7 +66,7 @@ const sortOptions = ['Custom order','Name','IP address','Offline first','Highest
 const columns = ['Name','IP address','Offline first','Slowest first','Highest loss']
 const special = ['All devices','Favourites','Ungrouped']
 
-export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|null}) {
+export function Inventory({table,header}:{table:boolean,header:HTMLDivElement|null}) {
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
   const stats = snapshot.stats ?? {}
@@ -388,9 +388,8 @@ export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|n
     })
   }
 
-  const Heading=table?'h2':'h1'
   const controls=<>
-      <Heading>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></Heading>
+      <h1>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></h1>
       {writable ? <form className="row inv-add" onSubmit={e=>{e.preventDefault();open.add(input,sourceGroup);setInput('')}}>
         <input aria-label="New targets" placeholder="IP address or hostname" value={input}
           disabled={blocked} onChange={e=>setInput(e.target.value)} onPaste={e=>{
@@ -406,7 +405,7 @@ export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|n
   const {compactStatus}=prefs
   const toggleLabel=compactStatus?'Show status names':'Hide status names'
   return <div className="inventory" ref={scope} onKeyDown={keyDown} data-selecting={selecting}>
-    {table ? <div className="row spread">{controls}</div> : header && createPortal(controls,header)}
+    {header && createPortal(controls,header)}
     {error && <strong>Last known readings · {new Date(snapshot.serverTime*1000).toLocaleString()}</strong>}
     <div className="inv-status">
       <div className="inv-summary" id="status-filters" data-compact={compactStatus} role="group" aria-label="Filter by status">
@@ -465,7 +464,6 @@ export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|n
           <option disabled value="">Move to position</option>
           {devices.map((d,i)=><option value={i} key={d.id}>{i+1} · {d.name}</option>)}
         </select>}
-        <small>Shift-click a range · Ctrl+A selects filtered · Esc exits</small>
       </>}
       {writable && open.undo && <button disabled={blocked} onClick={open.undo}><Undo2/>Undo bulk changes</button>}
     </div>}
@@ -475,6 +473,7 @@ export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|n
       <section hidden={!expanded} id="inv-groups" aria-label="Device groups">
         {writable && <button className="inv-new-group" disabled={blocked} onClick={()=>open.group(0)}><Plus/>New group</button>}
         {groupRow(0)}{groupRow(-1)}{groups.filter(g=>!g.parent).map(g=>groupRow(g.id))}{groupRow(-2)}
+        {writable && <small className="inv-drop-help">Drop onto a group to move, or hold Ctrl to add a membership.</small>}
       </section>
       <div className="inv-content">
         {visible.length===0 ? <section className="panel inv-empty">
@@ -483,12 +482,12 @@ export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|n
         </section> : prefs.grouped ? grouped() : block(visible)}
       </div>
     </div>
-    <div className="row spread">
+    <footer className="inv-footer">
       <button onClick={()=>{
         chooseGroup(0);fold([]);reverseOrder(false);selectMode(false);expand(false)
         updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})
-      }}>Reset dashboard view</button>
-      <small>{effective(config).interval} s default interval · {config.keep} days retained
-      {writable && expanded && ' · Drop onto a group to move, or hold Ctrl to add a membership.'}</small></div>
+      }}><RotateCcw/>Reset dashboard view</button>
+      <small>{effective(config).interval} s default interval · {config.keep} days retained</small>
+    </footer>
   </div>
 }

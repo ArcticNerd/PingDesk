@@ -29,10 +29,14 @@ other platforms compare Git blobs for line-ending independence. Recovery source 
 
 ## Dashboard header and status labels
 
-The dashboard renders its active group, visible count and existing quick actions
-in the application header. On narrow screens actions wrap below the heading.
-The Devices page retains its own title. Both views share a compact status row
-by default. Counts stay visible, and hover or keyboard focus reveals names.
+Dashboard and the Devices list show the active group, visible count and quick
+actions in the application header. On narrow screens actions wrap below the
+heading. Device detail retains its own title. A sticky bottom bar keeps Reset
+dashboard view, the effective interval and configured retention visible on both
+lists. The last device scrolls clear of it. Selection still supports Shift-click
+ranges, Ctrl+A or Command+A for filtered devices and Escape to exit.
+
+Both views share a compact status row by default. Counts stay visible, and hover or keyboard focus reveals names.
 Use the chevrons to keep names visible. The choice is saved with the existing
 per-user preferences in this browser for this origin. It never writes server
 configuration. Clearing site data restores the compact default.

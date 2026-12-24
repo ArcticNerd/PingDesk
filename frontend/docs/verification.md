@@ -91,6 +91,17 @@ keyboard filtering, group counts, permission boundaries, cancelled edit
 dialogs and a fresh context with saved browser storage. Native Linux and
 the full cross-engine suite were not repeated for this follow-up.
 
+## Shared inventory header and bottom bar
+
+Before the update, f3751b8 placed Reset below the devices and the Devices
+page had a second action row. With the revised single-file UI (SHA-256 prefix
+08215A3C), `pnpm build` and `pnpm test` passed on Windows Edge (72/72).
+`node --test tests/browser-header.mjs` passed nine tests each on Windows
+Firefox and WebKit. Coverage includes the 320 and 1366 px layouts, a 32-device
+list and a single search result, the last device clearing the bar, changing
+interval and retention, reset, selection shortcuts and device detail navigation.
+The expanded and compact status layouts remain unchanged.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

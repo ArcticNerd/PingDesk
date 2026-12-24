@@ -1,5 +1,23 @@
-.inventory{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;font-variant-numeric:tabular-nums;container-type:inline-size}
-.inventory h2 .muted,.dashboard-header .muted{font-size:.9rem;font-weight:500;letter-spacing:0;white-space:nowrap}
+/* Keep the inventory footer in document flow so the last row can scroll clear of it. */
+html:has(.inventory){scroll-padding-bottom:76px}
+.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh}
+main:has(>.inventory){display:flex;flex-direction:column;flex:1;--gutter:26px;padding:24px var(--gutter) 0}
+.inventory{display:flex;flex-direction:column;flex:1;gap:16px;font-variant-numeric:tabular-nums;container-type:inline-size}
+.inv-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;margin-inline:calc(-1 * var(--gutter));position:sticky;bottom:0;z-index:2;
+  background:var(--panel);border-top:1px solid var(--line);padding:5px var(--gutter) calc(5px + env(safe-area-inset-bottom))}
+.inv-footer button{padding-inline:3px;border-color:transparent;font-size:.92rem;color:var(--accent)}
+.inv-footer button svg.lucide{width:15px;height:15px}
+.inv-footer small{text-align:right}
+.inv-drop-help{display:block;padding:8px}
+.inventory~.resume-job{bottom:calc(78px + env(safe-area-inset-bottom))}
+@media(max-width:940px){main:has(>.inventory){--gutter:16px;padding-top:16px}}
+@media(max-width:640px){main:has(>.inventory){--gutter:12px;padding-top:12px}.inventory{gap:12px}}
+@media(max-width:460px){
+  .inv-footer{gap:6px}
+  .inv-footer button{flex:none;font-size:.86rem}
+  .inv-footer small{font-size:.8rem;text-wrap:balance}
+}
+.dashboard-header .muted{font-size:.9rem;font-weight:500;letter-spacing:0;white-space:nowrap}
 .dashboard-header{display:contents}
 .dashboard-header h1{flex:1;min-width:0}
 .dashboard-header .inv-add{margin-right:14px}

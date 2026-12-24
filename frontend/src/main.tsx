@@ -1,6 +1,6 @@
 import {useEffect,useState,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {HashRouter,NavLink,Routes,Route,Navigate,useLocation} from 'react-router'
+import {HashRouter,NavLink,Routes,Route,Navigate,useLocation,matchPath} from 'react-router'
 import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query'
 import {Activity,LayoutDashboard,Server,TriangleAlert,ChartNoAxesCombined,Settings2,HardDrive,Menu,
   PanelLeftClose,PanelLeftOpen,Moon,Sun,RefreshCw,LogOut} from 'lucide-react'
@@ -46,6 +46,7 @@ function Shell(){
   if(!snapshot)return <main><Feedback error={error} retry={refresh}/></main>
   const pages=links.filter(([name])=>name!=='System'||snapshot.role==='Admin')
   const heading=pages.find(([,path])=>path===location.pathname)?.[0]??'Devices'
+  const inventory=matchPath('/',location.pathname)||matchPath('/devices',location.pathname)
   const navigation=<nav aria-label="Main">{pages.map(([label,path,Icon])=>
     <NavLink key={path} to={path} title={label} aria-label={label} onClick={()=>open(false)}>
       <Icon/><span>{label}</span>
@@ -68,7 +69,7 @@ function Shell(){
     <div className="body">
       <header className="row">
         <button onClickCapture={e=>e.currentTarget.focus()} aria-label="Open navigation" className="icon mobile" onClick={()=>open(true)}><Menu/></button>
-        {heading==='Dashboard' ? <div className="dashboard-header" ref={setDashboardHeader}/> :
+        {inventory ? <div className="dashboard-header" ref={setDashboardHeader}/> :
           <><h1>{heading}</h1><span className="grow"/></>}
         <small className="updated">Updated {new Date(snapshot.serverTime*1000).toLocaleTimeString()}</small>
         <button className="icon" aria-label="Refresh status" title="Refresh status" onClick={refresh}><RefreshCw/></button>
@@ -81,7 +82,7 @@ function Shell(){
         <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><ReportProvider><Routes>
           <Route path="/" element={<Inventory table={false} header={dashboardHeader}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
-          <Route path="/devices" element={<Inventory table/>}/>
+          <Route path="/devices" element={<Inventory table header={dashboardHeader}/>}/>
           <Route path="/settings" element={<Settings/>}/>
           {snapshot.role==='Admin'&&<Route path="/system" element={<System/>}/>}
           <Route path="/outages" element={<OutagePage/>}/>

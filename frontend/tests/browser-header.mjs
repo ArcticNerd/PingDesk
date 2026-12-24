@@ -29,8 +29,14 @@ test('Dashboard header combines the current group, visible count and quick actio
   await page.getByRole('searchbox').fill('device1.invalid')
   await heading(page, /Lab.*1 of 8/).waitFor()
 
+  await button(page, 'Reset dashboard view').click()
   await page.getByRole('navigation').getByRole('link', { name: 'Devices' }).click()
+  await page.getByRole('table').waitFor()
+  await heading(page, /All devices.*8 of 8/).waitFor()
+  assert.equal(await page.getByRole('heading', { name: /All devices/ }).count(), 1)
+  await page.getByRole('link', { name: 'Device 1', exact: true }).click()
   await heading(page, /^Devices$/).waitFor()
+  assert.equal(await button(page, 'Reset dashboard view').count(), 0)
   assert.equal(await button(header, 'Add devices').count(), 0)
   assert.ok(requests.every(r => r.method === 'GET'))
 })
@@ -93,3 +99,67 @@ test('Status names persist per account across reloads and fresh browser sessions
   await button(next.page, 'Show status names').waitFor()
   assert.ok([...requests, ...next.requests].every(r => r.method === 'GET'))
 })
+
+async function checkBottomBar(page, interval, days) {
+  const reset = button(page, 'Reset dashboard view')
+  const policy = page.getByText(interval + ' s default interval · ' + days + ' days retained', { exact: true })
+  await policy.waitFor()
+  const height = page.viewportSize().height
+  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox()])
+  for (const box of boxes) {
+    assert.ok(box && box.y >= height - 120 && box.y + box.height <= height + 1,
+      'Bottom bar must stay inside the viewport at ' + height + 'px, got ' + JSON.stringify(box))
+  }
+  return Math.min(...boxes.map(box => box.y))
+}
+
+for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
+  test(route + ' selection shortcuts work without the inline hint', async t => {
+    const { page, requests } = await fixture(t, { hash })
+    await button(page, 'Select').press('Enter')
+    await page.getByText('0 selected', { exact: true }).waitFor()
+    assert.equal(await page.getByText(/Shift-click a range|Ctrl\+A selects filtered|Esc exits/).count(), 0)
+    const select = n => page.getByRole('checkbox', { name: 'Select Device ' + n, exact: true })
+    await select(1).click()
+    await select(3).click({ modifiers: ['Shift'] })
+    await page.getByText('3 selected', { exact: true }).waitFor()
+    assert.ok(await select(2).isChecked())
+    await button(page, 'Done').press('Control+a')
+    await page.getByText('8 selected', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await button(page, 'Select').waitFor()
+    assert.equal(await select(1).count(), 0)
+    assert.ok(requests.every(r => r.method === 'GET'))
+  })
+
+  for (const width of [320, 1366]) {
+    test(route + ' bottom bar, dynamic policy and last device at ' + width + 'px', async t => {
+      const { page, requests, state } = await fixture(t, {
+        state: snapshot(Array(32).fill('on')), hash, width, height: width === 320 ? 640 : 850,
+      })
+      await heading(page, /All devices.*32 of 32/).waitFor()
+      const header = page.getByRole('banner')
+      await header.getByRole('textbox', { name: 'New targets' }).waitFor()
+      await button(header, 'Add devices').waitFor()
+      await button(header, 'Pause all').waitFor()
+      await checkLayout(page, route + '-long-' + width)
+      await checkBottomBar(page, 5, 30)
+      const last = page.locator('[data-device="32"]')
+      await last.evaluate(node => node.scrollIntoView({ block: 'end' }))
+      const barTop = await checkBottomBar(page, 5, 30)
+      const box = await last.boundingBox()
+      assert.ok(box.y >= 0 && box.y + box.height <= barTop, 'Last device must clear the bottom bar')
+
+      state.config = { ...state.config, revision: 8, limits: { interval: 17 }, keep: 45 }
+      await button(header, 'Refresh status').click()
+      await page.getByRole('searchbox').fill('device1.invalid')
+      await heading(page, /All devices.*1 of 32/).waitFor()
+      await checkBottomBar(page, 17, 45)
+      await checkLayout(page, route + '-short-' + width)
+      await button(page, 'Reset dashboard view').press('Enter')
+      await heading(page, /All devices.*32 of 32/).waitFor()
+      assert.equal(await page.getByRole('searchbox').inputValue(), '')
+      assert.ok(requests.every(r => r.method === 'GET'))
+    })
+  }
+}
