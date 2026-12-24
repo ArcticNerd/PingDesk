@@ -1,0 +1,14 @@
+[hidden]{display:none!important}
+.report,.report-columns,.report section{min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.report-columns{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-items:start}
+.report-list{max-height:180px;overflow:auto}
+.report label.row{min-height:30px;flex-wrap:nowrap;gap:7px}
+.report input[type=checkbox]{flex:none}
+.report fieldset{max-height:none}
+.report-buttons{justify-content:flex-end;position:sticky;bottom:0;background:var(--bg);padding-block:8px}
+dialog .report-buttons{background:var(--panel);bottom:-18px}
+.resume-job{position:fixed;bottom:18px;right:18px;z-index:3}
+.preview{height:60dvh;width:100%;border:1px solid var(--line)}
+progress{width:100%;accent-color:var(--accent)}
+@media(max-width:480px){dialog .report-columns .panel{padding:0;border:0}.report-buttons button{flex:1}}
+

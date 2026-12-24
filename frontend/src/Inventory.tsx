@@ -8,8 +8,10 @@ import {
   Unplug, Wifi, Wrench, X, type LucideIcon
 } from 'lucide-react'
 import { effective, type Device, type Kind, type Metric } from './model'
+import { useReport } from './reports'
+import { HistoryPicker } from './HistoryPicker'
 import { useActions } from './actions'
-import { useDesk } from './desk'
+import { defaults, useDesk } from './desk'
 import './inventory.css'
 
 type Status = Kind | 'paused'
@@ -117,6 +119,7 @@ export function Inventory({table}:{table:boolean}) {
   })
 
   const open = useActions()
+  const report = useReport()
   const writable = snapshot.role !== 'Viewer'
   const blocked = saving || locked
   const [input,setInput] = useState('')
@@ -420,6 +423,8 @@ export function Inventory({table}:{table:boolean}) {
         onChange={e=>{reverseOrder(false);updatePrefs({sort:e.target.value})}}>
         {sortOptions.map(s=><option key={s}>{s}</option>)}
       </select>
+      <HistoryPicker devices={visible}/>
+      <button disabled={!visible.length} onClick={()=>report({ids:visible.map(d=>d.id),scope:'selected'})}>Export</button>
       {(query || filter) && <button onClick={clear}><X/>Clear filters</button>}
       <button className="icon" title="Group devices by site" aria-label="Group devices by site"
         aria-pressed={prefs.grouped} onClick={()=>updatePrefs({grouped:!prefs.grouped})}><Layers/></button>
@@ -441,6 +446,7 @@ export function Inventory({table}:{table:boolean}) {
         <strong role="status">{ids.length} selected{outside>0 && ' · '+outside+' outside filter'}</strong>
         <button onClick={selectFiltered}>Select filtered</button>
         <button onClick={()=>{pick([]);anchor.current=0}}>Clear selection</button>
+        {ids.length>0 && <button onClick={()=>report({ids,scope:'selected'})}>Export selected</button>}
         {ids.length>0 && writable && <button className="primary" disabled={blocked} onClick={()=>open.bulk(ids)}>Edit selected</button>}
         {ids.length===1 && writable && <select aria-label="Move to position" value="" disabled={blocked}
           onChange={e=>void move(ids[0],Number(e.target.value))}>
@@ -465,7 +471,12 @@ export function Inventory({table}:{table:boolean}) {
         </section> : prefs.grouped ? grouped() : block(visible)}
       </div>
     </div>
-    <small>{effective(config).interval} s default interval · {config.keep} days retained
-      {writable && expanded && ' · Drop onto a group to move, or hold Ctrl to add a membership.'}</small>
+    <div className="row spread">
+      <button onClick={()=>{
+        chooseGroup(0);fold([]);reverseOrder(false);selectMode(false);expand(false)
+        updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})
+      }}>Reset dashboard view</button>
+      <small>{effective(config).interval} s default interval · {config.keep} days retained
+      {writable && expanded && ' · Drop onto a group to move, or hold Ctrl to add a membership.'}</small></div>
   </div>
 }

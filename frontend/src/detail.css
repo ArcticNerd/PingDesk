@@ -48,3 +48,8 @@
   .chart .keyboard-readout:not(:empty){display:block}
   .summary-values dl{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.ping-history{grid-template-columns:minmax(0,1fr)}
+.ping-history input[type=number]{width:100px}
+.ping-history td small{display:block;white-space:normal;min-width:160px;max-width:380px}
+.ping-history .tablebox{max-height:65vh;scroll-padding-top:43px}
+.ping-history th{position:sticky;top:0}

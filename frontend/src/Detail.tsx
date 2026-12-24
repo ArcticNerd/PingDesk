@@ -3,6 +3,9 @@ import {Link,useLocation,useParams,useSearchParams} from 'react-router'
 import {useQuery} from '@tanstack/react-query'
 import {ArrowLeft,CalendarDays,ChartLine,ChevronLeft,ChevronRight,Maximize2,Minimize2,X} from 'lucide-react'
 import {api} from './api'
+import {History,type Filter} from './history'
+import {Outages} from './outages'
+import {useReport} from './reports'
 import {useActions} from './actions'
 import {type Device,type Metric,type Series,effective} from './model'
 import {useDesk} from './desk'
@@ -13,7 +16,7 @@ import './detail.css'
 const day=86400
 const presets=[[60,'1 min'],[300,'5 min'],[900,'15 min'],[3600,'1 h'],[21600,'6 h'],[day,'24 h'],[7*day,'7 d'],[30*day,'30 d']] as const
 const statuses={on:'Online',warn:'Warning',critical:'Critical',upstream:'Upstream failure',off:'Offline',error:'Check error',stale:'Stale',hold:'Pending'}
-const tabs={graph:'Graph',stats:'Statistics'}
+const tabs={graph:'Graph',history:'Ping history',outages:'Outages',stats:'Statistics'}
 type Tab=keyof typeof tabs
 type Period={from:number,to:number}
 type Selection={duration:number,end:number,tab:Tab,current:boolean,compare:number[],pin?:Period}
@@ -29,16 +32,22 @@ export function Detail(){
 function Viewer({device}:{device:Device}){
   const {snapshot,error}=useDesk(),{config,serverTime:now}=snapshot
   const {edit}=useActions()
+  const report=useReport()
+  const [listed,setListed]=useState<(Period&{pinned:boolean})|null>(null)
+  const [refreshId,resetList]=useState(0)
+  const [frozen,freeze]=useState(true)
+  const [criteria,filter]=useState<Filter>({filter:'All pings',threshold:100})
   const [params]=useSearchParams()
   const [selection,select]=useState<Selection>(()=>{
     const a=Number(params.get('from')),z=Number(params.get('to'))
     const fixed=Number.isSafeInteger(a)&&Number.isSafeInteger(z)&&z>=a&&a>0&&a<=now&&z>=now-config.keep*day
     const end=fixed?Math.min(z,now):0
-    const tab=params.get('tab')==='stats'?'stats':'graph'
-    return {duration:fixed?end-Math.max(a,now-config.keep*day)+1:300,end,tab,current:false,compare:[]}
+    const requested=params.get('tab')
+    const tab=requested&&Object.hasOwn(tabs,requested)?requested as Tab:'graph'
+    return {duration:fixed?end-Math.max(a,now-config.keep*day)+1:tab==='graph'?300:day,end,tab,current:false,compare:[]}
   })
   const [expanded,expand]=useState(false)
-  const [dialog,setDialog]=useState<'period'|'compare'|null>(null)
+  const [dialog,setDialog]=useState<'period'|'compare'|null>(params.get('custom')==='1'?'period':null)
   const inspect=useRef(false), last=useRef(0)
   const {duration,end,current,tab,compare,pin}=selection
   const others=compare.flatMap(id=>config.devices.filter(d=>d.id===id))
@@ -87,20 +96,46 @@ function Viewer({device}:{device:Device}){
   useEffect(()=>{
     if(seen.current===snapshot)return
     seen.current=snapshot
-    if(end||dialog||inspect.current||document.hidden||series.isFetching||tab!=='graph'&&!stats)return
+    if(end||dialog||inspect.current||document.hidden||series.isFetching||tab!=='graph'&&!stats||document.querySelector('dialog[open]'))return
     if(duration<=day||(!stats&&performance.now()-last.current>=60000))void series.refetch({cancelRefetch:false})
   },[snapshot])
   useEffect(()=>{
     if(others.length!==compare.length)select(s=>({...s,compare:others.map(d=>d.id)}))
   },[others.length,compare.length])
   const primary=series.data?.[0]
-  const shown=primary??{from,to}
+  const isList=tab==='history'||tab==='outages'
+  const shown=primary??listed??{from,to}
+  const pinned=end!==0||(listed?.pinned??(tab==='history'&&frozen))
+  const listKey=[config.revision,tab,current,duration,end,refreshId].join('/')
+  function exportView(format:'png'|'pdf'='pdf'){
+    if(primary)report({ids,from:primary.from,to:primary.to,current,format,csv:stats?'summary':'combined'})
+  }
   function change(patch:Partial<Selection>){
     inspect.current=false
+    if(patch.tab===tab)return
+    if(patch.current!==undefined&&listed?.pinned){
+      patch={...patch,end:listed.to,duration:listed.to-listed.from+1}
+    }
+    if(patch.tab){
+      filter({filter:'All pings',threshold:100})
+      freeze(patch.tab==='history')
+    }
+    if(patch.end===0){
+      freeze(false)
+      resetList(n=>n+1)
+    }
+    setListed(null)
     select(s=>({...s,pin:undefined,...patch}))
     setDialog(null)
   }
   function zoom(from:number,to:number){change({duration:to-from+1,end:to})}
+  function onInspect(start:number,finish:number){
+    const from=Math.max(lo,Math.min(now,start))
+    const to=Math.max(from,Math.min(now,finish))
+    change({tab:'graph',duration:to-from+1,end:to,compare:[]})
+    window.scrollTo(0,0)
+  }
+  const listProps={device,from,to,current,live:!end,onInspect,onRange:setListed}
   function compareWith(ids:number[]){
     change({compare:ids,pin:primary?{from:primary.from,to:primary.to}:undefined})
   }
@@ -121,7 +156,9 @@ function Viewer({device}:{device:Device}){
       {active?.previous&&<div>Last reply · {ms(active.previousValue)}<br/><small>{local(active.previous)}</small></div>}
       <div className="row">
         <button onClick={()=>edit(device)}>{snapshot.role==='Viewer'?'Device information':'Device settings'}</button>
+        {!isList&&<button disabled={!primary} className="primary" onClick={()=>exportView()}>Export report</button>}
         {tab==='graph'&&<>
+          <button disabled={!primary} aria-label="Export graph as PNG" onClick={()=>exportView('png')}>PNG</button>
           <button disabled={config.devices.length<2} onClick={()=>setDialog('compare')}><ChartLine/>Compare{others.length?' ('+devices.length+')':''}</button>
           {!!others.length&&<button aria-label="Stop comparing" onClick={()=>compareWith([])}><X/></button>}
         </>}
@@ -132,9 +169,9 @@ function Viewer({device}:{device:Device}){
         <div className="row period-controls">
           {(Object.keys(tabs) as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>change({tab:t})}>{tabs[t]}</button>)}
         </div>
-        <select aria-label="Thresholds for this view" value={current?'current':'historical'} onChange={e=>change({current:e.target.value==='current'})}>
+        {tab!=='outages'&&<select aria-label="Thresholds for this view" value={current?'current':'historical'} onChange={e=>change({current:e.target.value==='current'})}>
           <option value="historical">Historical thresholds</option><option value="current">Current thresholds</option>
-        </select>
+        </select>}
       </div>
       <div className="row period-controls">
         {presets.filter(([n])=>n<=day*config.keep).map(([n,label])=>
@@ -143,20 +180,22 @@ function Viewer({device}:{device:Device}){
       </div>
       <div className="row period-controls">
         <button aria-label="Previous period" disabled={shown.from<=lo} onClick={()=>change({end:shown.from-1})}><ChevronLeft/></button>
-        <button aria-label="Next period" disabled={!end} onClick={()=>change({end:shown.to+duration>=now?0:shown.to+duration})}><ChevronRight/></button>
+        <button aria-label="Next period" disabled={!pinned} onClick={()=>change({end:shown.to+duration>=now?0:shown.to+duration})}><ChevronRight/></button>
         <button title="Select date and time" onClick={()=>setDialog('period')}>{local(shown.from)} – {local(shown.to)}</button>
-        <button aria-pressed={!end} onClick={()=>change({end:0,duration:tab==='graph'?300:duration})}>{end?'Go live':'Live'}</button>
+        <button aria-pressed={!pinned} onClick={()=>change({end:0,duration:tab==='graph'?300:duration})}>{pinned?'Go live':'Live'}</button>
         {tab==='graph'&&<button className="icon" aria-label={expanded?'Restore panel':'Maximize panel'} onClick={()=>expand(!expanded)}>
           {expanded?<Minimize2/>:<Maximize2/>}
         </button>}
       </div>
       {series.error&&<Feedback error={'Period refresh failed · '+series.error.message} retry={()=>series.refetch({cancelRefetch:false})}/>}
-      {series.isPending&&<Feedback/>}
+      {tab==='history'&&<History key={listKey} {...listProps} frozen={frozen} criteria={criteria} change={filter}/>}
+      {tab==='outages'&&<Outages key={listKey} {...listProps}/>}
+      {!isList&&series.isPending&&<Feedback/>}
       {primary&&series.data&&<>
         <small>Period updated {new Date(series.dataUpdatedAt).toLocaleTimeString()} · Times shown in local time</small>
         {tab==='graph'?<>
           <div className={expanded?'plot-expanded':''}>
-            <Chart devices={devices} series={series.data} zoom={zoom} inspect={v=>{inspect.current=v}}/>
+            <Chart png={()=>exportView('png')} devices={devices} series={series.data} zoom={zoom} inspect={v=>{inspect.current=v}}/>
           </div>
           {devices.length>1&&<h3>{device.name} · Primary device</h3>}
           <Summary series={primary}/>
@@ -199,14 +238,24 @@ function inputTime(seconds:number){
   return new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,19)
 }
 function PeriodDialog({initial,lo,now,close,apply}:{initial:Period,lo:number,now:number,close:()=>void,apply:(from:number,to:number)=>void}){
-  const [range,setRange]=useState(initial), [error,fail]=useState('')
+  const [origin]=useState(initial)
+  const asInputs=(range:Period)=>({from:inputTime(range.from),to:inputTime(range.to)})
+  const [values,edit]=useState(()=>asInputs(initial)), [error,fail]=useState('')
+  function setRange(period:Period){edit(asInputs(period));fail('')}
+  function localSeconds(k:keyof Period){
+    const value=values[k]
+    // Retain an unchanged instant through the repeated hour of a fall-back transition.
+    if(value===inputTime(origin[k])||value+':00'===inputTime(origin[k]))return origin[k]
+    const unix=+new Date(value)/1000
+    return Number.isInteger(unix)&&inputTime(unix).slice(0,value.length)===value?unix:NaN
+  }
   const midnight=new Date(now*1000);midnight.setHours(0,0,0,0)
   const today=+midnight/1000
   midnight.setDate(midnight.getDate()-1)
   return <Dialog title="Select history range" close={close}>
     <form onSubmit={e=>{
       e.preventDefault()
-      const {from,to}=range
+      const from=localSeconds('from'),to=localSeconds('to')
       if(!Number.isFinite(from+to)||from>=to||from<lo-1||to>now)return fail('Choose an ordered range within retained history.')
       apply(from,to)
     }}>
@@ -216,8 +265,8 @@ function PeriodDialog({initial,lo,now,close,apply}:{initial:Period,lo:number,now
         <button type="button" onClick={()=>setRange({from:lo,to:now})}>Full history</button>
       </div>
       {(['from','to'] as const).map(k=><label key={k}>{k==='from'?'From':'To'} · local time
-        <input type="datetime-local" required step={1} value={isFinite(range[k])?inputTime(range[k]):''}
-          onChange={e=>setRange({...range,[k]:+new Date(e.target.value)/1000})}/>
+        <input type="datetime-local" required step={1} value={values[k]}
+          onChange={e=>edit({...values,[k]:e.target.value})}/>
       </label>)}
       <small>Available from {local(lo)} through {local(now)}.</small>
       {error&&<Feedback error={error}/>}
@@ -278,6 +327,3 @@ function Statistics({series,current,tracking:p}:{series:Series,current:boolean,t
       Unknown coverage indicates incomplete scheduling history. Estimated no-reply time sums the configured intervals of network failures.</small>
   </>
 }
-
-
-

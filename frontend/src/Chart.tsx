@@ -132,9 +132,10 @@ interface Props {
   devices:Device[]
   series:Series[]
   zoom:(from:number,to:number)=>void
+  png:()=>void
   inspect:(active:boolean)=>void
 }
-export const Chart=memo(function Chart({devices,series,zoom,inspect}:Props){
+export const Chart=memo(function Chart({devices,series,zoom,inspect,png}:Props){
   const [limits,toggle]=useState(true)
   const [cursor,move]=useState<number|null>(null), [start,drag]=useState<number|null>(null)
   const [keyboard,key]=useState<number|null>(null)
@@ -167,6 +168,7 @@ export const Chart=memo(function Chart({devices,series,zoom,inspect}:Props){
     </div>
     <div className="plot">
       <canvas ref={canvas} role="img" aria-label={'Latency in milliseconds for '+tracks.map(t=>t.label).join(', ')+'. Gaps separate measurements.'}
+        onContextMenu={e=>{e.preventDefault();png()}}
         onPointerDown={e=>{
           if(e.button!==0)return
           e.currentTarget.setPointerCapture(e.pointerId);inspect(true);drag(ratio(e));move(ratio(e))
@@ -207,5 +209,3 @@ export const Chart=memo(function Chart({devices,series,zoom,inspect}:Props){
     <div className="keyboard-readout" aria-live="polite">{(keyboard!=null||cursor!=null)&&readings(chart,index)}</div>
   </div>
 })
-
-

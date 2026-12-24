@@ -1,0 +1,19 @@
+.outage-page,.outage-list{grid-template-columns:minmax(0,1fr)}
+.outage-list{font-variant-numeric:tabular-nums}
+.outage-list small{display:block}
+.outage-list .tablebox{border:1px solid var(--line);border-radius:8px}
+.outage-list tbody tr:last-child td{border-bottom:none}
+.outage-list tbody tr:hover td{background:var(--bg)}
+.outage-list td:first-child,.outage-list td:nth-child(6){white-space:normal;overflow-wrap:anywhere;min-width:140px}
+.outage-timeline{display:grid;grid-template-columns:minmax(92px,20%) minmax(0,1fr);gap:10px;align-items:center}
+.outage-track{display:contents}
+.outage-track a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.outage-track>div{height:28px;background:var(--bg);border-radius:5px;position:relative}
+.outage-track button{position:absolute;top:0;bottom:0;min-height:0;padding:0;background:var(--red);border:0;border-radius:2px}
+.outage-track button:hover:not(:disabled),.outage-track button:focus-visible{background:var(--amber);z-index:1}
+@media(max-width:640px){
+  .outage-list .row{gap:6px}
+  .outage-list button{padding-inline:7px}
+  .outage-list button svg.lucide{display:none}
+  .outage-timeline{gap:7px}
+}

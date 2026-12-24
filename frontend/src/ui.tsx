@@ -1,13 +1,13 @@
 import {useLayoutEffect, useId, useRef, type ReactNode} from 'react'
 import {X} from 'lucide-react'
 
-export function Dialog({title,children,close,wide=false}:{title:string,children:ReactNode,close:()=>void,wide?:boolean}){
+export function Dialog({title,children,close,wide=false,active=true}:{active?:boolean,title:string,children:ReactNode,close:()=>void,wide?:boolean}){
   const ref=useRef<HTMLDialogElement>(null), id=useId()
   useLayoutEffect(()=>{
     const node=ref.current!
-    node.showModal()
+    if(active)node.showModal()
     return ()=>node.close()
-  },[])
+  },[active])
   return <dialog ref={ref} aria-labelledby={id} className={wide?'wide':''}
       onCancel={e=>{e.preventDefault();close()}}>
     <div className="row spread"><h2 id={id}>{title}</h2>

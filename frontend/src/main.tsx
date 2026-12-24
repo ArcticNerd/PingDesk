@@ -9,6 +9,8 @@ import {Feedback,Dialog,persist,readPreference} from './ui'
 import './style.css'
 import {Workspace} from './desk'
 import {ActionProvider} from './actions'
+import {ReportProvider} from './reports'
+import {OutagePage} from './outages'
 import {Settings,System} from './Admin'
 import {Detail} from './Detail'
 import {Inventory} from './Inventory'
@@ -49,7 +51,7 @@ function Shell(){
     </NavLink>)}</nav>
   async function logout(){
     leave(true)
-    try{await api('logout',{});window.location.reload()}
+    try{await api('logout',{},AbortSignal.timeout(30000));window.location.reload()}
     catch(e){setLogoutError((e as Error).message);leave(false)}
   }
   return <div className={'app'+(collapsed?' collapsed':'')}>
@@ -75,15 +77,16 @@ function Shell(){
       </header>
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
-        <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><Routes>
+        <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><ReportProvider><Routes>
           <Route path="/" element={<Inventory table={false}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
           <Route path="/devices" element={<Inventory table/>}/>
           <Route path="/settings" element={<Settings/>}/>
           {snapshot.role==='Admin'&&<Route path="/system" element={<System/>}/>}
-          {pages.slice(2,4).map(([name,path])=><Route path={path} key={name} element={<section className="panel">{name} · {snapshot.config.devices.length} devices</section>}/>)}
+          <Route path="/outages" element={<OutagePage/>}/>
+          <Route path="/reports" element={<></>}/>
           <Route path="*" element={<Navigate to="/" replace/>}/>
-        </Routes></ActionProvider></Workspace>
+        </Routes></ReportProvider></ActionProvider></Workspace>
       </main>
     </div>
   </div>

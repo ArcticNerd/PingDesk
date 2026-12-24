@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { strict as assert } from 'node:assert'
 import { after, before } from 'node:test'
@@ -5,7 +7,6 @@ import { chromium } from 'playwright'
 import { AxeBuilder } from '@axe-core/playwright'
 
 let browser
-const origin = 'http://dashboard.invalid'
 const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 export function setupBrowser() {
@@ -56,8 +57,26 @@ export function snapshot(kinds = ['on', 'off', 'hold', 'error', 'stale', 'warn',
 // Supplying CSP on the document exercises the packaged host's inline asset constraints.
 export async function fixture(t, {
   state = snapshot(), width = 1366, height = 850, hash = '', logged = true, setup = false,
-  scheme = 'light', respond, clock = false, timezoneId = 'America/Halifax',
+  scheme = 'light', downloadFile, respond, clock = false, timezoneId = 'America/Halifax',
 } = {}) {
+  let origin = 'http://dashboard.invalid'
+  // Edge may bypass request interception for <a download>. In those tests,
+  // bind an ephemeral loopback listener that serves exactly one synthetic file.
+  if (downloadFile) {
+    const listener = createServer((req,res) => {
+      if (req.method !== 'GET' || req.url !== downloadFile.path) return res.writeHead(404).end()
+      res.writeHead(200, { 'Content-Type': 'application/pdf',
+        'Content-Disposition': 'attachment; filename=Fixture.pdf' })
+      res.end(downloadFile.body)
+    })
+    listener.listen(0,'127.0.0.1')
+    await once(listener,'listening')
+    origin = 'http://127.0.0.1:' + listener.address().port
+    t.after(() => {
+      listener.close()
+      listener.closeAllConnections()
+    })
+  }
   const body = (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8'))
     .replaceAll('__PINGDESK_VERSION__', '1.3.7')
   const context = await browser.newContext({
