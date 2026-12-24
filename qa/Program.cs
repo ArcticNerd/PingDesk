@@ -1,4 +1,15 @@
+if(args is ["--accuracy"]){
+ var root=Directory.CreateTempSubdirectory("PingDesk-accuracy-");
+ try{
+  var actor=new Session("qa","Admin",DateTime.MaxValue);
+  AccuracyChecks.Run(Path.Combine(root.FullName,"clock"),actor);
+  LiveChecks.Run(Path.Combine(root.FullName,"live"),actor);
+  await ProbeTests.Run(new Db(Path.Combine(root.FullName,"probe")),actor);
+ }finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();root.Delete(recursive:true);}
+ return;
+}
 if(args is ["--backup-fault"]){await BackupFaultChecks.Run();return;}
+AccuracyChecks.Run(Path.Combine("work","qa","clock-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 LiveChecks.Run(Path.Combine("work","qa","live-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 await ServiceChecks.Run();
 await ScheduleChecks.Run();
