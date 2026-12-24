@@ -17,6 +17,17 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gu
 .inv-footer>button{flex:none;padding-inline:3px;border-color:transparent;font-size:.92rem;color:var(--accent)}
 .inv-footer button svg.lucide{width:15px;height:15px}
 .inv-footer small{text-align:right;flex:none}
+.inv-notice{
+  position:absolute;bottom:calc(100% + 12px);inset-inline:0;margin-inline:auto;width:max-content;max-width:calc(100% - 16px);
+  display:flex;align-items:center;gap:10px;padding:5px 6px 5px 14px;font-weight:600;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px #07183238;
+  animation:inv-notice-fade 200ms ease-out 3s forwards
+}
+.inv-notice>svg{color:var(--green)}
+.inv-notice button{flex:none}
+.inv-footer:has(.inv-all[aria-expanded=true]) .inv-notice{visibility:hidden}
+@keyframes inv-notice-fade{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.inv-notice{animation-duration:0s}}
 .inv-drop-help{display:block;padding:8px}
 .inventory~.resume-job{bottom:calc(var(--inv-bar-height,64px) + 12px)}
 .inventory:has(.inv-all[aria-expanded=true])~.resume-job{visibility:hidden}

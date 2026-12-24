@@ -201,6 +201,12 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
   const [picked,pick] = useState<number[]>([])
   const [fault,setFault] = useState('')
   const [notice,setNotice] = useState('')
+  useEffect(()=>{
+    if (!notice) return
+    // Keep the confirmation mounted through the 200 ms fade after three seconds.
+    const timer=setTimeout(()=>setNotice(''),3200)
+    return ()=>clearTimeout(timer)
+  },[notice])
   const anchor = useRef<number>(0)
   const scope = useRef<HTMLDivElement>(null)
   const footer = useRef<HTMLElement>(null)
@@ -577,7 +583,6 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
       </div>}
     </div>
     {fault && <div className="alert row" role="alert">{fault}<button onClick={()=>setFault('')}>Dismiss</button></div>}
-    {notice && <div className="row" role="status">{notice}<button className="icon" aria-label="Dismiss" onClick={()=>setNotice('')}><X/></button></div>}
     <div className="inv-body">
       {groupRail ? createPortal(groupList,groupRail) : groupList}
       <div className="inv-content">
@@ -588,6 +593,10 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
       </div>
     </div>
     <footer ref={footer} className="inv-footer">
+      {notice && <div className="inv-notice" role="status">
+        <CircleCheck aria-hidden/>{notice}
+        <button className="icon" aria-label="Dismiss" onClick={()=>setNotice('')}><X/></button>
+      </div>}
       <button onClick={()=>{
         chooseGroup(0);fold([]);reverseOrder(false);selectMode(false);expand(false)
         updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})

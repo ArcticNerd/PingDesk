@@ -72,6 +72,11 @@ collapsed or the viewport is 940 px wide or narrower. Devices keeps its
 Groups button. Both presentations use the same selection, permissions and
 group actions.
 
+Device order and group save confirmations float above the bottom bar on
+Dashboard and Devices. Each save starts a fresh three-second display.
+Use the × to dismiss immediately. Reduced motion skips the fade. A save
+error stays visible for review.
+
 ## Priority and parity gates
 
 1. **Foundation**. Build one offline document with notices and a frozen dependency

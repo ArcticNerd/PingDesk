@@ -288,3 +288,66 @@ for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
     })
   }
 }
+
+function saveInventory({ path, req, state }) {
+  if (path !== '/api/config') return
+  const config = req.postDataJSON()
+  state.config = { ...config, revision: config.revision + 1 }
+  return { json: state.config }
+}
+
+async function checkSaveNotice(page, text) {
+  const notice = page.getByRole('status').filter({ hasText: text })
+  await button(notice, 'Dismiss').waitFor()
+  const box = await notice.boundingBox()
+  const bar = await footer(page).boundingBox()
+  const gap = bar.y - box.y - box.height
+  assert.ok(gap >= -1 && gap <= 32, 'Notice must sit immediately above the footer, gap: ' + gap)
+  assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width, 'Notice must fit the viewport')
+  return notice
+}
+
+for (const width of [1366, 360]) {
+  test('Custom order saved floats above the footer and restarts its timer at ' + width + 'px', async t => {
+    const { page } = await fixture(t, { width, height: 740, clock: true, respond: saveInventory })
+    if (width === 360) await page.emulateMedia({ reducedMotion: 'reduce' })
+    await button(page, 'Select').click()
+    await page.getByRole('checkbox', { name: 'Select Device 1', exact: true }).click()
+    const move = page.getByRole('combobox', { name: 'Move to position' })
+    const first = page.locator('[data-device]').first()
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
+    const top = (await first.boundingBox()).y
+    await move.selectOption('1')
+    const notice = await checkSaveNotice(page, 'Custom order saved')
+    // The mock clock controls removal, while CSS animations run on the browser's timeline.
+    const fade = await notice.evaluate(el => {
+      const style = getComputedStyle(el)
+      return [style.animationDelay, style.animationDuration]
+    })
+    assert.deepEqual(fade, ['3s', width === 360 ? '0s' : '0.2s'])
+    assert.equal(await first.getAttribute('data-device'), '2')
+    assert.equal((await first.boundingBox()).y, top, 'Saving must not push cards down')
+
+    await page.clock.runFor(2000)
+    await move.selectOption('0')
+    await first.and(page.locator('[data-device="1"]')).waitFor()
+    await notice.waitFor()
+    await page.clock.runFor(2950)
+    assert.ok(await notice.isVisible(), 'The latest save needs its own three seconds')
+    await page.clock.runFor(350)
+    await notice.waitFor({ state: 'detached' })
+    assert.equal((await first.boundingBox()).y, top)
+  })
+}
+
+test('Device groups saved floats above the footer and can be dismissed immediately', async t => {
+  const { page, state } = await fixture(t, { respond: saveInventory, clock: true })
+  const group = page.getByRole('region', { name: 'Device groups' }).getByRole('button', { name: /^Lab/ })
+  await group.waitFor()
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
+  await page.locator('[data-device="2"]').dragTo(group, { sourcePosition: { x: 8, y: 8 } })
+  const notice = await checkSaveNotice(page, 'Device groups saved')
+  assert.deepEqual(state.config.devices[1].groups, [100])
+  await button(notice, 'Dismiss').click()
+  await notice.waitFor({ state: 'detached' })
+})

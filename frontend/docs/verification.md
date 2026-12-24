@@ -224,6 +224,18 @@ mobile menu. Navigation issued only GET requests against synthetic data.
 A separate device-detail check covered Admin, Operator and Viewer at
 1366, 940 and 320 px respectively, including Back without a page reload.
 
+## Device order and group notifications
+
+The original inline confirmation moved cards down 44 px and remained for
+over four seconds in a synthetic WebKit session. On Windows, `pnpm build`
+and all 81 checks in `pnpm test` passed after moving it above the footer.
+Independent Firefox and WebKit runs each passed the three notification
+tests in `tests/browser-header.mjs`. These cover repeated saves, placement,
+timing, reduced motion, stable card positions and immediate dismissal.
+Additional Edge checks covered drag and drop, a persistent revision conflict,
+the 200 ms fade, keyboard dismissal and automated accessibility at 320 and
+1260 px. No native mobile device or installer was tested for this change.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,
