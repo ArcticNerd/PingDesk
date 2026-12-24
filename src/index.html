@@ -254,7 +254,7 @@ function config(){
  return {revision,nextId,interval,keep,limit,automaticBackups:state.automaticBackups!==false,limits:state.limits??null,devices:devices.map(({id,ip,name,groups,interval,paused,parent,limits,info})=>({id,ip,name,groups,info:info??null,interval,paused:!!paused,parent:parent||0,limits:limits??null})),groups}
 }
 async function api(path,data,signal){
- const res=await fetch('/api/'+path,data===undefined?{cache:'no-store',signal}:{method:'POST',headers:{'Content-Type':'application/json','X-PingDesk':'1'},body:JSON.stringify(data)});
+ const res=await fetch('/api/'+path,data===undefined?{cache:'no-store',signal}:{method:'POST',headers:{'Content-Type':'application/json','X-PingDesk':'1'},body:JSON.stringify(data),signal});
  signal?.throwIfAborted();
  if(res.status===401){ready=false;location.reload();throw Error('Session ended')}
  if(!res.ok){let msg;try{msg=(await res.json()).error}catch{}throw Object.assign(Error(msg||'Request failed ('+res.status+')'),{status:res.status})}
@@ -268,17 +268,21 @@ function installConfig(cfg,role){
  if(!dev(selected)){selected=0;full=false;compareIds=[]}
  else compareIds=compareIds.filter(id=>dev(id))
 }
+// Bound both the request and response body. A recovery read gets its own deadline.
+async function timedApi(path,data,controller=new AbortController()){
+ const timer=setTimeout(()=>controller.abort(),30000);
+ try{return await api(path,data,controller.signal)}
+ finally{clearTimeout(timer)}
+}
 let stateRequest=null,liveUnavailable=false;
 async function readSnapshot(){
  stateRequest?.abort();
  const controller=stateRequest=new AbortController();
- const timer=setTimeout(()=>controller.abort(),30000);
- try{return await api('state',undefined,controller.signal)}
+ try{return await timedApi('state',undefined,controller)}
  catch(e){
   if(controller.signal.aborted)throw Error('Live update timed out');
   throw e
  }finally{
-  clearTimeout(timer);
   if(stateRequest===controller)stateRequest=null
  }
 }
@@ -353,7 +357,7 @@ async function commitConfig(message,mutate,after,remember=false){
  if(el('error'))el('error').hidden=true;
  try{
   let saved;
-  try{saved=await api('config',next)}
+  try{saved=await timedApi('config',next)}
   catch(e){
    if(e.status&&e.status<500&&e.status!==409&&e.status!==408){saveError(e.message);return}
    // Never replay a POST. Only the next revision with the requested values
