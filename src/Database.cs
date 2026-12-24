@@ -201,6 +201,31 @@ sealed class HistoryViews {
  }
 }
 class HistoryExpired():Exception("History changed or expired. Refresh to start a new view.");
+// Both inputs are ordered by start, with inclusive UTC seconds. Keep a pause
+// that extends beyond one window available for the next one.
+static class GapRanges {
+ public static IEnumerable<(long Start,long End)> Uncovered(
+   IEnumerable<(long Start,long End)> windows,IEnumerable<(long Start,long End)> covered){
+  using var spans=covered.GetEnumerator();
+  bool more=spans.MoveNext();
+  long through=long.MinValue;
+  foreach(var (start,end) in windows){
+   long next=Math.Max(start,through);
+   if(next>end)continue;
+   while(more&&spans.Current.Start<=end){
+    var (a,z)=spans.Current;
+    if(a<=z){
+     if(next<a)yield return (next,a-1);
+     if(z>=end){next=end+1;break;}
+     next=Math.Max(next,z+1);
+    }
+    more=spans.MoveNext();
+   }
+   if(next<=end)yield return (next,end);
+   through=end+1;
+  }
+ }
+}
 class Db {
  public readonly HistoryViews History=new(0);
  readonly object ordering=new();
@@ -841,10 +866,21 @@ class Db {
     pause.Transaction=tx;
     if(pause.ExecuteScalar()==null)Gap(db,tx,d.Id,now,null,0,"Paused");
    }else if(q.ExecuteScalar() is long last && last<now-1){
-    Gap(db,tx,d.Id,last+1,now-1,0,"Service gap");
+    // A resume can commit before the first new reading. Never cover a
+    // recorded pause, or duplicate the same downtime after another restart.
+    using var prior=db.Cmd(@"select a,coalesce(z,$end) from monitoring_gaps
+     where id=$id and step=0 and a<=$end and (z is null or z>$last) order by a",
+     ("$id",d.Id),("$last",last),("$end",now-1));
+    prior.Transaction=tx;
+    List<(long,long)> covered=[];
+    using(var rows=prior.ExecuteReader())
+     while(rows.Read())covered.Add((rows.GetInt64(0),rows.GetInt64(1)));
+    foreach(var (a,z) in GapRanges.Uncovered([(last+1,now-1)],covered))
+     Gap(db,tx,d.Id,a,z,0,"Service gap");
    }
   }
   tx.Commit();
+  Health.Devices.Clear();
  }
  static void ValidateName(string? name){if(string.IsNullOrWhiteSpace(name)||name.Length>96||name.Any(char.IsControl))throw new Invalid("Use a name of 1–96 printable characters.");}
  static void ValidateHost(string ip){
@@ -980,6 +1016,7 @@ class Db {
    using var db=Open();using var tx=db.BeginTransaction();
    List<Sample> saved=[];
    List<Sample> live=[];
+   Dictionary<int,long> newest=[];
    int discarded=0;
    foreach(var p in samples){
     if(p.Committed)continue;
@@ -998,6 +1035,12 @@ class Db {
     // A queued reading can outlive a pause and resume. Keep it in history without applying it to the current run.
     if(device.Paused||p.Sequence<=resumedAfter.GetValueOrDefault(p.Id))continue;
     live.Add(p);
+    // Late completions belong in history and can interrupt a streak, but
+    // must never rewind the current status, incident or freshness clock.
+    if(!newest.TryGetValue(p.Id,out long prior)&&Health.Devices.TryGetValue(p.Id,out var progress)
+       &&progress.Recent.Count>0)prior=progress.Recent[^1].Sequence;
+    if(p.Sequence<=prior)continue;
+    newest[p.Id]=p.Sequence;
     // Keep check errors in history without changing the last known status or any open incident.
     if(p.Rtt==null&&Sample.IsCheckError(p.Why))continue;
     q.CommandText=@"insert into status values($i,$t,$t,$r is not null,case when $r is not null then $t end,$r)
