@@ -1,0 +1,50 @@
+.detail{
+  --purple:#7741b7;--blue:#225fb3;--orange:#aa4d08;--pink:#b02176;--lime:#527413;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)
+}
+[data-theme=dark] .detail{--purple:#c1a0fc;--blue:#7abaff;--orange:#fba66d;--pink:#ff92cb;--lime:#c0df71}
+.detail .detail-name{gap:2px}
+.detail .now-on{color:var(--green)}
+.detail :is(.now-off,.now-critical,.now-upstream){color:var(--red)}
+.detail :is(.now-error,.now-warn){color:var(--amber)}
+.detail .period-controls{gap:5px}
+.detail .period-controls button{padding:5px 9px;min-height:34px}
+.detail .panel,.detail .chart{grid-template-columns:minmax(0,1fr)}
+.detail .chart{gap:10px}
+.chart .plot{position:relative;height:clamp(245px,34vh,495px);min-height:220px;max-height:80vh;overflow:hidden;resize:vertical}
+.plot-expanded .plot{height:65vh}
+.chart canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
+.chart .no-data,.plot-layer{position:absolute;pointer-events:none}
+.chart .no-data{inset:42% 12px auto 53px;text-align:center;padding:8px;background:var(--panel);color:var(--muted)}
+.plot-layer{top:24px;bottom:30px}
+.plot-guide{position:absolute;inset-block:0;background:color-mix(in srgb,var(--accent) 15%,transparent);border-left:1px dashed var(--muted)}
+.plot-readout,.keyboard-readout{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px;line-height:1.35;font-size:.92rem}
+.plot-readout{position:absolute;top:3%;max-width:min(400px,82%);box-shadow:0 4px 22px #0002}
+.chart .reading{margin-top:4px}
+.chart .reading small{display:block}
+.chart-key span{display:inline-flex;gap:6px;align-items:center;font-size:.92rem}
+.chart-key i{height:4px;width:16px;min-width:16px;border-radius:3px}
+.chart input[type=range]{min-width:80px;padding:0;accent-color:var(--accent)}
+.keyboard-readout,.chart:focus-within .plot-readout{display:none}
+.chart:has(input[type=range]:focus) .keyboard-readout:not(:empty){display:block}
+.chart:has(.reading:nth-child(n+5)) .plot-readout{display:none}
+.chart:has(.reading:nth-child(n+5)) .keyboard-readout{display:grid;gap:5px 20px;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr))}
+.chart .keyboard-readout>strong{grid-column:1/-1}
+.detail dl,.detail dd{margin:0}
+.detail dt{color:var(--muted)}
+.detail dd{font-weight:600}
+.summary-values dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));gap:14px;border-top:1px solid var(--line);padding-top:16px}
+.summary-values dt{font-size:.92rem}
+.summary-values dd{font-size:1.13rem}
+.detail-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr));gap:24px}
+.detail-stats dl>div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-block:7px}
+.detail-stats dd{text-align:right}
+.overlay-list{overflow:auto;max-height:45dvh;overflow-wrap:anywhere}
+.overlay-list label{padding:7px 0;flex-wrap:nowrap}
+.overlay-list input{flex:none}
+@media(max-width:640px){
+  .detail .period-controls button{min-height:40px}
+  .chart .plot-readout{display:none}
+  .chart .keyboard-readout:not(:empty){display:block}
+  .summary-values dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

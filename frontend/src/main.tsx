@@ -7,6 +7,10 @@ import {Activity,LayoutDashboard,Server,TriangleAlert,ChartNoAxesCombined,Settin
 import {api,useMonitor} from './api'
 import {Feedback,Dialog,persist,readPreference} from './ui'
 import './style.css'
+import {Workspace} from './desk'
+import {Detail} from './Detail'
+import {Inventory} from './Inventory'
+import {Login} from './Login'
 
 const client=new QueryClient({defaultOptions:{
   queries:{retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,networkMode:'always'},
@@ -69,19 +73,23 @@ function Shell(){
       </header>
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
-        <Routes>
-          {pages.map(([name,path])=><Route path={path} key={name} element={<section className="panel">{name} · {snapshot.config.devices.length} devices</section>}/>)}
+        <Workspace snapshot={snapshot} monitor={monitor}><Routes>
+          <Route path="/" element={<Inventory table={false}/>}/>
+          <Route path="/devices/:id" element={<Detail/>}/>
+          <Route path="/devices" element={<Inventory table/>}/>
+          {pages.slice(2).map(([name,path])=><Route path={path} key={name} element={<section className="panel">{name} · {snapshot.config.devices.length} devices</section>}/>)}
           <Route path="*" element={<Navigate to="/" replace/>}/>
-        </Routes>
+        </Routes></Workspace>
       </main>
     </div>
   </div>
 }
 
 function App(){
-  const who=useQuery({queryKey:['who'],queryFn:({signal})=>api<{logged:boolean,setup:boolean}>('who',undefined,signal),staleTime:Infinity})
+  const who=useQuery({queryKey:['who'],queryFn:({signal})=>api<{logged:boolean,setup:boolean}>('who',undefined,AbortSignal.any([signal,AbortSignal.timeout(30000)])),staleTime:Infinity})
   if(!who.data)return <main><Feedback error={who.error?.message} retry={()=>who.refetch()}/></main>
-  return who.data.logged?<Shell/>:<main>Sign in to PingDesk</main>
+  return who.data.logged?<Shell/>:<Login first={who.data.setup}/>
 }
 
+document.documentElement.dataset.theme=readPreference('PingDesk.dark',matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><HashRouter><App/></HashRouter></QueryClientProvider>)
