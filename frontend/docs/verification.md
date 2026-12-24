@@ -79,6 +79,18 @@ HTML SHA-256 is `56E3B527BD51EE9915CBB31A4EE045F1A89C95853E090738E6DCD8F220A942A
   Linux x64
   `826C42810C7D60289638ABBFED5853319D1FE73CDD79EA83D68420E370A31227`.
 
+## Dashboard header follow-up
+
+The original 978c72f artifact failed the three new tests for the combined
+header and status toggle. The revised HTML (SHA-256 starting 4FD093B1)
+passed `pnpm build` and all 66 `pnpm test` cases on Windows Edge.
+`node --test tests/browser-header.mjs` passed all three on both Firefox and
+WebKit on Windows. Independent Edge QA confirmed both label modes at 21 widths
+from 320 through 1920 px, including a single row at 1280 px. Tests cover
+keyboard filtering, group counts, permission boundaries, cancelled edit
+dialogs and a fresh context with saved browser storage. Native Linux and
+the full cross-engine suite were not repeated for this follow-up.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

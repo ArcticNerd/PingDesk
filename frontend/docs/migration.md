@@ -27,6 +27,16 @@ other platforms compare Git blobs for line-ending independence. Recovery source 
 - Each numbered gate requires independent QA evidence before promotion. A passing
   build alone does not certify parity. Test on synthetic targets and disposable data.
 
+## Dashboard header and status labels
+
+The dashboard renders its active group, visible count and existing quick actions
+in the application header. On narrow screens actions wrap below the heading.
+The Devices page retains its own title. Both views share a compact status row
+by default. Counts stay visible, and hover or keyboard focus reveals names.
+Use the chevrons to keep names visible. The choice is saved with the existing
+per-user preferences in this browser for this origin. It never writes server
+configuration. Clearing site data restores the compact default.
+
 ## Priority and parity gates
 
 1. **Foundation**. Build one offline document with notices and a frozen dependency

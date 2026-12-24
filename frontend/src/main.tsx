@@ -35,6 +35,7 @@ function Shell(){
   const [leaving,leave]=useState(false)
   const location=useLocation()
   const main=useRef<HTMLElement>(null)
+  const [dashboardHeader,setDashboardHeader]=useState<HTMLDivElement|null>(null)
   useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';persist('PingDesk.dark',dark)},[dark])
   useEffect(()=>persist('PingDesk.rail',collapsed),[collapsed])
   useEffect(()=>{
@@ -67,8 +68,8 @@ function Shell(){
     <div className="body">
       <header className="row">
         <button onClickCapture={e=>e.currentTarget.focus()} aria-label="Open navigation" className="icon mobile" onClick={()=>open(true)}><Menu/></button>
-        <h1>{heading}</h1>
-        <span className="grow"/>
+        {heading==='Dashboard' ? <div className="dashboard-header" ref={setDashboardHeader}/> :
+          <><h1>{heading}</h1><span className="grow"/></>}
         <small className="updated">Updated {new Date(snapshot.serverTime*1000).toLocaleTimeString()}</small>
         <button className="icon" aria-label="Refresh status" title="Refresh status" onClick={refresh}><RefreshCw/></button>
         <button className="icon" aria-label={dark?'Use light theme':'Use dark theme'} title="Switch theme" onClick={()=>setDark(!dark)}>{dark?<Sun/>:<Moon/>}</button>
@@ -78,7 +79,7 @@ function Shell(){
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
         <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><ReportProvider><Routes>
-          <Route path="/" element={<Inventory table={false}/>}/>
+          <Route path="/" element={<Inventory table={false} header={dashboardHeader}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
           <Route path="/devices" element={<Inventory table/>}/>
           <Route path="/settings" element={<Settings/>}/>

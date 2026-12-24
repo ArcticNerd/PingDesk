@@ -1,8 +1,9 @@
 import { useState, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import {
   CheckSquare, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
-  Camera, ChevronDown, ChevronRight, CircleCheck, CircleHelp, CirclePause, CircleX,
+  Camera, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp, CircleCheck, CircleHelp, CirclePause, CircleX,
   Clock, FileText, Folder, Globe, HardDrive, Layers, LayoutGrid, Monitor,
   Network, Printer, Router, Search, Server, Star, Table2, TriangleAlert,
   Unplug, Wifi, Wrench, X, type LucideIcon
@@ -36,7 +37,7 @@ const statusOf = (d: Device,m: Metric):Status => d.paused ? 'paused' : m?.kind ?
 
 function Badge({status,summary=false}:{status:Status,summary?:boolean}) {
   const [label, Icon] = labels[status]
-  return <span className="inv-badge" data-kind={status}><Icon/>{summary && status==='upstream' ? 'Upstream' : label}</span>
+  return <span className="inv-badge" data-kind={status}><Icon/><span>{summary && status==='upstream' ? 'Upstream' : label}</span></span>
 }
 
 // Batch bars by outcome into SVG paths so a large dashboard does not create
@@ -65,7 +66,7 @@ const sortOptions = ['Custom order','Name','IP address','Offline first','Highest
 const columns = ['Name','IP address','Offline first','Slowest first','Highest loss']
 const special = ['All devices','Favourites','Ungrouped']
 
-export function Inventory({table}:{table:boolean}) {
+export function Inventory({table,header}:{table:boolean,header?:HTMLDivElement|null}) {
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
   const stats = snapshot.stats ?? {}
@@ -387,9 +388,9 @@ export function Inventory({table}:{table:boolean}) {
     })
   }
 
-  return <div className="inventory" ref={scope} onKeyDown={keyDown} data-selecting={selecting}>
-    <div className="row spread">
-      <h2>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></h2>
+  const Heading=table?'h2':'h1'
+  const controls=<>
+      <Heading>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></Heading>
       {writable ? <form className="row inv-add" onSubmit={e=>{e.preventDefault();open.add(input,sourceGroup);setInput('')}}>
         <input aria-label="New targets" placeholder="IP address or hostname" value={input}
           disabled={blocked} onChange={e=>setInput(e.target.value)} onPaste={e=>{
@@ -401,14 +402,25 @@ export function Inventory({table}:{table:boolean}) {
           {allPaused?<Play/>:<Pause/>}{allPaused?'Resume all':'Pause all'}
         </button>}
       </form> : <small>Read only</small>}
-    </div>
+    </>
+  const {compactStatus}=prefs
+  const toggleLabel=compactStatus?'Show status names':'Hide status names'
+  return <div className="inventory" ref={scope} onKeyDown={keyDown} data-selecting={selecting}>
+    {table ? <div className="row spread">{controls}</div> : header && createPortal(controls,header)}
     {error && <strong>Last known readings · {new Date(snapshot.serverTime*1000).toLocaleString()}</strong>}
-    <div className="inv-summary" role="group" aria-label="Filter by status">
-      {(Object.keys(labels) as Status[]).map(status=>
-        <button key={status} aria-pressed={filter===status}
-          onClick={()=>filterBy(filter===status ? undefined : status)}>
-          <Badge status={status} summary/><b>{counts.get(status) ?? 0}</b>
-        </button>)}
+    <div className="inv-status">
+      <div className="inv-summary" id="status-filters" data-compact={compactStatus} role="group" aria-label="Filter by status">
+        {(Object.keys(labels) as Status[]).map(status=>
+          <button key={status} aria-pressed={filter===status}
+            onClick={()=>filterBy(filter===status ? undefined : status)}>
+            <Badge status={status} summary/><b>{counts.get(status) ?? 0}</b>
+          </button>)}
+      </div>
+      <button className="inv-fold" aria-label={toggleLabel} title={toggleLabel}
+        aria-controls="status-filters" aria-expanded={!compactStatus}
+        onClick={()=>updatePrefs({compactStatus:!compactStatus})}>
+        {compactStatus?<ChevronsDown/>:<ChevronsUp/>}
+      </button>
     </div>
     <div className="row inv-tools">
       <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>expand(!expanded)}>
