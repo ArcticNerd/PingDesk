@@ -1,7 +1,50 @@
 using System.Text.Json;
 
 static class AccuracyChecks {
+ static void PauseCoverage(string folder,Session actor){
+  var db=new Db(folder);
+  var d=new Target(1,"192.0.2.1","Pause",[],1);
+  var cfg=db.Save(db.State with{Devices=[d]},actor);
+  var t=Db.Time;
+  db.Append([new(1,t-101,5,"",1)]);
+  // Resume was committed but no new reading had completed when the service stopped.
+  using var c=db.Open();
+  void Insert(long a,long z,string reason){
+   using var q=c.Cmd("insert into monitoring_gaps values(1,$a,$z,0,$why)",("$a",a),("$z",z),("$why",reason));
+   q.ExecuteNonQuery();
+  }
+  using(var q=c.Cmd("insert into coverage_start values(1,$start)",("$start",t-200)))q.ExecuteNonQuery();
+  Insert(t-100,t-61,"Paused");
+  Insert(t-60,t-60,"Paused");
+  Insert(t-54,t-3,"Paused");
+  Summary Range(long a,long z)=>Readings.Read(c,cfg,d,a,z,10,false,default);
+  void Verify(){
+   if(Range(t-101,t-60) is not {Coverage:100,Sent:1,Unknown:false}||
+      Range(t-90,t-70) is not {Coverage:null,Scheduled:0,Unknown:false}||
+      Range(t-54,t-3).Bins.Any(b=>b.Unknown||b.P!=1))
+    throw new Exception("A service gap obscured an intentional pause");
+  }
+  Verify();
+  for(int i=0;i<2;i++){
+   new Db(folder).OnStart();
+   Verify();
+   if(!Range(t-59,t-55).Unknown||!Range(t-2,t-1).Unknown)
+    throw new Exception("Unexplained time adjacent to a pause must stay unknown");
+   using var q=c.Cmd(@"select count(*) from monitoring_gaps a join monitoring_gaps b
+    on a.id=b.id and a.rowid<>b.rowid and a.a<=b.z and b.a<=a.z
+    where a.reason='Service gap'");
+   if((long)q.ExecuteScalar()! !=0)throw new Exception("Restart added overlapping gaps");
+  }
+  // Overlap already stored by older builds must be interpreted without rewriting it.
+  Insert(t-100,t-1,"Service gap");
+  Verify();
+  if(!Range(t-59,t-55).Unknown)throw new Exception("A neighboring pause hid real uncertainty");
+  using(var q=c.Cmd("insert into clock_events(at,delta) values($at,-4000)",("$at",(t-76)*1000)))q.ExecuteNonQuery();
+  if(!Range(t-90,t-70).Unknown)throw new Exception("A pause masked an independent clock correction");
+  Console.WriteLine("PASS: repeated restarts preserve pauses, uncovered intervals, legacy overlaps and clock evidence");
+ }
  public static void Run(string folder,Session actor){
+  PauseCoverage(Path.Combine(folder,"paused"),actor);
   var db=new Db(folder);
   var targets=Enumerable.Range(1,12).Select(i=>new Target(i,$"192.0.2.{i}",$"Clock {i}",[],1,
    Limits:new(Consecutive:i is 1 or 5 or 6 or 7 or 8 or 9?1:i==11?100:3,Misses:i==8?1:100))).ToArray();
