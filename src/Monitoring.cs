@@ -381,6 +381,7 @@ class Summary {
    }
   }
 
+  List<(long,long)>? service=null;
   using var q=c.Cmd("select a,coalesce(z,$z),step,reason from monitoring_gaps where id=$i and a<=$z and (z is null or z>=$a) order by a",("$i",id),("$a",a),("$z",z));
   using var rows=q.ExecuteReader();
   while(rows.Read()){
@@ -393,6 +394,8 @@ class Summary {
     if(paused){
      gaps.Add((start,end,0));
      for(int i=Index(lo);i<=Index(end);i++)Bins[i].P=1;
+    }else if(rows.GetString(3)=="Service gap"){
+     (service??=[]).Add((lo,end));
     }else MarkUnknown(lo,end);
     continue;
    }
@@ -410,6 +413,12 @@ class Summary {
     Bins[i].Skipped+=points;
     next+=points*step;
    }
+  }
+  // Older databases may already contain overlapping service gaps. Leave
+  // raw evidence and independently recorded clock uncertainty intact.
+  if(service!=null){
+   var pauses=gaps.Where(g=>g.Step==0).Select(g=>(g.Start,g.End));
+   foreach(var (start,end) in GapRanges.Uncovered(service,pauses))MarkUnknown(start,end);
   }
  }
  void MarkUnknown(long start,long end){
