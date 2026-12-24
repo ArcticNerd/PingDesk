@@ -469,7 +469,7 @@ app.MapGet("/api/export",async (HttpContext c,string ids,long from,long to,strin
   ()=>Reports.ValidateSelection(db.State,list,from,to,Db.Time),zone);
 });
 app.MapGet("/api/activity",(int id,long? before)=>db.Activity(id,before??long.MaxValue));
-app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>{db.AddNote(entry,Actor(c));return Results.Ok(new{ok=true});});
+app.MapPost("/api/activity",(ActivityNote entry,HttpContext c)=>accounts.AddNote(c,Actor(c),entry));
 Reports.Map(app,db);
 RouteAccess.Validate(app);
 // The host can stop gracefully after a background fault. Signal failure to

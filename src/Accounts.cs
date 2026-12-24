@@ -50,6 +50,16 @@ class Accounts(Db db,bool allowRemoteSetup=false,TimeProvider? clock=null){
   }
   ctx.Response.Cookies.Delete(Cookie(ctx),new(){Secure=ctx.Request.IsHttps,Path="/"});
  }
+ public IResult AddNote(HttpContext context,Session actor,ActivityNote entry){
+  // Admission happened before the body was read. A role change or logout
+  // can win the write gate while the request waits.
+  lock(db.Gate){
+   if(actor.Role is not ("Operator" or "Admin")||!ReferenceEquals(Current(context),actor))
+    return Results.StatusCode(403);
+   db.AddNote(entry,actor);
+   return Results.Ok(new{ok=true});
+  }
+ }
  public object List(){
   using var c=db.Open();using var q=c.Cmd("select name,role from users order by name");using var r=q.ExecuteReader();
   List<User> users=[];while(r.Read())users.Add(new(r.GetString(0),r.GetString(1)));return users;

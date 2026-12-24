@@ -8,6 +8,12 @@ if(args is ["--accuracy"]){
  }finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();root.Delete(recursive:true);}
  return;
 }
+if(args is ["--note-authorization"]){
+ var root=Directory.CreateTempSubdirectory("PingDesk-notes-");
+ try{AccountChecks.NoteAuthorization(root.FullName);}
+ finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();root.Delete(recursive:true);}
+ return;
+}
 if(args is ["--backup-fault"]){await BackupFaultChecks.Run();return;}
 AccuracyChecks.Run(Path.Combine("work","qa","clock-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 LiveChecks.Run(Path.Combine("work","qa","live-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));

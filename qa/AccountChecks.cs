@@ -77,6 +77,36 @@ static class AccountChecks {
   public DateTimeOffset Now=DateTimeOffset.UtcNow;
   public override DateTimeOffset GetUtcNow()=>Now;
  }
+ public static void NoteAuthorization(string folder){
+  var db=new Db(folder);
+  var clock=new Clock();
+  var accounts=new Accounts(db,clock:clock);
+  var adminCtx=Authenticate(accounts,"owner",Password(),true);
+  var admin=accounts.Current(adminCtx)!;
+  db.Save(db.State with{Devices=[new Target(1,"192.0.2.1","Fixture",[])]},admin);
+  var password=Password();
+  Require(Status(accounts.Change(adminCtx,admin,new("writer","Operator",password,"create")))==200,"create writer");
+  var ctx=Authenticate(accounts,"writer",password);
+  var writer=accounts.Current(ctx)!;
+  var note=new ActivityNote(1,"fixture");
+  Require(Status(accounts.AddNote(ctx,writer,note))==200,"authorized note");
+  // Capture the admitted actor, then deterministically let each revocation
+  // complete before the pending request reaches the write gate.
+  accounts.Logout(ctx);
+  Require(Status(accounts.AddNote(ctx,writer,note))==403,"queued note after logout");
+  ctx=Authenticate(accounts,"writer",password);
+  writer=accounts.Current(ctx)!;
+  Require(Status(accounts.Change(adminCtx,admin,new("writer","Viewer")))==200,"demote operator");
+  Require(Status(accounts.AddNote(ctx,writer,note))==403,"queued note after demotion");
+  ctx=Authenticate(accounts,"writer",password);
+  Require(Status(accounts.AddNote(ctx,accounts.Current(ctx)!,note))==403,"viewer note");
+  clock.Now=clock.Now.AddDays(30);
+  Require(Status(accounts.AddNote(adminCtx,admin,note))==403,"expired note");
+  using var c=db.Open();
+  using var q=c.Cmd("select count(*) from device_activity where manual=1");
+  Require(q.ExecuteScalar() is 1L,"only the authorized note committed");
+  Console.WriteLine("PASS: note write revalidates session after logout, demotion and expiry");
+ }
  static void LoginRaceAndExpiry(string folder){
   var db=new Db(folder);
   var clock=new Clock();
@@ -187,6 +217,7 @@ static class AccountChecks {
  public static async Task Run(string folder){
   if(Environment.GetEnvironmentVariable("PINGDESK_LOGIN_BENCHMARK")=="1")await WriterLatency(Path.Combine(folder,"contention"));
   await Routes();
+  NoteAuthorization(Path.Combine(folder,"notes"));
   LoginRaceAndExpiry(Path.Combine(folder,"expiry"));
   await FirstConnection(Path.Combine(folder,"browser"));
   var db=new Db(folder);
