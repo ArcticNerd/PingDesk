@@ -201,6 +201,7 @@ class HistoryExpired():Exception("History changed or expired. Refresh to start a
 class Db {
  public readonly HistoryViews History=new(0);
  readonly object ordering=new();
+ internal long StartupHigh{get;}
  readonly Dictionary<int,long> resumedAfter=[];
  readonly Dictionary<int,ProbeSchedule> schedules=[];
  public ProbeSchedule? StartSchedule(Config cfg,Target d,int step){
@@ -541,7 +542,7 @@ class Db {
   var store=ValidateStore(db,allowEmpty:!existing);
   State=store.Settings??new(1,1,5,90,100,[],[]);
   if(maintenanceOnly)return;
-  high=store.High;
+  StartupHigh=high=store.High;
   Upgrade(db,store,prepared);
   anchorTick=observedTick=Environment.TickCount64;
   anchorUtc=observedUtc=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -814,6 +815,7 @@ class Db {
    }
   }
   tx.Commit();
+  Health.Devices.Clear();
  }
  static void ValidateName(string? name){if(string.IsNullOrWhiteSpace(name)||name.Length>96||name.Any(char.IsControl))throw new Invalid("Use a name of 1–96 printable characters.");}
  static void ValidateHost(string ip){
@@ -949,6 +951,7 @@ class Db {
    using var db=Open();using var tx=db.BeginTransaction();
    List<Sample> saved=[];
    List<Sample> live=[];
+   Dictionary<int,long> newest=[];
    int discarded=0;
    foreach(var p in samples){
     if(p.Committed)continue;
@@ -967,6 +970,12 @@ class Db {
     // A queued reading can outlive a pause and resume. Keep it in history without applying it to the current run.
     if(device.Paused||p.Sequence<=resumedAfter.GetValueOrDefault(p.Id))continue;
     live.Add(p);
+    // Late completions belong in history and can interrupt a streak, but
+    // must never rewind the current status, incident or freshness clock.
+    if(!newest.TryGetValue(p.Id,out long prior)&&Health.Devices.TryGetValue(p.Id,out var progress)
+       &&progress.Recent.Count>0)prior=progress.Recent[^1].Sequence;
+    if(p.Sequence<=prior)continue;
+    newest[p.Id]=p.Sequence;
     // Keep check errors in history without changing the last known status or any open incident.
     if(p.Rtt==null&&Sample.IsCheckError(p.Why))continue;
     q.CommandText=@"insert into status values($i,$t,$t,$r is not null,case when $r is not null then $t end,$r)
