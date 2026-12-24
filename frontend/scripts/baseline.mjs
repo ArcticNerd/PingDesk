@@ -15,8 +15,9 @@ const extra = git('ls-files','--others','--exclude-standard','--',...paths)
 assert.equal(extra,'','Unexpected untracked source')
 const embedded = process.argv.includes('--candidate')
 const files = originals.filter(p => !embedded || p !== 'src/index.html')
-git('diff','--exit-code',baseline,'--',...files)
-git('diff','--cached','--exit-code',baseline,'--',...files)
+const scope = embedded ? [...paths, ':(exclude)src/index.html'] : paths
+git('diff','--exit-code',baseline,'--',...scope)
+git('diff','--cached','--exit-code',baseline,'--',...scope)
 let exact = 0
 for (const row of tracked) {
   const file = row.slice(66)

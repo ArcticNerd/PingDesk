@@ -12,7 +12,7 @@ function ready({path, query}) {
   if (path === '/api/reports') return {json:{id}}
   if (path === status) return {json:{state:'ready',progress:100,name:'Fixture.pdf'}}
   if (path === status + '/file') return query.preview
-    ? {body:contents, contentType:'text/plain', headers:{'content-security-policy':"frame-ancestors 'self'"}}
+    ? {body:'<!doctype html><html lang="en"><title>Fixture</title><main>'+contents+'</main></html>', contentType:'text/html', headers:{'content-security-policy':"frame-ancestors 'self'"}}
     : {body:contents, contentType:'application/pdf', headers:{'Content-Disposition':'attachment; filename=Fixture.pdf'}}
 }
 

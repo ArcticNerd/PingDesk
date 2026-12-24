@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { strict as assert } from 'node:assert'
 import { after, before } from 'node:test'
-import { chromium } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
 import { AxeBuilder } from '@axe-core/playwright'
 
 let browser
@@ -12,7 +12,10 @@ const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src
 export function setupBrowser() {
   before(async () => {
     const channel = process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined)
-    browser = await chromium.launch({ channel })
+    const engine = process.env.BROWSER_ENGINE || 'chromium'
+    const driver = {chromium, firefox, webkit}[engine]
+    assert.ok(driver, 'Select chromium, firefox or webkit')
+    browser = await driver.launch(driver === chromium ? { channel } : {})
   })
   after(async () => browser?.close())
 }
@@ -57,14 +60,25 @@ export function snapshot(kinds = ['on', 'off', 'hold', 'error', 'stale', 'warn',
 // Supplying CSP on the document exercises the packaged host's inline asset constraints.
 export async function fixture(t, {
   state = snapshot(), width = 1366, height = 850, hash = '', logged = true, setup = false,
-  scheme = 'light', downloadFile, respond, clock = false, timezoneId = 'America/Halifax',
+  scheme = 'light', downloadFile, session, respond, clock = false, timezoneId = 'America/Halifax',
 } = {}) {
   let origin = 'http://dashboard.invalid'
   // Edge may bypass request interception for <a download>. In those tests,
   // bind an ephemeral loopback listener that serves exactly one synthetic file.
-  if (downloadFile) {
+  if (downloadFile || session) {
     const listener = createServer((req,res) => {
-      if (req.method !== 'GET' || req.url !== downloadFile.path) return res.writeHead(404).end()
+      if (session && req.url === '/api/state' && req.method === 'GET') {
+        session.cookie = req.headers.cookie
+        res.writeHead(200, {'Content-Type':'application/json'})
+        return res.end(JSON.stringify(state))
+      }
+      if (session && req.method === 'POST' && ['/api/login','/api/logout'].includes(req.url)) {
+        req.resume()
+        const value = req.url === '/api/login' ? 'mock' : '; Max-Age=0'
+        res.writeHead(200, {'Set-Cookie':'testSession='+value+'; HttpOnly; SameSite=Strict; Path=/', 'Content-Type':'application/json'})
+        return res.end('{"ok":true}')
+      }
+      if (req.method !== 'GET' || req.url !== downloadFile?.path) return res.writeHead(404).end()
       res.writeHead(200, { 'Content-Type': 'application/pdf',
         'Content-Disposition': 'attachment; filename=Fixture.pdf' })
       res.end(downloadFile.body)
@@ -113,6 +127,7 @@ export async function fixture(t, {
     const hit = { path, method, query: Object.fromEntries(url.searchParams), req, state }
     requests.push(hit)
     const reply = await respond?.(hit)
+    if (session && (reply === 'session' || path === '/api/state')) return route.continue()
     if (reply === 'abort') return route.abort()
     if (reply) return route.fulfill(reply)
     if (method === 'GET') switch (path) {

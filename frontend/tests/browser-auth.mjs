@@ -11,16 +11,17 @@ const passwordField = page => page.locator('input[type=password]').first()
 
 test('Sign-in handles a rejected login, sends cookies on state, then clears access at sign-out', async t => {
   let logged = false, attempts = 0
-  const { page, requests } = await fixture(t, { respond({ path }) {
+  const session = {}
+  const { page, requests } = await fixture(t, { session, respond({ path }) {
     if (path === '/api/who') return { json: { logged, setup: false, local: false } }
     if (path === '/api/login') {
       if (++attempts === 1) return { status: 400, json: { error: 'Check the username and password.' } }
       logged = true
-      return { json: { ok: true }, headers: { 'Set-Cookie': 'testSession=mock; HttpOnly; SameSite=Strict; Path=/' } }
+      return 'session'
     }
     if (path === '/api/logout') {
       logged = false
-      return { json: { ok: true }, headers: { 'Set-Cookie': 'testSession=; Max-Age=0; Path=/' } }
+      return 'session'
     }
   } })
   await signIn(page).waitFor()
@@ -37,8 +38,7 @@ test('Sign-in handles a rejected login, sends cookies on state, then clears acce
   await passwordField(page).press('Enter')
   const logout = page.getByRole('button', { name: 'Sign out' })
   await logout.waitFor()
-  const state = requests.find(r => r.path === '/api/state')
-  assert.match((await state.req.allHeaders()).cookie, /testSession=mock/)
+  assert.match(session.cookie, /testSession=mock/)
   assert.equal(await page.evaluate(() => document.cookie), '')
   assert.equal(attempts, 2)
   await logout.click()

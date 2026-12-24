@@ -7,11 +7,11 @@ function wrapFocus(event:KeyboardEvent<HTMLDialogElement>){
   const node=event.currentTarget
   const stops=[...node.querySelectorAll<HTMLElement>('a[href],input,button,select,textarea,summary,[tabindex]')]
     .filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[inert]')&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible')
-  const first=stops[0],last=stops.at(-1)
-  if(document.activeElement===(event.shiftKey?first:last)){
-    event.preventDefault()
-    ;(event.shiftKey?last:first)?.focus()
-  }
+  if(!stops.length)return
+  const index=stops.indexOf(document.activeElement as HTMLElement)
+  const next=index<0?0:(index+(event.shiftKey?-1:1)+stops.length)%stops.length
+  event.preventDefault()
+  stops[next].focus()
 }
 
 export function Dialog({title,children,close,wide=false,active=true}:{active?:boolean,title:string,children:ReactNode,close:()=>void,wide?:boolean}){
