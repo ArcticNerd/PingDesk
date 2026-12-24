@@ -11,8 +11,6 @@ import {type Device,type Metric,type Series,effective} from './model'
 import {useDesk} from './desk'
 import {Dialog,Feedback} from './ui'
 import {Chart,local,ms} from './Chart'
-import {Timeline} from './Timeline'
-import {RecordedStatus} from './RecordedStatus'
 import './detail.css'
 
 const day=86400
@@ -48,7 +46,6 @@ function Viewer({device}:{device:Device}){
     const tab=requested&&Object.hasOwn(tabs,requested)?requested as Tab:'graph'
     return {duration:fixed?end-Math.max(a,now-config.keep*day)+1:tab==='graph'?300:day,end,tab,current:false,compare:[]}
   })
-  const [seeking,setSeeking]=useState(false)
   const [expanded,expand]=useState(false)
   const [dialog,setDialog]=useState<'period'|'compare'|null>(params.get('custom')==='1'?'period':null)
   const inspect=useRef(false), last=useRef(0)
@@ -58,20 +55,12 @@ function Viewer({device}:{device:Device}){
   const stats=tab==='stats',ids=devices.map(d=>d.id)
   const lo=now-config.keep*day
   const to=end||now, from=Math.max(lo,to-duration+1)
-  const expired=to<lo
-  // Immediate playhead feedback, one cancellable read after movement settles.
-  useEffect(()=>{
-    if(!seeking)return
-    const timer=setTimeout(()=>setSeeking(false),180)
-    return ()=>clearTimeout(timer)
-  },[seeking,duration,end])
-  const recent=useRef(new Map<string,{at:number,rows:Series[]}>())
   const active=snapshot.stats[device.id], status=error?'Stale':device.paused?'Paused':active?statuses[active.kind]:'Pending'
   // One query owns all tracks. Never mix an old comparison or period with a new selection.
   const hasRead=useRef(new Set<string>())
   const series=useQuery({
-    queryKey:seeking?['timeline-pending']:['period',config.revision,ids,tab,current,duration,end,pin],
-    enabled:!seeking&&!expired&&(tab==='graph'||stats), gcTime:0,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
+    queryKey:['period',config.revision,ids,tab,current,duration,end,pin],
+    enabled:tab==='graph'||stats, gcTime:0,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
     queryFn:async({signal,queryKey})=>{
       const retire=new AbortController()
       const abort=AbortSignal.any([signal,retire.signal,AbortSignal.timeout(120000)])
@@ -80,10 +69,6 @@ function Viewer({device}:{device:Device}){
       const slots=stats?1:Math.max(1,Math.min(devices.length>1?700:600,Math.ceil((range.to-range.from+1)/step)))
       last.current=performance.now()
       try{
-        // Never cache an active tail where probes may still be in flight.
-        const key=end&&end<=now-60&&!stats?JSON.stringify([config.revision,ids,current,range,slots]):''
-        const cached=key&&recent.current.get(key)
-        if(cached&&last.current-cached.at<30000)return cached.rows
         const rows:Series[]=[]
         for(let i=0;i<devices.length;i+=2){
           abort.throwIfAborted()
@@ -99,21 +84,7 @@ function Viewer({device}:{device:Device}){
           if(rows.some(s=>s.from!==rows[0].from||s.to!==rows[0].to))throw Error('Comparison devices returned different periods. Refresh or choose a shorter period.')
         }
         abort.throwIfAborted()
-        if(end&&(rows[0].to!==end||rows[0].from<range.from||rows[0].from>rows[0].to))
-          throw Error('The selected period is no longer available. Choose a period in retained history.')
         hasRead.current=new Set([JSON.stringify(queryKey)])
-        if(key&&rows.every(s=>s.outages.length<=500&&s.m.thresholds.length<=500)){
-          const cache=recent.current
-          cache.delete(key)
-          cache.set(key,{at:performance.now(),rows})
-          let tracks=0
-          for(const entry of cache.values())tracks+=entry.rows.length
-          for(const [old,entry] of cache){
-            if(tracks<=8)break
-            cache.delete(old)
-            tracks-=entry.rows.length
-          }
-        }
         return rows
       }finally{retire.abort()}
     }
@@ -131,7 +102,7 @@ function Viewer({device}:{device:Device}){
   useEffect(()=>{
     if(others.length!==compare.length)select(s=>({...s,compare:others.map(d=>d.id)}))
   },[others.length,compare.length])
-  const primary=expired?undefined:series.data?.[0]
+  const primary=series.data?.[0]
   const isList=tab==='history'||tab==='outages'
   const shown=primary??listed??{from,to}
   const pinned=end!==0||(listed?.pinned??(tab==='history'&&frozen))
@@ -142,7 +113,6 @@ function Viewer({device}:{device:Device}){
   function change(patch:Partial<Selection>){
     inspect.current=false
     if(patch.tab===tab)return
-    setSeeking(false)
     if(patch.current!==undefined&&listed?.pinned){
       patch={...patch,end:listed.to,duration:listed.to-listed.from+1}
     }
@@ -157,13 +127,6 @@ function Viewer({device}:{device:Device}){
     setListed(null)
     select(s=>({...s,pin:undefined,...patch}))
     setDialog(null)
-  }
-  function seek(target:number,span:number){
-    const next=target?Math.max(lo,Math.min(now,Math.round(target))):0
-    const width=Math.max(1,Math.min(config.keep*day,Math.round(span)))
-    if(next===end&&width===duration)return
-    change({end:next,duration:width})
-    setSeeking(next!==0)
   }
   function zoom(from:number,to:number){change({duration:to-from+1,end:to})}
   function onInspect(start:number,finish:number){
@@ -211,29 +174,26 @@ function Viewer({device}:{device:Device}){
         </select>}
       </div>
       <div className="row period-controls">
-        {tab!=='graph'&&presets.filter(([n])=>n<=day*config.keep).map(([n,label])=>
+        {presets.filter(([n])=>n<=day*config.keep).map(([n,label])=>
           <button key={n} aria-pressed={!end&&duration===n} onClick={()=>change({duration:n,end:0})}>{label}</button>)}
         <button aria-pressed={!!end} onClick={()=>setDialog('period')}><CalendarDays/>Custom</button>
+      </div>
+      <div className="row period-controls">
         <button aria-label="Previous period" disabled={shown.from<=lo} onClick={()=>change({end:shown.from-1})}><ChevronLeft/></button>
         <button aria-label="Next period" disabled={!pinned} onClick={()=>change({end:shown.to+duration>=now?0:shown.to+duration})}><ChevronRight/></button>
         <button title="Select date and time" onClick={()=>setDialog('period')}>{local(shown.from)} – {local(shown.to)}</button>
-        {tab!=='graph'&&<button aria-pressed={!pinned} onClick={()=>change({end:0})}>{pinned?'Go live':'Live'}</button>}
+        <button aria-pressed={!pinned} onClick={()=>change({end:0,duration:tab==='graph'?300:duration})}>{pinned?'Go live':'Live'}</button>
         {tab==='graph'&&<button className="icon" aria-label={expanded?'Restore panel':'Maximize panel'} onClick={()=>expand(!expanded)}>
           {expanded?<Minimize2/>:<Maximize2/>}
         </button>}
       </div>
-      {tab==='graph'&&<Timeline key={[config.revision,device.id,current].join('/')} series={primary}
-        from={shown.from} to={shown.to} duration={duration} live={!end} now={now} lo={lo}
-        onSeek={seek} onLive={()=>change({end:0,duration:300})}/>}
-      {expired&&<Feedback error="This selection is outside retained history. Choose another time or go live."/>}
       {series.error&&<Feedback error={'Period refresh failed · '+series.error.message} retry={()=>series.refetch({cancelRefetch:false})}/>}
-      {!expired&&tab==='history'&&<History key={listKey} {...listProps} frozen={frozen} criteria={criteria} change={filter}/>}
-      {!expired&&tab==='outages'&&<Outages key={listKey} {...listProps}/>}
-      {!expired&&!isList&&series.isPending&&<div className={tab==='graph'?'loading-graph':''}><Feedback/></div>}
+      {tab==='history'&&<History key={listKey} {...listProps} frozen={frozen} criteria={criteria} change={filter}/>}
+      {tab==='outages'&&<Outages key={listKey} {...listProps}/>}
+      {!isList&&series.isPending&&<Feedback/>}
       {primary&&series.data&&<>
         <small>Period updated {new Date(series.dataUpdatedAt).toLocaleTimeString()} · Times shown in local time</small>
         {tab==='graph'?<>
-          {!!end&&<RecordedStatus series={primary}/>}
           <div className={expanded?'plot-expanded':''}>
             <Chart png={()=>exportView('png')} devices={devices} series={series.data} zoom={zoom} inspect={v=>{inspect.current=v}}/>
           </div>
