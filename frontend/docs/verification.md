@@ -191,6 +191,36 @@ passed nine focused browser-header tests each, including the phone menu,
 Edge also passed six viewport sizes with 63 synthetic devices and forward
 and reverse keyboard traversal on Dashboard and Devices.
 
+## Historical timeline
+
+Windows candidate b912f17 embeds AE6B323A. `pnpm build` and `pnpm test`
+passed all 89 frontend tests. The first integration run had one failure
+because the old previous/next test expected a duplicate network read.
+The revised test asserts identical displayed bounds, reuse without a read
+and a fresh request at those bounds after changing threshold basis.
+Independent QA ran `node --test --test-concurrency=1 --test-timeout=30000
+tests/browser-timeline.mjs` and the preset test from browser-monitor.mjs
+on Edge, Firefox and WebKit. All 21 passed. Coverage includes drag, wheel,
+keyboard, DST fall-back, rapidly superseded requests, comparison limits,
+Live polling, outages and missing data. SVG positions were checked against
+fixture timestamps. Synthetic widths included 320 px. A long UTC offset
+can wrap at that width.
+
+`frontend/scripts/package-candidate.ps1 -Target win-x64` and
+`node frontend/scripts/loopback.mjs <exe>` passed. A separate disposable
+Windows instance used three loopback targets, 74,232 synthetic probes and
+72 closed incidents over three days. Edge exercised normal sign-in, a direct
+historical link and Dashboard to device navigation. The known peak was
+396.06 ms. Exact fixture timestamps distinguished timeouts, local errors,
+pauses, skipped checks and unknown coverage. An initial drag probe assumed
+the cursor was at 75% even near the recording edge. Measuring its real
+position let the test hit the intended outage. Zoom retained the new end.
+Comparison, ping history, outages, statistics, an empty older window and
+automatic Live advancement all passed. A seven-day view used 600 bins.
+This was a functionality check with three days of data. Multi-year throughput,
+physical touch devices and native Linux packaging were not tested here.
+All 51 baseline inputs stayed byte-identical.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,
