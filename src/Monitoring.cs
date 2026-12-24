@@ -12,7 +12,24 @@ sealed class SchedulerHealth {
  public sealed class Progress {
   public long Due,Started,Completed,Saved,DelayMs,Skipped;
   public long LastTick=Environment.TickCount64;
-  public Progress Copy()=>(Progress)MemberwiseClone();
+  // Only committed, post-resume observations. Db.Gate protects both updates and
+  // snapshot copies. The maximum configurable streak is 100 observations.
+  public List<Sample> Recent{get;private set;}=[];
+  public Progress Copy(){
+   var copy=(Progress)MemberwiseClone();
+   copy.Recent=[..Recent];
+   return copy;
+  }
+  public void Record(Sample p){
+   int i=Recent.Count;
+   while(i>0&&Recent[i-1].Sequence>p.Sequence)i--;
+   if(i==Recent.Count){
+    Interlocked.Exchange(ref Saved,p.At);
+    Interlocked.Exchange(ref LastTick,p.Tick);
+   }
+   Recent.Insert(i,p);
+   if(Recent.Count>100)Recent.RemoveAt(0);
+  }
   public bool Stale(int step,int timeout)=>(Environment.TickCount64-Interlocked.Read(ref LastTick))/1000.0>step+Math.Max(8,timeout/1000+3);
  }
  public readonly System.Collections.Concurrent.ConcurrentDictionary<int,Progress> Devices=new();
@@ -33,7 +50,7 @@ sealed class SchedulerHealth {
   Interlocked.Add(ref Skipped,slots);
  }
  public void Saved(Sample p){
-  if(Devices.TryGetValue(p.Id,out var progress)){Interlocked.Exchange(ref progress.Saved,p.At);Interlocked.Exchange(ref progress.LastTick,p.Tick);}
+  Devices.GetOrAdd(p.Id,_=>new()).Record(p);
  }
  public void Watch(Config cfg){
   var active=cfg.Devices.Where(d=>!d.Paused).ToDictionary(d=>d.Id);
@@ -588,9 +605,7 @@ static class Readings {
   Summary m=new(a,z,slots,stats);
   m.ReadGaps(c,d.Id,a,z,ct);
   overlay?.ReadGaps(c,d.Id,a,z,ct);
-  (long Seq,long At,double? Value,string Why) latest=(long.MinValue,0,null,""),activeLatest=latest;
-  long lastSuccess=0;
-  bool reordered=false;
+  (long Seq,long At,double? Value,string Why) latest=(long.MinValue,0,null,"");
   using var q=Query(c,d.Id,a,z);using var rd=q.ExecuteReader();
   var history=new PolicyHistory(c,cfg,d,current,live,ct);
   if(!live)m.Thresholds=history.Range(a,z);
@@ -604,66 +619,53 @@ static class Readings {
    m.Add(at,value,why,step,point,ms);
    overlay?.Add(at,value,why,step,point,ms);
    if(sequence>latest.Seq)latest=(sequence,at,value,why);
-   else reordered=true;
-   if(value.HasValue)lastSuccess=Math.Max(lastSuccess,sequence);
-   if(active!=null&&sequence>resumedAfter){
-    active.Add(at,value,why,step,point);
-    if(sequence>activeLatest.Seq)activeLatest=(sequence,at,value,why);
-   }
+   if(active!=null&&sequence>resumedAfter)active.Add(at,value,why,step,point,ms);
   }
   rd.Close();
   ct.ThrowIfCancellationRequested();
   (m.Last,m.Value,m.Why)=(latest.At,latest.Value,latest.Why);
-  if(active!=null)(active.Last,active.Value,active.Why)=(activeLatest.At,activeLatest.Value,activeLatest.Why);
-  if(live){
-   // The indexed UTC scan keeps the bins chronological. Only a clock reversal
-   // needs a second pass for failures acquired after the last active reply.
-   var run=active??m;
-   if(reordered&&run.Lost>0&&run.Success>0){
-    using var losses=Query(c,d.Id,a,z,tail:"and seq>$after and r is null");
-    losses.Parameters.AddWithValue("$after",lastSuccess);
-    using var rows=losses.ExecuteReader();
-    run.Miss=0;
-    while(rows.Read()){
-     ct.ThrowIfCancellationRequested();
-     if(!Sample.IsCheckError(rows.GetString(2)))run.Miss++;
-    }
-   }
-   m.Miss=run.Miss;
-  }
-
   if(stats)m.FinishStats(c,d.Id,a,z,ct);
   return m;
  }
- static string LiveAlert(SqliteConnection c,int id,long start,long t,long cutoff,Limits policy,double? loss){
-  string ReadRun(long from,out bool complete){
-   using var query=c.Cmd("select r,reason from samples where id=$id and t between $a and $z and seq>$seq order by seq desc limit $limit",
-    ("$id",id),("$a",from),("$z",t),("$seq",cutoff),("$limit",policy.Consecutive));
-   using var rows=query.ExecuteReader();
-   bool warning=true,critical=true,failed=true;
-   int count=0;
-   while(rows.Read()){
-    count++;
-    if(rows.IsDBNull(0)){
-     warning=critical=false;
-     failed&=!Sample.IsCheckError(rows.GetString(1));
-    }else{
-     double value=rows.GetDouble(0);
-     warning&=value>policy.Warn;
-     critical&=value>policy.Critical;
-     failed=false;
-    }
-    if(!warning&&!failed){complete=true;return "on";}
-   }
-   complete=count==policy.Consecutive;
-   if(!complete)return "on";
-   return critical||(failed&&loss>=policy.LossCritical)?"critical":warning||(failed&&loss>=policy.Loss)?"warn":"on";
+ // Use reservation order and elapsed time for live decisions. UTC only
+ // selects the chart, its rolling loss denominator and historical reports.
+ static string LiveAlert(SqliteConnection c,int id,SchedulerHealth.Progress progress,Limits policy,
+                         double? loss,long t,long cutoff,long startupHigh){
+  var recent=progress.Recent;
+  var last=recent[^1];
+  bool network=last.Rtt==null,critical=true;
+  int remaining=policy.Consecutive;
+  long horizon=Math.Max(300,(policy.Consecutive+1L)*policy.Interval+5);
+  bool Continues(double? rtt,string reason){
+   if(network)return rtt==null&&!Sample.IsCheckError(reason);
+   critical&=rtt>policy.Critical;
+   return rtt>policy.Warn;
   }
-
-  var result=ReadRun(start,out var complete);
-  // A slow device may need readings older than the existing live chart and loss window.
-  long earlier=t-(policy.Consecutive+1L)*policy.Interval-5;
-  return !complete&&earlier<start?ReadRun(earlier,out _):result;
+  for(int i=recent.Count-1;i>=0&&remaining>0;i--){
+   var p=recent[i];
+   if(Environment.TickCount64-p.Tick>horizon*1000||!Continues(p.Rtt,p.Why))return "on";
+   remaining--;
+  }
+  // Bridge a normal restart for slow devices. Pre-start samples cannot set
+  // freshness or the current value. Stop on displaced or unordered evidence.
+  if(remaining>0&&startupHigh>cutoff){
+   using var q=c.Cmd(@"select seq,t,r,reason from samples where id=$id and t>=$a
+    order by t desc,seq desc limit 100",("$id",id),("$a",t-horizon));
+   using var rows=q.ExecuteReader();
+   long previous=recent[0].Sequence;
+   while(remaining>0&&rows.Read()){
+    long seq=rows.GetInt64(0);
+    if(seq>startupHigh)continue;
+    if(seq<=cutoff||seq>=previous||rows.GetInt64(1)>recent[0].At)return "on";
+    if(!Continues(rows.IsDBNull(2)?null:rows.GetDouble(2),rows.GetString(3)))return "on";
+    previous=seq;
+    remaining--;
+   }
+  }
+  if(remaining>0)return "on";
+  if(!network)return critical?"critical":"warn";
+  if(loss==null)return "hold";
+  return loss>=policy.LossCritical?"critical":loss>=policy.Loss?"warn":"on";
  }
  public static object Snapshot(Db db,Session user,CancellationToken ct){
   ct.ThrowIfCancellationRequested();
@@ -679,20 +681,25 @@ static class Readings {
    Summary? active=!d.Paused&&cutoff>0?new(start,t,1):null;
    var m=Read(c,s,d,start,t,60,false,ct,current:true,live:true,active:active,resumedAfter:cutoff);
    var current=active??m;
-   (m.Last,m.Value,m.Why)=(current.Last,current.Value,current.Why);
-   using var q=c.Cmd("select since,last,good,prev,rtt,(select lost from incidents where id=$i and z is null and ended is null) from status where id=$i",("$i",d.Id));using var r=q.ExecuteReader();
-   m.Since=t;
-   var checkError=!d.Paused&&Sample.IsCheckError(m.Why)&&t-m.Last<=step+Math.Max(8,policy.Timeout/1000+3);
-   if(r.Read()&&!d.Paused){
-    m.Since=r.GetInt64(0);
-    if(!r.IsDBNull(3)&&current.Success==0){m.Previous=r.GetInt64(3);m.PreviousValue=r.GetDouble(4);}
-    m.Kind=t-r.GetInt64(1)>step+Math.Max(8,policy.Timeout/1000+3)?"hold":
-     r.GetInt32(2)==0&&!r.IsDBNull(5)&&r.GetInt32(5)>=policy.Misses?"off":
-     checkError?"error":current.Value<=policy.Warn?"on":LiveAlert(c,d.Id,start,t,cutoff,policy,current.Loss);
-   }
-   if(checkError)m.Kind="error";
+   (m.Last,m.Value,m.Why,m.Miss,m.Since)=(0,null,"",0,t);
    if(!d.Paused&&tracking.TryGetValue(d.Id,out var progress)){
     m.Tracking=new{due=progress.Due,started=progress.Started,completed=progress.Completed,saved=progress.Saved,delayMs=progress.DelayMs,skipped=progress.Skipped};
+    if(progress.Recent.Count>0){
+     var last=progress.Recent[^1];
+     (m.Last,m.Value,m.Why)=(last.At,last.Rtt,last.Why);
+     using var q=c.Cmd("select since,good,prev,rtt,(select lost from incidents where id=$i and z is null and ended is null) from status where id=$i",("$i",d.Id));
+     using var r=q.ExecuteReader();
+     bool known=r.Read();
+     if(known){
+      m.Since=r.GetInt64(0);
+      if(!r.IsDBNull(2)&&current.Success==0){m.Previous=r.GetInt64(2);m.PreviousValue=r.GetDouble(3);}
+      if(r.GetInt32(1)==0&&!r.IsDBNull(4))m.Miss=r.GetInt32(4);
+     }
+     r.Close();
+     m.Kind=Sample.IsCheckError(m.Why)?"error":!known?"hold":
+      m.Miss>=policy.Misses?"off":last.Rtt<=policy.Warn?"on":
+      LiveAlert(c,d.Id,progress,policy,current.Loss,t,cutoff,db.StartupHigh);
+    }
     if(progress.Stale(step,policy.Timeout))m.Kind="stale";
    }
    stats.Add(d.Id,m);
