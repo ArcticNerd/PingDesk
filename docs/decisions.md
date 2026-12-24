@@ -416,3 +416,28 @@ for non-UTC timestamps and filesystem-safe names for downloads.
 Keep range inputs in the browser's local time and persist instants as before.
 This preserves the selected readings across formats and avoids changing
 existing clients that omit the time zone and expect UTC.
+
+## 033 · Separate live evidence from the chart window
+
+The sequence assigned at probe reservation orders results. Publish the
+last 100 committed outcomes per device after the database transaction and
+copy them under the same gate as the pinned dashboard snapshot. This
+matches the maximum alert count and avoids sorting the retention period.
+Check freshness against the monotonic start tick. An older completion may
+interrupt a streak but cannot rewind the last committed reading or status.
+
+A UTC window cannot reliably reconstruct the current sequence after a clock
+step. A fresh service run starts pending, with a new alert streak. This
+supersedes cross-restart lookback in decision 022. Slow devices may take
+longer to alert after a restart. The rolling loss denominator still comes
+from eligible readings in the selected UTC window. If a qualifying loss
+streak cannot be evaluated against that window, prefer pending to a wrong
+rate classification. Offline still has its independent incident threshold.
+
+## 034 · Keep intentional pauses separate from inferred downtime
+
+Use inclusive second ranges. On restart fill only the portions between the
+last sample and startup that lack a recorded pause or service gap. At read
+time subtract pauses from overlapping service gaps produced by earlier
+versions. Preserve separate clock adjustments, uncertainty and loss records.
+No database migration or historical rewrite is required.

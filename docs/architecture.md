@@ -62,13 +62,15 @@ is released before the per-device scans. The read transaction ends before
 HTTP serialization. Scheduler progress is sampled telemetry. A completed
 check can still be waiting in the writer queue.
 
-Live status uses reservation order for the last reading and failure streak,
-including when UTC moves backward inside the rolling window. Historical
-bins remain in UTC. The browser updates current status and scheduler details
+Live status uses a bounded copy of the latest committed readings in reservation
+order, even when UTC moves outside the rolling chart. Freshness uses the
+monotonic start tick. Each device retains at most 100 active observations.
+Historical bins and the rolling loss percentage remain in UTC. The browser updates current status and scheduler details
 even when the selected chart dates are fixed. Warning and critical require
 an active acquisition streak under the current effective policy. The bounded
 lookback can extend beyond the rolling chart for slow schedules. Offline
-uses its own miss count. See [decision 022](decisions.md). A change of signed-in user or
+uses its own miss count. A restart, removal or pause clears the live streak.
+See [decisions 022 and 033](decisions.md). A change of signed-in user or
 role reloads the dashboard and user preferences. Detail requests share one
 pending refresh and are cancelled on navigation. See [decision 018](decisions.md).
 
@@ -96,6 +98,9 @@ scheduled slots. Paused periods, service gaps, and clock adjustments are tracked
 separately from readings. The coverage reader associates pauses and skipped
 slots with the affected interval. It estimates missing slots by nearest cadence
 and allows an extra 999 ms when a timestamp lacks a fraction.
+Startup subtracts documented pauses and existing downtime from inferred
+service gaps. When reading older overlaps, only the portion of a service gap
+outside a pause can mark coverage unknown. Raw rows are kept.
 Legacy or unexplained gaps and recorded clock shifts can make coverage unknown.
 Known coverage equals 100 × (replies + network failures) / (replies + network
 failures + check errors + skipped slots + collisions). Each network failure

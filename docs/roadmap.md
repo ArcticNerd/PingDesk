@@ -3,6 +3,23 @@
 [PingDesk v1.3.7](releases/v1.3.7.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## Development · December 23 core audit
+
+These identifiers refer to the December 23 core audit. The original phased
+audit below uses a separate numbering scheme. See the
+[repair evidence and release checks](accuracy-repairs.md).
+
+| Priority | Core audit | Development work |
+| --- | --- | --- |
+| P1 | T01 / H01 | Keep current latency, errors and streaks in acquisition order across clock changes. |
+| P1 | T02 / M01 | Preserve paused intervals across restarts and read older overlaps safely. |
+| P1 | T03 / M03 | Reject malformed historical policies in backup copies and identify limited legacy inspection. |
+| P1 | T05 / M09 | Revalidate activity-note authorization when the write acquires the database gate. |
+| P1 | T06 / M10 | Bound a stalled settings save and reconcile its outcome without replaying it. |
+| P1 deferred | T04 / H02 | Measure startup and upgrade time with large databases on isolated hardware after endurance qualification. |
+| P2 open | T07 / M02 | Reconcile sub-period jitter with independent evidence of scheduled slots. |
+| P2 open | T12 / M13 | Disambiguate an edited local time during a repeated daylight-saving hour. |
+
 ## v1.3.7 · Export time zones
 
 - Default to the browser zone and support UTC and custom output with unchanged
