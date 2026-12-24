@@ -45,6 +45,11 @@ th{color:var(--muted);font-size:.9rem;background:var(--bg);font-weight:600}
 .rail{display:flex;position:sticky;top:0;flex-direction:column;gap:20px;height:100dvh;overflow:auto;background:var(--rail);color:var(--railtext);padding:0 12px 16px}
 .brand{font-size:1.42rem;display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.6px;color:white;padding:0 12px;min-height:68px}
 .brand svg.lucide{color:#5df0d5;width:30px;height:30px;stroke-width:2.4}
+a.brand{text-decoration:none;border-radius:7px}
+a.brand:focus-visible{outline-offset:-3px}
+.rail a.brand:hover{color:#7ef4de}
+dialog a.brand{color:var(--text);min-height:44px;padding:0}
+dialog a.brand svg.lucide,dialog a.brand:hover{color:var(--accent)}
 nav{display:grid;gap:5px}
 nav a,.rail .collapse{display:flex;align-items:center;justify-content:start;gap:13px;text-decoration:none;color:inherit;padding:11px 14px;border-radius:7px;font-weight:500}
 nav a.active,nav a:hover{color:var(--accent);background:var(--soft)}

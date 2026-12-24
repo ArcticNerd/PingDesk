@@ -60,6 +60,10 @@ site data restores the compact default.
 
 ## Dashboard groups
 
+Click the PingDesk name or icon to return to All devices from the sidebar
+or mobile menu. This also clears the current group, filters, search and
+selection when already on Dashboard. Saved preferences are preserved.
+
 The expanded desktop sidebar shows All devices, Favourites, named groups and
 Ungrouped directly below Dashboard. Names use an ellipsis when space runs out.
 Hover to read the full name. Group counts and offline counts stay visible.

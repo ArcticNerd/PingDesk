@@ -1,6 +1,6 @@
 import {Fragment,useEffect,useState,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {HashRouter,NavLink,Routes,Route,Navigate,useLocation,matchPath} from 'react-router'
+import {HashRouter,Link,NavLink,Routes,Route,Navigate,useLocation,matchPath} from 'react-router'
 import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query'
 import {Activity,LayoutDashboard,Server,TriangleAlert,ChartNoAxesCombined,Settings2,HardDrive,Menu,
   PanelLeftClose,PanelLeftOpen,Moon,Sun,RefreshCw,LogOut} from 'lucide-react'
@@ -54,12 +54,15 @@ function Shell(){
     open(false)
     main.current?.focus({preventScroll:true})
     window.scrollTo(0,0)
-  },[location.pathname])
+  },[location.key])
   if(!snapshot)return <main><Feedback error={error} retry={refresh}/></main>
   const pages=links.filter(([name])=>name!=='System'||snapshot.role==='Admin')
   const heading=pages.find(([,path])=>path===location.pathname)?.[0]??'Devices'
   const dashboard=matchPath('/',location.pathname)
   const inventory=dashboard||matchPath('/devices',location.pathname)
+  const brand=<Link to="/" className="brand" aria-label="PingDesk" title="Return to dashboard">
+    <Activity/><span>PingDesk</span>
+  </Link>
   const navigation=<nav aria-label="Main">{pages.map(([label,path,Icon])=>
     <Fragment key={path}>
       <NavLink to={path} title={label} aria-label={label} onClick={()=>open(false)}>
@@ -76,13 +79,13 @@ function Shell(){
   return <div className={'app'+(collapsed?' collapsed':'')}>
     <a href="#workspace" className="skip" onClick={e=>{e.preventDefault();main.current?.focus()}}>Skip navigation</a>
     <aside className="rail">
-      <div className="brand"><Activity/><span>PingDesk</span></div>
+      {brand}
       {navigation}
       <button className="collapse" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
         {collapsed?<PanelLeftOpen/>:<PanelLeftClose/>}<span>Collapse</span>
       </button>
     </aside>
-    {mobile&&narrow&&<Dialog title="Navigation" close={()=>open(false)}>{navigation}</Dialog>}
+    {mobile&&narrow&&<Dialog title={brand} close={()=>open(false)}>{navigation}</Dialog>}
     <div className="body">
       <header className="row">
         <button onClickCapture={e=>e.currentTarget.focus()} aria-label="Open navigation" className="icon mobile" onClick={()=>open(true)}><Menu/></button>
@@ -97,7 +100,7 @@ function Shell(){
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
         <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><ReportProvider><Routes>
-          <Route path="/" element={<Inventory table={false} header={dashboardHeader} groupRail={groupRail}/>}/>
+          <Route path="/" element={<Inventory key={location.key} table={false} header={dashboardHeader} groupRail={groupRail}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
           <Route path="/devices" element={<Inventory table header={dashboardHeader}/>}/>
           <Route path="/settings" element={<Settings/>}/>

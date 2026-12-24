@@ -214,6 +214,16 @@ copying the recovery page to `src/index.html` restored the original checksum.
 The .NET Release build and all 23 legacy checks in `qa/dashboard.cjs` passed
 with installed Edge and synthetic fixtures.
 
+## PingDesk home link
+
+On Windows, `pnpm build` and all 78 checks in `pnpm test` passed.
+Independent WebKit and Firefox runs each passed all eight tests in
+`tests/browser.mjs`, including the expanded sidebar, keyboard activation
+of the collapsed icon, clearing a filtered selection and closing the
+mobile menu. Navigation issued only GET requests against synthetic data.
+A separate device-detail check covered Admin, Operator and Viewer at
+1366, 940 and 320 px respectively, including Back without a page reload.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

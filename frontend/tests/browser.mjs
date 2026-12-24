@@ -7,6 +7,39 @@ const nav = (page, name) => page.getByRole('navigation').getByRole('link', { nam
 const button = (page, name) => page.getByRole('button', { name })
 const current = (page, name) => nav(page, name).and(page.locator('[aria-current="page"]')).waitFor()
 const theme = page => page.getByRole('main').evaluate(node => getComputedStyle(node).color)
+const brand = root => root.getByRole('link', { name: 'PingDesk', exact: true })
+
+test('PingDesk returns home, resets the current Dashboard and works as a collapsed icon', async t => {
+  const { page, requests } = await fixture(t, { hash: '#/settings' })
+  const all = page.getByRole('heading', { level: 1, name: /All devices.*8 of 8/ })
+  await current(page, 'Settings')
+  await brand(page).click()
+  await current(page, 'Dashboard')
+  await all.waitFor()
+  assert.equal(new URL(page.url()).hash, '#/')
+
+  await page.getByRole('region', { name: 'Device groups' }).getByRole('button', { name: /^Lab/ }).click()
+  await page.getByRole('searchbox').fill('device1.invalid')
+  await page.getByRole('heading', { level: 1, name: /Lab.*1 of 8/ }).waitFor()
+  await button(page, /^Select$/).click()
+  await button(page, /^Select filtered$/).click()
+  await page.getByText('1 selected', { exact: true }).waitFor()
+  await brand(page).click()
+  await all.waitFor()
+  assert.equal(await page.getByRole('searchbox').inputValue(), '')
+  assert.equal(await page.getByRole('article').count(), 8)
+  await button(page, /^Select$/).waitFor()
+
+  await button(page, /^Collapse sidebar$/).click()
+  await nav(page, 'Settings').click()
+  await current(page, 'Settings')
+  await brand(page).press('Enter')
+  await current(page, 'Dashboard')
+  await all.waitFor()
+  await button(page, /^Expand sidebar$/).waitFor()
+  assert.equal(new URL(page.url()).hash, '#/')
+  assert.ok(requests.every(r => r.method === 'GET'))
+})
 
 test('Desktop routes survive reload and browser history under the embedded host policy', async t => {
   const { page } = await fixture(t)
@@ -47,7 +80,7 @@ test('Navigation retains accessible names when collapsed and the color scheme su
 })
 
 test('Small-screen navigation closes on Escape and on selection', async t => {
-  const { page } = await fixture(t, { width: 360, height: 740, scheme: 'dark' })
+  const { page, requests } = await fixture(t, { width: 360, height: 740, scheme: 'dark' })
   const menu = button(page, /menu|open navigation|open sidebar/i)
   await menu.waitFor()
   await checkLayout(page, 'mobile-dashboard')
@@ -65,6 +98,14 @@ test('Small-screen navigation closes on Escape and on selection', async t => {
   await page.getByRole('banner').getByRole('heading', { level: 1, name: /All devices.*8 of 8/ }).waitFor()
   await checkLayout(page, 'mobile-devices')
   await checkAccessibility(page)
+
+  await menu.click()
+  const dialog = page.getByRole('dialog')
+  await brand(dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.waitForURL('**/#/')
+  await page.getByRole('article').first().waitFor()
+  assert.ok(requests.every(r => r.method === 'GET'))
 })
 
 for (const role of ['Viewer', 'Operator']) {

@@ -14,7 +14,7 @@ function wrapFocus(event:KeyboardEvent<HTMLDialogElement>){
   stops[next].focus()
 }
 
-export function Dialog({title,children,close,wide=false,active=true}:{active?:boolean,title:string,children:ReactNode,close:()=>void,wide?:boolean}){
+export function Dialog({title,children,close,wide=false,active=true}:{active?:boolean,title:ReactNode,children:ReactNode,close:()=>void,wide?:boolean}){
   const ref=useRef<HTMLDialogElement>(null), id=useId()
   useLayoutEffect(()=>{
     const node=ref.current!
