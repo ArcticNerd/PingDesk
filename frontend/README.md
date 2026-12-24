@@ -46,3 +46,31 @@ tests. Check sign-in, hash navigation after refresh and downloads against the
 packaged app. Cross-building does not verify native execution. Reserve service
 and rollback tests for approved disposable machines. For recovery rebuild
 with the saved HTML from the same backend revision and repeat these checks.
+
+## Reproducing the review build
+
+Run `pnpm exec playwright install firefox webkit` to add the other test engines.
+Set `BROWSER_ENGINE` to `firefox` or `webkit` and repeat `pnpm test` for each.
+The default is `chromium`. The installed channel applies only to Chromium.
+Use the same `PLAYWRIGHT_BROWSERS_PATH` for installation and tests if overridden.
+
+After building the frontend, run the following at the repository root in
+PowerShell 7.4+ with the normal packaging prerequisites.
+
+```powershell
+node frontend/scripts/baseline.mjs
+./frontend/scripts/package-candidate.ps1
+```
+
+The script copies tracked packaging and server inputs to a fresh ignored
+`work/ui-*/` directory, substitutes the candidate HTML there, invokes the
+original Build.ps1 and checks the HTML hash in each manifest. The default
+builds both archives. Use `-Target win-x64` or `-Target linux-x64` for one.
+This leaves the recovery page and existing distribution directories intact.
+
+On the matching host run `python qa/smoke.py <archive>` and
+`python qa/export_timezones.py <published-executable>` with the repository
+test dependencies. On Windows run
+`node frontend/scripts/loopback.mjs <published-executable>` for a browser
+check against an isolated local instance. Use only the disposable build.
+See [verification results and remaining checks](docs/verification.md).

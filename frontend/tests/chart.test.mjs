@@ -86,4 +86,3 @@ test('A shifted comparison is rejected without displaying partial observations',
   await button(page,'Stop comparing').click()
   await graph(page).waitFor()
 })
-

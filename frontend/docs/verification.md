@@ -1,8 +1,8 @@
 # Candidate verification
 
 Windows x64, PowerShell 7, Node 24.24.0, pnpm 11.25.0, .NET SDK 10.0.405,
-Python 3.12.16 and installed Edge 159. Browser tests route all requests to
-synthetic fixtures and use the server CSP. No service installs or WSL tests.
+Python 3.12.16 and installed Edge 159. Frontend unit and browser suites use
+synthetic fixtures with the server CSP in browser tests. No service installs or WSL tests.
 
 ## Baseline
 
@@ -36,3 +36,54 @@ synthetic fixtures and use the server CSP. No service installs or WSL tests.
   accessible names after axe identified hidden visible text. UI review checked
   inventory layouts between 320 and 1920 CSS pixels, including incomplete data.
 
+## Editing, evidence and integration
+
+- Independent QA reran the combined suite in Edge after each major workflow
+  landed. Coverage includes role restrictions, edits, bulk selection, stale
+  revisions, settings, users, pinned history, outages, comparison bins and
+  report jobs. QA found small mobile selection targets, interruption colours
+  lost in chart rendering and keyboard focus escaping the preview dialog.
+  Each was corrected and retested.
+- Final `pnpm test` on Windows passed 63 of 63 in Edge (independent QA),
+  63 of 63 with BROWSER_ENGINE=firefox and 63 of 63 with BROWSER_ENGINE=webkit
+  (integration runs). These repeat the same suite. It includes keyboard,
+  accessibility, synthetic data and request assertions. Edge downloads and
+  sign-in cookie checks use loopback fixtures to exercise browser behaviour.
+  WebKit exposed a difference in Tab navigation. Dialog traversal now uses
+  the visible, enabled controls. Rechecked the original Edge cases.
+- Reviewed screenshots in both themes and desktop and mobile layouts.
+  The dedicated device route replaces the docked detail drawer. It supports
+  an expanded graph and return to the inventory. Simultaneous viewing of the
+  grid and docked detail remains a product review item.
+
+## Package candidate
+
+Built from 978c72f with `./frontend/scripts/package-candidate.ps1` on Windows.
+Both archives passed checksum checks, both manifests match the inline document
+and the Linux archive preserves executable modes on install.sh and App/PingDesk.
+Repeated builds including after whitespace cleanup emitted the same 446459 bytes.
+HTML SHA-256 is `56E3B527BD51EE9915CBB31A4EE045F1A89C95853E090738E6DCD8F220A942A9`.
+
+- `node frontend/scripts/loopback.mjs <exe>` passed against the published
+  Windows executable. Checked embedded version, first admin, a revisioned
+  loopback device, observation, graph and route reload, history, report CSV,
+  PDF preview response, health and logout with a disposable data directory.
+- `python qa/smoke.py <Windows ZIP>` passed HTTP and HTTPS, roles, report
+  ownership, native graphics, report formats, loopback ICMP, backup, restart,
+  failure handling and recovery. HTTP was confined to the test host.
+- `python qa/export_timezones.py <exe>` passed UTC, America/New_York and
+  Asia/Kathmandu, including direct CSV, server report jobs, graphics, split
+  files, invalid inputs and isolation.
+- Archive SHA-256 for Windows x64
+  `77BC1A59D1EC158106238E515066B513556B435094AF87F0A4B51B6168E3295A`.
+  Linux x64
+  `826C42810C7D60289638ABBFED5853319D1FE73CDD79EA83D68420E370A31227`.
+
+## Open acceptance checks
+
+Native Linux execution, terminal setup, service installation, upgrades,
+rollback, manual screen-reader assessment and extended load testing remain
+unverified. Browser engines on Windows do not establish native Safari or
+mobile OS behaviour. Automated checks cover representative workflows and
+do not certify every combination in the [parity checklist](migration.md).
+Keep the original page in place pending acceptance and promotion approval.
