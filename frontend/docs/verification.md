@@ -169,6 +169,16 @@ style in a fixture reproduced the failure. Parent and subgroup regression
 checks now require an ellipsis, a complete accessible name and title, and
 space for the count and edit control.
 
+## Desktop side margin preview
+
+The 1015C7AE build changes only the desktop inventory side margins to 2 px.
+At 940 px and below they remain 8 px. Windows Edge passed the 20
+browser-header and browser-monitor tests plus eight-width measurements
+on Dashboard and Devices. Independent Firefox and WebKit checks found that
+the table and grouped heading focus outlines extended beyond the new edge.
+Moving the desktop focus outline inward resolved both. Final checks on all
+three engines confirmed 8 px vertical and card gaps and no page overflow.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

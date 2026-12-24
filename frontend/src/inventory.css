@@ -1,11 +1,16 @@
 /* Keep the inventory footer in document flow so the last row can scroll clear of it. */
 html:has(.inventory){scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)}
-.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:8px}
-.body:has(.inventory)>header.row{padding-inline:var(--gutter)}
-main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gutter) var(--gutter) 0}
+.body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:8px;--inventory-edge:var(--gutter)}
+@media(width > 940px){
+  .body:has(.inventory){--inventory-edge:2px}
+  /* Keep the 3px keyboard outline inside the narrower desktop margins. */
+  :where(.body:has(.inventory)>header,.inventory) :focus-visible{outline-offset:-1px}
+}
+.body:has(.inventory)>header.row{padding-inline:var(--inventory-edge)}
+main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gutter) var(--inventory-edge) 0}
 .inventory{display:flex;flex-direction:column;flex:1;gap:var(--gutter);font-variant-numeric:tabular-nums;container-type:inline-size}
-.inv-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;margin-inline:calc(-1 * var(--gutter));position:sticky;bottom:0;z-index:2;
-  background:var(--panel);border-top:1px solid var(--line);padding:5px var(--gutter) calc(5px + env(safe-area-inset-bottom))}
+.inv-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;margin-inline:calc(-1 * var(--inventory-edge));position:sticky;bottom:0;z-index:2;
+  background:var(--panel);border-top:1px solid var(--line);padding:5px var(--inventory-edge) calc(5px + env(safe-area-inset-bottom))}
 .inv-footer>button{flex:none;padding-inline:3px;border-color:transparent;font-size:.92rem;color:var(--accent)}
 .inv-footer button svg.lucide{width:15px;height:15px}
 .inv-footer small{text-align:right;flex:none}
