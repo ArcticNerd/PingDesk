@@ -1,0 +1,9 @@
+.edit-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));padding-block:10px}
+.editor label.row{min-height:34px;flex-wrap:nowrap}
+.editor input[type=checkbox]{width:24px;height:24px;flex-shrink:0}
+.edit-grid input:not([type=checkbox]){width:100%}
+summary{cursor:pointer;font-weight:600;color:var(--accent)}
+fieldset{min-width:0;overflow:auto;max-height:170px;border:1px solid var(--line);border-radius:7px}
+.editor{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.editor details{border-block-start:1px solid var(--line);padding-top:12px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:8px;padding:10px 20px;z-index:5}

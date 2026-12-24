@@ -1,13 +1,14 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
 import { Link } from 'react-router'
 import {
-  AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
+  CheckSquare, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
   Camera, ChevronDown, ChevronRight, CircleCheck, CircleHelp, CirclePause, CircleX,
   Clock, FileText, Folder, Globe, HardDrive, Layers, LayoutGrid, Monitor,
   Network, Printer, Router, Search, Server, Star, Table2, TriangleAlert,
   Unplug, Wifi, Wrench, X, type LucideIcon
 } from 'lucide-react'
 import { effective, type Device, type Kind, type Metric } from './model'
+import { useActions } from './actions'
 import { useDesk } from './desk'
 import './inventory.css'
 
@@ -63,7 +64,7 @@ const columns = ['Name','IP address','Offline first','Slowest first','Highest lo
 const special = ['All devices','Favourites','Ungrouped']
 
 export function Inventory({table}:{table:boolean}) {
-  const {snapshot,prefs,updatePrefs,error} = useDesk()
+  const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
   const stats = snapshot.stats ?? {}
   const {devices,groups} = config
@@ -115,6 +116,138 @@ export function Inventory({table}:{table:boolean}) {
     }
   })
 
+  const open = useActions()
+  const writable = snapshot.role !== 'Viewer'
+  const blocked = saving || locked
+  const [input,setInput] = useState('')
+  const [selecting,setSelecting] = useState(false)
+  const [picked,pick] = useState<number[]>([])
+  const [fault,setFault] = useState('')
+  const [notice,setNotice] = useState('')
+  const anchor = useRef<number>(0)
+  const scope = useRef<HTMLDivElement>(null)
+  const selectToggle = useRef<HTMLButtonElement>(null)
+  const drag = useRef<{id:number,revision:number} | null>(null)
+  const live = new Set(devices.map(d=>d.id))
+  const ids = picked.filter(id=>live.has(id))
+  const chosen = new Set(ids)
+  const outside = ids.length - visible.filter(d=>chosen.has(d.id)).length
+  const sourceGroup = Math.max(0,group)
+  const allPaused = devices.every(d=>d.paused)
+
+  function selectMode(enable:boolean) {
+    setSelecting(enable)
+    pick([])
+    anchor.current=0
+    selectToggle.current?.focus()
+  }
+  function selectFiltered() {
+    pick([...new Set([...ids,...visible.map(d=>d.id)])])
+  }
+  function chooseDevice(id:number,range:boolean) {
+    // Use the visible order, including per-site sections and collapsed rows.
+    const order=Array.from(scope.current!.querySelectorAll<HTMLElement>('[data-device]'),el=>Number(el.dataset.device))
+    const a=order.indexOf(anchor.current), b=order.indexOf(id)
+    pick(range && a>=0 && b>=0
+      ? [...new Set([...ids,...order.slice(Math.min(a,b),Math.max(a,b)+1)])]
+      : toggle(ids,id))
+    anchor.current=id
+  }
+  function keyDown(e:KeyboardEvent<HTMLDivElement>) {
+    if (!selecting || e.defaultPrevented) return
+    if (e.key==='Escape') {
+      e.preventDefault()
+      selectMode(false)
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='a' &&
+        !(e.target as Element).closest('input:not([type=checkbox]),select,textarea,[contenteditable]')) {
+      e.preventDefault()
+      selectFiltered()
+    }
+  }
+  async function move(id:number,to:number,targetGroup?:number,append=false) {
+    if (!writable || blocked || !live.has(id)) return
+    const next=structuredClone(config)
+    const index=devices.findIndex(d=>d.id===id)
+    const d=next.devices[index]
+    setNotice('')
+    setFault('')
+    if (targetGroup===-1) {
+      if (!favs.has(id)) updatePrefs({favs:[...prefs.favs,id]})
+      return
+    }
+    if (targetGroup!==undefined) {
+      if (targetGroup!==-2 && !groupIndex.has(targetGroup)) return
+      d.groups=targetGroup===-2 ? [] : append ? [...new Set([...d.groups,targetGroup])] : [targetGroup]
+    } else {
+      if (index===to || to<0 || to>=devices.length) return
+      next.devices.splice(index,1)
+      next.devices.splice(to,0,d)
+    }
+    try {
+      await save(next)
+      if (targetGroup===undefined) {
+        updatePrefs({sort:'Custom order'})
+        reverseOrder(false)
+      }
+      setNotice(targetGroup===undefined?'Custom order saved':'Device groups saved')
+    } catch (e) {
+      setFault((e as Error).message)
+    }
+  }
+  function dropTarget(id:number,isGroup=false) {
+    return {
+      onDragOver(e:DragEvent<HTMLElement>) {
+        if (!drag.current || blocked || !writable || id===0) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect=isGroup && e.ctrlKey ? 'copy' : 'move'
+        e.currentTarget.classList.add('inv-over')
+      },
+      onDragLeave(e:DragEvent<HTMLElement>) {e.currentTarget.classList.remove('inv-over')},
+      onDrop(e:DragEvent<HTMLElement>) {
+        e.preventDefault()
+        e.currentTarget.classList.remove('inv-over')
+        const source=drag.current
+        drag.current=null
+        if (!source || blocked || !writable) return
+        if (source.revision!==config.revision) {
+          setFault('Configuration changed. Review device order and groups before moving again.')
+          return
+        }
+        void move(source.id,devices.findIndex(d=>d.id===id),isGroup?id:undefined,e.ctrlKey)
+      }
+    }
+  }
+  function events(d:Device) {
+    return {
+      'data-device':d.id,
+      ...dropTarget(d.id),
+      draggable:writable && !selecting && !blocked,
+      onDragStart(e:DragEvent<HTMLElement>) {
+        if (!writable || selecting || blocked) {e.preventDefault();return}
+        drag.current={id:d.id,revision:config.revision}
+        e.dataTransfer.effectAllowed='copyMove'
+        e.dataTransfer.setData('text/plain',String(d.id))
+      },
+      onDragEnd() {
+        drag.current=null
+        scope.current?.querySelectorAll('.inv-over').forEach(el=>el.classList.remove('inv-over'))
+      },
+      onClickCapture(e:MouseEvent<HTMLElement>) {
+        if (!selecting || (e.target as Element).closest('button,input')) return
+        e.preventDefault()
+        chooseDevice(d.id,e.shiftKey)
+      }
+    }
+  }
+  function options(d:Device) {
+    if (selecting) return <input type="checkbox" aria-label={'Select '+d.name} checked={chosen.has(d.id)}
+      onChange={e=>chooseDevice(d.id,(e.nativeEvent as globalThis.MouseEvent).shiftKey)}/>
+    return <>{favourite(d)}<button className="icon" aria-label={(writable?'Edit ':'View ')+d.name}
+      title={writable?'Device settings':'Device information'} onClick={()=>open.edit(d)}>
+      {writable?<Pencil/>:<Info/>}
+    </button></>
+  }
+
   function clear() {
     search('')
     filterBy(undefined)
@@ -130,12 +263,14 @@ export function Inventory({table}:{table:boolean}) {
     const Arrow = closed ? ChevronRight : ChevronDown
     const Symbol = id === -1 ? Star : id === 0 ? Server : Folder
     return <div key={id} className={nested?'inv-subgroup':''}>
-      <div className="inv-group">
+      <div className="inv-group" {...dropTarget(id,true)}>
         <button onClick={()=>chooseGroup(id)} aria-pressed={group===id} title={title(id)}>
           <Symbol/><span>{title(id)}</span>
           {failed.has(id) && <b className="inv-failed">{failed.get(id)} offline</b>}
           <small>{totals.get(id) ?? 0}</small>
         </button>
+        {id>0 && writable && <button className="icon" disabled={blocked} onClick={()=>open.group(id)}
+          aria-label={'Manage '+title(id)} title={'Manage '+title(id)}><Pencil/></button>}
         {children.length > 0 && <button aria-expanded={!closed} className="icon"
           aria-label={(closed?'Expand ':'Collapse ')+title(id)}
           onClick={()=>updatePrefs({closed:toggle(prefs.closed,id)})}><Arrow/></button>}
@@ -165,19 +300,19 @@ export function Inventory({table}:{table:boolean}) {
   }
   function tile(d:Device) {
     const m=stats[d.id], status=statusOf(d,m)
-    if (!m) return <article key={d.id} className="inv-tile">
-      <Link to={'/devices/'+d.id}>{name(d)}<small className="inv-address">{d.ip}</small>
+    if (!m) return <article key={d.id} className="inv-tile" {...events(d)}>
+      <Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>{name(d)}<small className="inv-address">{d.ip}</small>
         <div className="inv-reading"><strong>—</strong><Badge status={status}/></div>
       </Link>
-      {favourite(d)}
+      <div className="inv-options">{options(d)}</div>
     </article>
     const policy=effective(config,d)
     const elapsed = Math.max(0,snapshot.serverTime - m.since)
     const duration = elapsed >= 3600 ? Math.floor(elapsed/3600)+'h '+Math.floor(elapsed/60)%60+'m' : elapsed >= 60 ? Math.floor(elapsed/60)+'m' : elapsed+'s'
     const info=[reason(m),status==='on' && Number.isFinite(elapsed) && 'Up '+duration, status==='off' && Number.isFinite(elapsed) && 'Down '+duration, m.skip && m.skip+' skipped', m.checkErrors && m.checkErrors+' check errors',
       coverage(m)==='Unknown' && 'Coverage unknown'].filter(Boolean).join(' · ')
-    return <article key={d.id} className="inv-tile">
-      <Link to={'/devices/'+d.id}>
+    return <article key={d.id} className="inv-tile" {...events(d)}>
+      <Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>
         {name(d)}
         <small className="inv-address" title={d.ip}>{d.ip}</small>
         <div className="inv-reading">
@@ -194,7 +329,7 @@ export function Inventory({table}:{table:boolean}) {
         {info && <small className="inv-info">{info}</small>}
         {!!m.previous && <small className="inv-info">Last reply · {new Date(m.previous*1000).toLocaleString()} · {ms(m.previousValue)}</small>}
       </Link>
-      {favourite(d)}
+      <div className="inv-options">{options(d)}</div>
     </article>
   }
   function heading(label:string,index:number) {
@@ -213,8 +348,8 @@ export function Inventory({table}:{table:boolean}) {
         </tr></thead>
         <tbody>{rows.map(d=>{
           const m=stats[d.id]
-          return <tr key={d.id}>
-            <th scope="row"><div>{favourite(d)}<Link to={'/devices/'+d.id}>{name(d)}</Link></div></th>
+          return <tr key={d.id} {...events(d)}>
+            <th scope="row"><div>{options(d)}<Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>{name(d)}</Link></div></th>
             <td>{d.ip}</td><td><Badge status={statusOf(d,m)}/>{m && reason(m) && <small>{reason(m)}</small>}</td>
             <td>{ms(m?.value)}</td><td>{percent(m?.loss)}</td><td>{m ? coverage(m) : '—'}</td>
             <td>{m?.skip ?? '—'}</td><td>{m?.checkErrors ?? '—'}</td>
@@ -249,10 +384,20 @@ export function Inventory({table}:{table:boolean}) {
     })
   }
 
-  return <div className="inventory">
+  return <div className="inventory" ref={scope} onKeyDown={keyDown} data-selecting={selecting}>
     <div className="row spread">
       <h2>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></h2>
-      <small>{effective(config).interval} s default interval · {config.keep} days retained</small>
+      {writable ? <form className="row inv-add" onSubmit={e=>{e.preventDefault();open.add(input,sourceGroup);setInput('')}}>
+        <input aria-label="New targets" placeholder="IP address or hostname" value={input}
+          disabled={blocked} onChange={e=>setInput(e.target.value)} onPaste={e=>{
+            const text=e.clipboardData.getData('text')
+            if (/[\n\r\t,]/.test(text)) {e.preventDefault();open.add(text,sourceGroup)}
+          }}/>
+        <button className="primary" disabled={blocked}><Plus/>Add devices</button>
+        {devices.length>0 && <button type="button" onClick={open.pauseAll} disabled={blocked}>
+          {allPaused?<Play/>:<Pause/>}{allPaused?'Resume all':'Pause all'}
+        </button>}
+      </form> : <small>Read only</small>}
     </div>
     {error && <strong>Last known readings · {new Date(snapshot.serverTime*1000).toLocaleString()}</strong>}
     <div className="inv-summary" role="group" aria-label="Filter by status">
@@ -266,6 +411,9 @@ export function Inventory({table}:{table:boolean}) {
       <button aria-expanded={expanded} aria-controls="inv-groups" onClick={()=>expand(!expanded)}>
         <Folder/>Groups
       </button>
+      {(devices.length>0 || selecting) && <button aria-pressed={selecting} ref={selectToggle} onClick={()=>selectMode(!selecting)}>
+        <CheckSquare/>{selecting?'Done':'Select'}
+      </button>}
       <label className="inv-search"><Search/><input aria-label="Filter devices" type="search"
         placeholder="Filter devices…" value={query} onChange={e=>search(e.target.value)}/></label>
       <select aria-label="Sort devices" value={prefs.sort}
@@ -288,16 +436,36 @@ export function Inventory({table}:{table:boolean}) {
         </div>
       </>}
     </div>
+    {(selecting || (open.undo && writable)) && <div className="row inv-selection">
+      {selecting && <>
+        <strong role="status">{ids.length} selected{outside>0 && ' · '+outside+' outside filter'}</strong>
+        <button onClick={selectFiltered}>Select filtered</button>
+        <button onClick={()=>{pick([]);anchor.current=0}}>Clear selection</button>
+        {ids.length>0 && writable && <button className="primary" disabled={blocked} onClick={()=>open.bulk(ids)}>Edit selected</button>}
+        {ids.length===1 && writable && <select aria-label="Move to position" value="" disabled={blocked}
+          onChange={e=>void move(ids[0],Number(e.target.value))}>
+          <option disabled value="">Move to position</option>
+          {devices.map((d,i)=><option value={i} key={d.id}>{i+1} · {d.name}</option>)}
+        </select>}
+        <small>Shift-click a range · Ctrl+A selects filtered · Esc exits</small>
+      </>}
+      {writable && open.undo && <button disabled={blocked} onClick={open.undo}><Undo2/>Undo bulk changes</button>}
+    </div>}
+    {fault && <div className="alert row" role="alert">{fault}<button onClick={()=>setFault('')}>Dismiss</button></div>}
+    {notice && <div className="row" role="status">{notice}<button className="icon" aria-label="Dismiss" onClick={()=>setNotice('')}><X/></button></div>}
     <div className="inv-body">
       <section hidden={!expanded} id="inv-groups" aria-label="Device groups">
+        {writable && <button className="inv-new-group" disabled={blocked} onClick={()=>open.group(0)}><Plus/>New group</button>}
         {groupRow(0)}{groupRow(-1)}{groups.filter(g=>!g.parent).map(g=>groupRow(g.id))}{groupRow(-2)}
       </section>
       <div className="inv-content">
         {visible.length===0 ? <section className="panel inv-empty">
           <Server/><h3>{!devices.length ? 'No devices configured' : query || filter ? 'No matching devices' : 'No devices in this group'}</h3>
-          {(query || filter) && <button onClick={clear}>Clear filters</button>}
+          {!query && !filter && writable && <button className="primary" disabled={blocked} onClick={()=>open.add('',sourceGroup)}>Add a device</button>}
         </section> : prefs.grouped ? grouped() : block(visible)}
       </div>
     </div>
+    <small>{effective(config).interval} s default interval · {config.keep} days retained
+      {writable && expanded && ' · Drop onto a group to move, or hold Ctrl to add a membership.'}</small>
   </div>
 }

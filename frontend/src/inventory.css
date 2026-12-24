@@ -24,7 +24,7 @@
 .inv-tools .icon{background:var(--panel);border:1px solid var(--line)}
 .inv-tools .icon[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
 .inv-body{display:flex;align-items:start;gap:14px}
-#inv-groups{flex:0 0 228px;background:var(--panel);border:1px solid var(--line);padding:6px;border-radius:10px;min-width:0}
+#inv-groups{flex:0 0 255px;background:var(--panel);border:1px solid var(--line);padding:6px;border-radius:10px;min-width:0}
 .inv-group{display:flex}
 .inv-group button{border-color:transparent;font-size:.9rem}
 .inv-group button:first-child{flex:1;justify-content:start}
@@ -45,10 +45,12 @@
 .inv-tile{position:relative;min-width:0;display:flex}
 .inv-tile a{display:block;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:11px;color:inherit;text-decoration:none;padding:14px}
 .inv-tile a:hover{border-color:var(--accent)}
-.inv-tile .inv-fav{position:absolute;top:7px;right:7px}
+.inv-tile .inv-options{position:absolute;top:7px;right:7px;display:flex}
+.inv-options .icon,.inv-table .icon{width:32px;min-height:32px}
+.inv-options svg.lucide,.inv-table .icon svg{width:16px;height:16px}
 .inv-fav[aria-pressed=true] svg{fill:currentColor;color:var(--amber)}
 .inv-name{display:flex;align-items:center;gap:5px;min-width:0}
-.inv-tile .inv-name,.inv-address{padding-right:30px}
+.inv-tile .inv-name,.inv-address{padding-right:65px}
 .inv-address,.inv-info{display:block}
 .inv-info{margin-top:5px;overflow-wrap:anywhere;font-size:.85rem}
 .inv-reading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:9px}
@@ -100,4 +102,22 @@
 @container (max-width:390px){
   .inv-summary button{flex-direction:column;align-items:start;gap:2px}
   .inv-summary b{font-size:1rem}
+}
+.inv-group .icon{width:29px}
+.inv-group .icon svg.lucide{width:15px;height:15px}
+.inv-new-group{width:100%;margin-bottom:8px}
+.inv-add{gap:7px}
+.inv-add input{flex:1 1 178px}
+.inv-selection{background:var(--panel);padding:10px;border:1px solid var(--line);border-radius:10px}
+.inv-selection select{max-width:min(260px,100%)}
+.inventory [data-device]:has(input:checked) :is(a,th,td){background:var(--soft)}
+.inventory [data-device]:has(input:checked) a{border-color:var(--accent)}
+.inventory .inv-over{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+.inventory[data-selecting=true] .inv-table tr[data-device]{cursor:pointer}
+.inventory[data-selecting=true] .inv-tile :is(.inv-name,.inv-address){padding-right:28px}
+.inv-table input[type=checkbox]{margin-right:8px}
+@container (max-width:600px){
+  .inv-add{width:100%}
+  .inv-add input{flex-basis:100%}
+  .inv-add button{flex-grow:1}
 }

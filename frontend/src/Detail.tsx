@@ -3,6 +3,7 @@ import {Link,useLocation,useParams,useSearchParams} from 'react-router'
 import {useQuery} from '@tanstack/react-query'
 import {ArrowLeft,CalendarDays,ChartLine,ChevronLeft,ChevronRight,Maximize2,Minimize2,X} from 'lucide-react'
 import {api} from './api'
+import {useActions} from './actions'
 import {type Device,type Metric,type Series,effective} from './model'
 import {useDesk} from './desk'
 import {Dialog,Feedback} from './ui'
@@ -27,6 +28,7 @@ export function Detail(){
 
 function Viewer({device}:{device:Device}){
   const {snapshot,error}=useDesk(),{config,serverTime:now}=snapshot
+  const {edit}=useActions()
   const [params]=useSearchParams()
   const [selection,select]=useState<Selection>(()=>{
     const a=Number(params.get('from')),z=Number(params.get('to'))
@@ -118,6 +120,7 @@ function Viewer({device}:{device:Device}){
       </div>
       {active?.previous&&<div>Last reply · {ms(active.previousValue)}<br/><small>{local(active.previous)}</small></div>}
       <div className="row">
+        <button onClick={()=>edit(device)}>{snapshot.role==='Viewer'?'Device information':'Device settings'}</button>
         {tab==='graph'&&<>
           <button disabled={config.devices.length<2} onClick={()=>setDialog('compare')}><ChartLine/>Compare{others.length?' ('+devices.length+')':''}</button>
           {!!others.length&&<button aria-label="Stop comparing" onClick={()=>compareWith([])}><X/></button>}
@@ -275,5 +278,6 @@ function Statistics({series,current,tracking:p}:{series:Series,current:boolean,t
       Unknown coverage indicates incomplete scheduling history. Estimated no-reply time sums the configured intervals of network failures.</small>
   </>
 }
+
 
 

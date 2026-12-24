@@ -10,7 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "build": "pnpm typecheck && node scripts/build.mjs",
-    "test": "node --test --test-concurrency=1 tests/*.mjs",
+    "test": "node --test --test-concurrency=1 --test-timeout=30000 tests/*.test.mjs tests/browser*.mjs",
     "embed": "pnpm build && node scripts/embed.mjs"
   },
   "dependencies": {

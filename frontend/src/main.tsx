@@ -8,6 +8,8 @@ import {api,useMonitor} from './api'
 import {Feedback,Dialog,persist,readPreference} from './ui'
 import './style.css'
 import {Workspace} from './desk'
+import {ActionProvider} from './actions'
+import {Settings,System} from './Admin'
 import {Detail} from './Detail'
 import {Inventory} from './Inventory'
 import {Login} from './Login'
@@ -73,13 +75,15 @@ function Shell(){
       </header>
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
-        <Workspace snapshot={snapshot} monitor={monitor}><Routes>
+        <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><Routes>
           <Route path="/" element={<Inventory table={false}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
           <Route path="/devices" element={<Inventory table/>}/>
-          {pages.slice(2).map(([name,path])=><Route path={path} key={name} element={<section className="panel">{name} · {snapshot.config.devices.length} devices</section>}/>)}
+          <Route path="/settings" element={<Settings/>}/>
+          {snapshot.role==='Admin'&&<Route path="/system" element={<System/>}/>}
+          {pages.slice(2,4).map(([name,path])=><Route path={path} key={name} element={<section className="panel">{name} · {snapshot.config.devices.length} devices</section>}/>)}
           <Route path="*" element={<Navigate to="/" replace/>}/>
-        </Routes></Workspace>
+        </Routes></ActionProvider></Workspace>
       </main>
     </div>
   </div>

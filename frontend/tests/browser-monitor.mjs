@@ -175,3 +175,47 @@ test('An unavailable target yields no series read and a reachable inventory link
   await page.getByRole('link', { name: 'All devices' }).click()
   await deviceRows(page).first().waitFor()
 })
+
+test('Preset, custom local input, paging, drag zoom and threshold basis preserve exact bounds', async t => {
+  const state = snapshot(['on'])
+  state.serverTime = Date.UTC(2026, 2, 16, 18) / 1000
+  const { page, requests } = await fixture(t, { state, hash:'#/devices/1', timezoneId:'America/Halifax' })
+  const chart = page.getByRole('img',{name:/Latency in milliseconds/})
+  const latest = () => requests.filter(r => r.path === '/api/series').at(-1).query
+  await chart.waitFor()
+  for (const [name, seconds] of [['1 min',60],['5 min',300],['15 min',900],['1 h',3600],['6 h',21600],
+    ['24 h',86400],['7 d',604800],['30 d',2592000]]) {
+    await button(page,name).click()
+    await chart.waitFor()
+    assert.equal(+latest().to, state.serverTime)
+    assert.equal(+latest().to- +latest().from+1, seconds)
+  }
+  await button(page,'Custom').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/From · local time/).fill('2026-03-08T01:30:00')
+  await dialog.getByLabel(/To · local time/).fill('2026-03-08T03:30:00')
+  await button(dialog,'Show period').click()
+  await chart.waitFor()
+  const start = Date.UTC(2026,2,8,5,30) / 1000
+  assert.equal(+latest().from, start)
+  assert.equal(+latest().to, start + 3600)
+  await button(page,'Previous period').click()
+  await chart.waitFor()
+  assert.equal(+latest().to, start-1)
+  await button(page,'Next period').click()
+  await chart.waitFor()
+  assert.equal(+latest().from, start)
+  await page.getByLabel('Thresholds for this view').selectOption('current')
+  await chart.waitFor()
+  assert.equal(latest().current, 'true')
+  const {x,y,width,height} = await chart.boundingBox()
+  await page.mouse.move(x+width*.3,y+height*.4)
+  await page.mouse.down()
+  await page.mouse.move(x+width*.6,y+height*.4,{steps:4})
+  await Promise.all([page.waitForRequest('**/api/series?*'),page.mouse.up()])
+  await chart.waitFor()
+  assert.ok(+latest().from > start && +latest().to < start+3600)
+  await button(page,'Go live').click()
+  await chart.waitFor()
+  assert.equal(+latest().to, state.serverTime)
+})
