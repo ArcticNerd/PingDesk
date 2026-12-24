@@ -1,3 +1,4 @@
+if(args is ["--backup-policy"]){BackupChecks.CheckPolicyCopies();return;}
 if(args is ["--accuracy"]){
  var root=Directory.CreateTempSubdirectory("PingDesk-accuracy-");
  try{

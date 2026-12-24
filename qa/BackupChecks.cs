@@ -3,6 +3,7 @@ using System.Text.Json;
 
 static class BackupChecks {
  public static void Run(string folder){
+  CheckPolicyCopies();
   RotationChecks.Run();
   // The Windows mount in WSL does not support renameat2(RENAME_NOREPLACE).
   var dest=Directory.CreateTempSubdirectory("PingDesk-backup-");
