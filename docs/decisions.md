@@ -505,3 +505,16 @@ pages by timestamp and stop at the earliest possible second. The picker
 cancels outstanding reads on close and limits lookup time to 30 seconds.
 Reuse a confirmed date for up to 30 seconds within the same selection,
 configuration revision and retention window.
+
+## 040 · Organize device cards around the current reading
+
+Keep the dashboard grid and existing control positions. Show each address
+once, alongside the name when distinct. Put status beside latency and
+timing directly below. Separate the three latency statistics from jitter
+and packet loss. Round values to fit and retain the detailed timing in
+the title. The three-dot button opens device settings or information
+according to the existing permissions.
+
+The filled line plots recorded peaks. Stop the line and fill at any
+interruption. Preserve a mixed interval's measured point in isolation
+and keep failure, check error and gap markers distinct.

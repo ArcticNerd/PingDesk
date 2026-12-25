@@ -328,6 +328,21 @@ assertion accepted either spelling and verified both UTC requests.
 Windows picker to actual disposable loopback records. The decade-long
 history test was synthetic. No Linux installation or running demo was used.
 
+## Dashboard device cards
+
+On Windows, `pnpm build` and all 106 checks in `pnpm test` passed.
+Independent WebKit and Firefox runs of `tests/browser-tiles.mjs` passed
+three tests each. The desktop and mobile checks covered long names,
+addresses, missing readings, keyboard controls and navigation. A separate
+case checked line breaks around interrupted and mixed intervals.
+
+An early preview wrapped a five-digit latency and misaligned rows with
+different descriptions. The final Edge checks at 320, 360, 767, 944,
+1280, 1440 and 1800 px found no clipped cards or wrapped metric values.
+Firefox and WebKit measured equal latency positions across each desktop
+row. Automated accessibility checks passed on synthetic light, dark and
+phone-sized dashboards. No physical phone or running demo was tested.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

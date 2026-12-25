@@ -16,6 +16,10 @@ Device history now distinguishes the earliest retained check from the
 retention limit. Keep the comparison, empty-device and bounded lookup
 checks in the suite. See [decision 039](decisions.md).
 
+Dashboard cards now place timing with latency and group the rolling
+statistics under the trend. Retain the gap, status, alignment and narrow
+layout checks described in [decision 040](decisions.md).
+
 ## v1.4.0 · React dashboard and monitoring parity
 
 [PingDesk v1.4.0](releases/v1.4.0.md) carries forward the v1.3.8 monitoring,

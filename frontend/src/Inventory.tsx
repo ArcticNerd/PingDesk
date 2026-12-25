@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties, type 
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router'
 import {
-  CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
+  CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, EllipsisVertical, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
   Camera, ChevronDown, ChevronRight, ListFilter, Tags, CircleCheck, CircleHelp, CirclePause, CircleX,
   Clock, FileText, Folder, Globe, HardDrive, Layers, LayoutGrid, Monitor,
   Network, Printer, Router, Search, Server, Star, Table2, TriangleAlert,
@@ -113,25 +113,70 @@ function StatusFilters({counts,filter,filterBy}:{
   </div>
 }
 
-// Batch bars by outcome into SVG paths so a large dashboard does not create
-// sixty new DOM nodes per tile. A missed slot is never drawn as a failed probe.
+// Each stretch of recorded peaks gets its own line and fill. A mixed bin
+// keeps its measured point but never joins the readings on either side.
 function Spark({metric, warn, critical}:{metric:Metric, warn:number, critical:number}) {
-  const height = (v:number) => Math.max(2, Math.round(v / Math.max(10,metric.max ?? 0) * 32))
-  const bars: Record<string,string> = {}
-  metric.bins.forEach((b,i) => {
-    function bar(kind:string, h:number, y=34) {
-      bars[kind] = (bars[kind] ?? '') + 'M' + (i+.5) + ' ' + y + 'v-' + h
+  const width=240, step=width/(metric.bins.length||1)
+  const ceiling=Math.max(.001,metric.max??0)
+  const y=(v:number)=>Math.max(3,39-33*v/ceiling).toFixed(1)
+  const marks:Record<string,string>={}
+  let trace='', fill='', run='', first=0, last=0
+  function finish() {
+    if (!run) return
+    trace+=run
+    if (first!==last) fill+=run+'L'+last+' 40H'+first+'Z'
+    run=''
+  }
+  metric.bins.forEach((b,i)=>{
+    const x=(i+.5)*step
+    function mark(kind:Status,top:number,height:number) {
+      marks[kind]=(marks[kind]??'')+'M'+x+' '+top+'v'+height
     }
-    if (b.n && b.peak != null) bar(b.peak > critical ? 'critical' : b.peak > warn ? 'warn' : 'on', height(b.peak))
-    if (b.l) bar('off', b.n ? 4 : 32, b.n ? 4 : 34)
-    if (b.errors) bar('error',3,39)
-    if (b.skipped || b.p || b.unknown) bar('hold',2,42)
+    const gap=b.l||b.errors||b.skipped||b.p||b.unknown
+    if (gap||!b.n||b.peak==null) finish()
+    if (b.n&&b.peak!=null) {
+      const point=x+' '+y(b.peak)
+      if (!run) first=x
+      run+=run?'L'+point:'M'+point+'h0'
+      last=x
+      if (gap) finish()
+      if (b.peak>warn) mark(b.peak>critical?'critical':'warn',+y(b.peak)-1,2)
+    }
+    if (b.l) mark('off',2,b.n?3:31)
+    if (b.errors) mark('error',34,3)
+    if (b.skipped||b.p||b.unknown) mark('hold',38,2)
   })
-  const width = metric.bins.length || 1
-  return <svg className="inv-spark" viewBox={'0 0 '+width+' 42'} preserveAspectRatio="none" aria-hidden>
-    {Object.entries(bars).map(([key,d]) => <path key={key} data-kind={key} strokeWidth=".64" d={d}/>)}
-    {metric.high > 0 && warn <= (metric.max ?? 0) && <path data-kind="warn" strokeDasharray="1 1" d={'M0 '+(34-height(warn))+'h'+width}/>}
+  finish()
+  return <svg className="inv-spark" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden>
+    {fill&&<path d={fill} fill="currentColor" opacity=".16"/>}
+    {trace&&<path d={trace} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"
+      strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
+    {Object.entries(marks).map(([key,d])=><path key={key} data-kind={key} stroke="var(--ink)" strokeWidth="2.5" d={d}/>)}
+    {metric.high>0&&warn<=ceiling&&<path data-kind="warn" stroke="var(--ink)" strokeDasharray="3 3" d={'M0 '+y(warn)+'H240'}/>}
   </svg>
+}
+
+function tileTime(value?:number|null) {
+  if (value==null) return '—'
+  if (value>0&&value<.001) return '<0.001'
+  if (value>0&&value<1) return value.toFixed(3)
+  // Keep even five-digit latencies on one line. The title retains full precision.
+  return String(+value.toFixed(value>=10000?0:value>=1000?1:value>=100?2:3))
+}
+
+function TileStats({metric:m}:{metric?:Metric}) {
+  return <>
+    <div className="inv-metrics">
+      {(['min','avg','max'] as const).map((key,i)=>
+        <span key={key} title={ms(m?.[key])}>{['Min','Avg','Max'][i]}
+          <b>{tileTime(m?.[key])}</b>
+        </span>)}
+    </div>
+    <div className="inv-quality">
+      <span title={ms(m?.jitter)}>Jitter <b>{tileTime(m?.jitter)}</b></span>
+      <span>Loss <b>{percent(m?.loss)}</b></span>
+    </div>
+  </>
 }
 
 const byText = new Intl.Collator(undefined,{numeric:true})
@@ -387,7 +432,7 @@ export function Inventory({table,header,groupRail,views}:{
       onChange={e=>chooseDevice(d.id,(e.nativeEvent as globalThis.MouseEvent).shiftKey)}/>
     return <>{favourite(d)}<button className="icon" aria-label={(writable?'Edit ':'View ')+d.name}
       title={writable?'Device settings':'Device information'} onClick={()=>open.edit(d)}>
-      {writable?<Pencil/>:<Info/>}
+      {!isTable?<EllipsisVertical/>:writable?<Pencil/>:<Info/>}
     </button></>
   }
 
@@ -461,32 +506,28 @@ export function Inventory({table,header,groupRail,views}:{
 
   function tile(d:Device) {
     const m=stats[d.id], status=statusOf(d,m)
-    if (!m) return <article key={d.id} className="inv-tile" {...events(d)}>
-      <Link {...deviceLink(d.id)}>{name(d)}<small className="inv-address">{d.ip}</small>
-        <div className="inv-reading"><strong>—</strong><Badge status={status}/></div>
-      </Link>
-      <div className="inv-options">{options(d)}</div>
-    </article>
     const policy=effective(config,d)
-    const info=[currentDetails(d,m),m.skip && m.skip+' skipped', m.checkErrors && m.checkErrors+' check errors',
+    const value=status==='hold'||status==='paused'||status==='stale'?null:m?.value
+    const info=m&&[currentDetails(d,m),m.skip && m.skip+' skipped',m.checkErrors && m.checkErrors+' check errors',
       (status==='stale'||coverage(m)==='Unknown') && 'Coverage unknown'].filter(Boolean).join(' · ')
-    return <article key={d.id} className="inv-tile" {...events(d)}>
+    return <article key={d.id} className="inv-tile" data-kind={status} {...events(d)}>
       <Link {...deviceLink(d.id)}>
-        {name(d)}
-        <small className="inv-address" title={d.ip}>{d.ip}</small>
-        <div className="inv-reading">
-          <strong>{status==='hold'||status==='paused'||status==='stale'?'—':ms(m.value)}</strong>
-          <Badge status={status}/>
+        <div className="inv-title">
+          {name(d)}
+          {d.name!==d.ip&&<small className="inv-address" title={d.ip}>{d.ip}</small>}
         </div>
-        <Spark metric={m} warn={policy.warn} critical={policy.critical}/>
-        <div className="inv-metrics">{['Min','Avg','Max','Jitter','Loss'].map((label,i) => {
-          const v=[m.min,m.avg,m.max,m.jitter,m.loss][i]
-          return <span key={label} title={label+' '+(i===4?percent(v):ms(v))}>{label}
-            <b>{i===4 ? percent(v) : v==null ? '—' : +v.toPrecision(3)}</b>
-          </span>
-        })}</div>
-        {info && <small className="inv-info">{info}</small>}
-        {!!m.previous && <small className="inv-info">Last reply · {new Date(m.previous*1000).toLocaleString()} · {ms(m.previousValue)}</small>}
+        <div className="inv-overview">
+          <div className="inv-reading">
+            <strong title={ms(value)}>{tileTime(value)}{value!=null&&<> <span>ms</span></>}</strong>
+            <Badge status={status}/>
+          </div>
+          {info&&<small className="inv-info">{info}</small>}
+          {!!m?.previous&&<small className="inv-info">Last reply · {new Date(m.previous*1000).toLocaleString()} · {ms(m.previousValue)}</small>}
+          <div className="inv-trend">
+            {m&&<Spark metric={m} warn={policy.warn} critical={policy.critical}/>}
+          </div>
+          <TileStats metric={m}/>
+        </div>
       </Link>
       <div className="inv-options">{options(d)}</div>
     </article>
