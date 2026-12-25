@@ -311,6 +311,23 @@ mixed readings and threshold controls. Synthetic Edge checks covered
 comparison mode and a 360 px layout with missing and interrupted readings.
 No installer or running demo was changed for this check.
 
+## Recorded history availability
+
+Reproduced the retention cutoff on `8b9bc8c` with three days of records
+and 180 days of retention. On Windows, `pnpm build` and all 103 checks
+in `pnpm test` passed. Independent Firefox and WebKit runs each passed
+all four cases in `tests/browser-availability.mjs`. They cover a timeout
+behind a full page, an earlier comparison device, an empty overlay,
+no records, lookup failure and the exact start-only label.
+
+Additional Edge fixtures verified caching, retry and exact comparison
+bounds in the second occurrence of a repeated Halifax hour. The initial
+test expected explicit zero seconds. Edge omitted them. The corrected
+assertion accepted either spelling and verified both UTC requests.
+`node frontend/scripts/loopback.mjs <extracted-exe>` matched the packaged
+Windows picker to actual disposable loopback records. The decade-long
+history test was synthetic. No Linux installation or running demo was used.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

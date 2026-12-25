@@ -12,6 +12,10 @@ in the regression suite. See [decision 037](decisions.md).
 The latency readout also omits threshold details. Cover mouse and keyboard
 inspection with recorded and unverified thresholds. See [decision 038](decisions.md).
 
+Device history now distinguishes the earliest retained check from the
+retention limit. Keep the comparison, empty-device and bounded lookup
+checks in the suite. See [decision 039](decisions.md).
+
 ## v1.4.0 · React dashboard and monitoring parity
 
 [PingDesk v1.4.0](releases/v1.4.0.md) carries forward the v1.3.8 monitoring,

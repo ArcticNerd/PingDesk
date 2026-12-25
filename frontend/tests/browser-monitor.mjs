@@ -399,7 +399,8 @@ test('An unavailable target yields no series read and a reachable inventory link
 test('Preset, custom local input, paging, drag zoom and threshold basis preserve exact bounds', async t => {
   const state = snapshot(['on'])
   state.serverTime = Date.UTC(2026, 2, 16, 18) / 1000
-  const { page, requests } = await fixture(t, { state, hash:'#/devices/1', timezoneId:'America/Halifax' })
+  const { page, requests } = await fixture(t, { state, hash:'#/devices/1', timezoneId:'America/Halifax',
+    respond: ({path}) => path === '/api/history' ? {json:[]} : undefined })
   const chart = page.getByRole('img',{name:/Latency in milliseconds/})
   const latest = () => requests.filter(r => r.path === '/api/series').at(-1).query
   await chart.waitFor()

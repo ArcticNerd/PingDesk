@@ -69,6 +69,18 @@ try{
   await button('Ping history').click()
   await page.getByRole('row').filter({hasText:'127.0.0.1'}).first().waitFor()
   console.log('PASS revisioned add, real loopback observation, graph, reload and history')
+  await button('Custom').click()
+  const picker=page.getByRole('dialog',{name:'Select history range'})
+  await button('Full history',picker).click()
+  const earliest=await page.request.get(origin+'/api/history?'+new URLSearchParams({
+    id:page.url().split('/devices/')[1].split('?')[0],from:'0',to:String(Math.floor(Date.now()/1000)),page:'0',filter:'All pings',threshold:'0'
+  }))
+  const checks=await earliest.json()
+  assert.ok(checks.length>0&&checks.length<51)
+  const start=await page.evaluate(t=>new Date(t*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'medium'}),checks.at(-1)[0])
+  await picker.getByText('Available from '+start,{exact:true}).waitFor()
+  await page.keyboard.press('Escape')
+  console.log('PASS custom range starts at the first retained loopback check')
   const back=name=>page.getByRole('main').getByRole('link',{name,exact:true}).click()
   await back('Dashboard')
   await page.getByRole('article').getByRole('link',{name:/Loopback/}).click()

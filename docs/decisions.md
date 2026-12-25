@@ -490,3 +490,18 @@ Hover and keyboard inspection show local time, device and measured ping.
 Keep mean and peak for grouped readings and identify interrupted checks.
 Threshold values, their source and the policy change date stay out of the
 readout. The graph retains its threshold lines and visibility control.
+
+## 039 · Base history availability on recorded checks
+
+The device range picker uses the first retained sample across selected
+devices for Available from and Full history. Failures and local check errors
+are samples. Empty devices contribute no date. A failed search offers Retry
+and never presents a partial comparison as complete.
+
+The retention limit is only a lower bound. Read the indexed first page of
+All pings over bounded time intervals, one request at a time. A policy date
+can guide the first lookup but cannot establish availability. Bisect full
+pages by timestamp and stop at the earliest possible second. The picker
+cancels outstanding reads on close and limits lookup time to 30 seconds.
+Reuse a confirmed date for up to 30 seconds within the same selection,
+configuration revision and retention window.

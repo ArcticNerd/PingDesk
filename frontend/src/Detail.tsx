@@ -3,6 +3,7 @@ import {Link,useLocation,useParams,useSearchParams} from 'react-router'
 import {useQuery} from '@tanstack/react-query'
 import {ArrowLeft,CalendarDays,ChartLine,ChevronLeft,ChevronRight,Maximize2,Minimize2,X} from 'lucide-react'
 import {api} from './api'
+import {earliestCheck} from './availability'
 import {History,type Filter} from './history'
 import {Outages} from './outages'
 import {useReport} from './reports'
@@ -217,7 +218,8 @@ function Viewer({device}:{device:Device}){
         </>:<Statistics series={primary} current={current} tracking={active?.tracking}/>}
       </>}
     </section>
-    {dialog==='period'&&<PeriodDialog initial={shown} lo={lo} now={now} close={()=>setDialog(null)} apply={zoom}/>}
+    {dialog==='period'&&<PeriodDialog initial={shown} ids={ids} series={series.data}
+      busy={series.isFetching} close={()=>setDialog(null)} apply={zoom}/>}
     {dialog==='compare'&&<CompareDialog primary={device} selected={others} close={()=>setDialog(null)} apply={compareWith}/>}
   </div>
 }
@@ -252,11 +254,26 @@ function inputTime(seconds:number){
   const date=new Date(seconds*1000)
   return new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,19)
 }
-function PeriodDialog({initial,lo,now,close,apply}:{initial:Period,lo:number,now:number,close:()=>void,apply:(from:number,to:number)=>void}){
-  const [origin]=useState(initial)
+function PeriodDialog({initial,ids,series,busy,close,apply}:{
+  initial:Period,ids:number[],series?:Series[],busy:boolean,close:()=>void,apply:(from:number,to:number)=>void
+}){
+  const {snapshot:{config,serverTime}}=useDesk()
+  // A status poll must not move the bounds while the user edits a range.
+  const [now]=useState(serverTime)
+  const lo=now-config.keep*day
+  const availability=useQuery<number|null>({
+    queryKey:['earliest-check',config.revision,ids],
+    enabled:!busy,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
+    gcTime:60000,staleTime:({state:{data}})=>data!=null&&data>=lo&&data<=now?30000:0,
+    queryFn:({signal})=>earliestCheck(ids.map((id,i)=>({
+      id,hint:Math.floor((series?.[i]?.m.thresholds[0]?.at??0)/1000)
+    })),lo,now,AbortSignal.any([signal,AbortSignal.timeout(30000)]))
+  })
+  const first=availability.isSuccess&&!availability.isFetching?availability.data:null
+  const [origin,setOrigin]=useState(initial)
   const asInputs=(range:Period)=>({from:inputTime(range.from),to:inputTime(range.to)})
   const [values,edit]=useState(()=>asInputs(initial)), [error,fail]=useState('')
-  function setRange(period:Period){edit(asInputs(period));fail('')}
+  function setRange(period:Period){setOrigin(period);edit(asInputs(period));fail('')}
   function localSeconds(k:keyof Period){
     const value=values[k]
     // Retain an unchanged instant through the repeated hour of a fall-back transition.
@@ -271,19 +288,22 @@ function PeriodDialog({initial,lo,now,close,apply}:{initial:Period,lo:number,now
     <form onSubmit={e=>{
       e.preventDefault()
       const from=localSeconds('from'),to=localSeconds('to')
-      if(!Number.isFinite(from+to)||from>=to||from<lo-1||to>now)return fail('Choose an ordered range within retained history.')
+      if(!Number.isFinite(from+to)||from>to||(from===to&&from!==first)||from<lo-1||to>now)return fail('Choose an ordered range within retained history.')
       apply(from,to)
     }}>
       <div className="row">
         <button type="button" onClick={()=>setRange({from:today,to:now})}>Today</button>
         <button type="button" onClick={()=>setRange({from:+midnight/1000,to:today-1})}>Yesterday</button>
-        <button type="button" onClick={()=>setRange({from:lo,to:now})}>Full history</button>
+        <button type="button" disabled={first==null} onClick={()=>first!=null&&setRange({from:first,to:now})}>Full history</button>
       </div>
       {(['from','to'] as const).map(k=><label key={k}>{k==='from'?'From':'To'} · local time
         <input type="datetime-local" required step={1} value={values[k]}
           onChange={e=>edit({...values,[k]:e.target.value})}/>
       </label>)}
-      <small>Available from {local(lo)} through {local(now)}.</small>
+      {availability.isError
+        ? <div className="alert row" role="alert">Could not determine the first recorded check. <button type="button" onClick={()=>availability.refetch()}>Retry</button></div>
+        : <small role="status">{availability.isPending||availability.isFetching?'Checking recorded history…':
+            first==null?'No recorded checks in retained history.':<>Available from {local(first)}</>}</small>}
       {error&&<Feedback error={error}/>}
       <button className="primary">Show period</button>
     </form>
