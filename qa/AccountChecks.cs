@@ -1,7 +1,7 @@
 using System.Net;
 using Microsoft.Data.Sqlite;
 
-static class AccountChecks {
+static partial class AccountChecks {
  static DefaultHttpContext Context(IPAddress? address=null){
   var context=new DefaultHttpContext();
   context.Connection.RemoteIpAddress=address??IPAddress.Loopback;
@@ -163,7 +163,8 @@ static class AccountChecks {
      "GET /api/events","GET /api/export","GET /api/activity","POST /api/reports","GET /api/reports/{id}",
      "GET /api/reports/{id}/file","POST /api/reports/{id}/cancel"]),
    ([401,403,200,200],["POST /api/config","POST /api/activity"]),
-   ([401,403,403,200],["GET /api/users","POST /api/users","GET /api/health"])
+   ([401,403,403,200],["GET /api/users","POST /api/users","GET /api/health",
+     "POST /api/backups/manual","GET /api/backups/manual/{id}"])
   };
   Session?[] users=[null,new("v","Viewer",DateTime.MaxValue),new("o","Operator",DateTime.MaxValue),new("a","Admin",DateTime.MaxValue)];
   await using var app=WebApplication.CreateBuilder().Build();

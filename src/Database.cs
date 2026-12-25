@@ -670,26 +670,40 @@ class Db {
  }
  public sealed record BackupTiming(string Kind,long CopyMs,long VerifyMs);
  public volatile BackupTiming? LastAutomaticCopy;
+ internal sealed class BackupSpaceException():IOException("Insufficient space for backup.");
+ internal static void CheckBackupSpace(long available,long pages,long pageSize){
+  if(available-1024L*1024*1024<checked(pages*pageSize))throw new BackupSpaceException();
+ }
  // A deferred read pins the WAL snapshot across steps, even on a busy monitor.
- // Step only the scheduled copy. Manual and migration backups keep their existing path.
- static void CopyScheduled(SqliteConnection source,SqliteConnection destination,CancellationToken stop){
+ static void CopySnapshot(SqliteConnection source,SqliteConnection destination,CancellationToken stop,string? checkSpaceAt){
   stop.ThrowIfCancellationRequested();
   using var snapshot=source.BeginTransaction(deferred:true);
   using(var pin=source.Cmd("select high from ledger")){pin.Transaction=snapshot;pin.ExecuteScalar();}
+  if(checkSpaceAt!=null){
+   // The main file length alone misses committed pages still in the WAL.
+   using var pages=source.Cmd("pragma page_count");
+   using var size=source.Cmd("pragma page_size");
+   pages.Transaction=size.Transaction=snapshot;
+   var drive=new DriveInfo(OperatingSystem.IsLinux()?checkSpaceAt:Path.GetPathRoot(checkSpaceAt)!);
+   CheckBackupSpace(drive.AvailableFreeSpace,(long)pages.ExecuteScalar()!,(long)size.ExecuteScalar()!);
+  }
   using var handle=SQLitePCL.raw.sqlite3_backup_init(destination.Handle!,"main",source.Handle!,"main");
-  if(handle==null||handle.IsInvalid)throw new Invalid("Could not start the scheduled backup.");
+  if(handle==null||handle.IsInvalid)throw new Invalid("Could not start the online backup.");
   while(true){
    stop.ThrowIfCancellationRequested();
    var code=SQLitePCL.raw.sqlite3_backup_step(handle,128);
    if(code==SQLitePCL.raw.SQLITE_DONE)break;
-   if(code!=SQLitePCL.raw.SQLITE_OK)throw new IOException("Scheduled backup copy failed (SQLite "+code+").");
+   if(code!=SQLitePCL.raw.SQLITE_OK)throw new IOException("Online backup copy failed (SQLite "+code+").");
   }
  }
  public string Backup(string? dest=null,string kind="manual")=>Backup(dest,kind,null);
- string Backup(string? dest,string kind,long? created,Action<string,string,BackupInfo>? publish=null,CancellationToken stop=default){
+ internal string WebBackup(CancellationToken stop)=>Backup(null,"manual",null,stop:stop,web:true);
+ string Backup(string? dest,string kind,long? created,Action<string,string,BackupInfo>? publish=null,CancellationToken stop=default,bool web=false){
+  stop.ThrowIfCancellationRequested();
   if(publish==null&&dest!=null&&(File.Exists(dest)||Directory.Exists(dest)))throw new Invalid("Choose a new backup filename.");
   if(dest==null)Directory.CreateDirectory(BackupDir);
   var dir=dest==null?BackupDir:Path.GetDirectoryName(Path.GetFullPath(dest))!;
+  if(web&&File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))throw new IOException("Unsafe backup directory.");
   var temp=Path.Combine(dir,$".pingdesk-{Guid.NewGuid():N}.partial");
   var options=new FileStreamOptions{Mode=FileMode.CreateNew,Access=FileAccess.Write};
   if(!OperatingSystem.IsWindows())options.UnixCreateMode=UnixFileMode.UserRead|UnixFileMode.UserWrite;
@@ -698,13 +712,13 @@ class Db {
    BackupInfo info;
    var timer=System.Diagnostics.Stopwatch.StartNew();
    using(var to=OpenBackup(temp,SqliteOpenMode.ReadWrite)){
-    if(publish==null){
+    if(publish==null&&!web){
      using var source=Open();
      source.BackupDatabase(to);
     }else{
      // Use a short busy timeout on this unpooled reader only.
      using var source=OpenBackup(Path.Combine(Folder,"PingDesk.db"),SqliteOpenMode.ReadOnly,timeout:1);
-     CopyScheduled(source,to,stop);
+     CopySnapshot(source,to,stop,web?dir:null);
     }
     stop.ThrowIfCancellationRequested();
     // Publish a self-contained file. A WAL or SHM cannot travel with a rename.
@@ -752,7 +766,10 @@ class Db {
  sealed class BackupCollision(string path,Exception? inner=null):IOException(
   $"Backup destination is occupied by an unverified file or SQLite sidecar: {path}",inner);
  sealed class FutureBackup(string path):IOException($"Backup is from a future local period: {path}");
- readonly object automaticBackupGate=new();
+ // Never wait for the copy slot while holding Gate. Rotation takes Gate at publication.
+ readonly SemaphoreSlim backupGate=new(1,1);
+ internal bool TryReserveBackup()=>backupGate.Wait(0);
+ internal void ReleaseBackup()=>backupGate.Release();
  string SlotPath(BackupSlot slot)=>Path.Combine(BackupDir,slot.Name+".db");
  static FileAttributes? Attributes(string path){
   try{return File.GetAttributes(path);}
@@ -799,7 +816,8 @@ class Db {
  public string? LatestBackup()=>LatestBackup(Daily);
  public string? LatestWeeklyBackup()=>LatestBackup(Weekly);
  internal void AutomaticBackup(DateTimeOffset now,CancellationToken stop=default){
-  lock(automaticBackupGate){
+  if(!TryReserveBackup())return; // A busy rotation is retried on the next maintenance pass.
+  try{
    List<Exception> failures=[];
    List<string> errors=[];
    foreach(var slot in new[]{Daily,Weekly}){
@@ -817,7 +835,7 @@ class Db {
    }
    lock(Gate)BackupError=State.AutomaticBackupsEnabled&&errors.Count>0?string.Join(" ",errors):null;
    if(failures.Count>0)throw new AggregateException(failures);
-  }
+  }finally{ReleaseBackup();}
  }
  void RefreshBackup(BackupSlot slot,DateTimeOffset now,CancellationToken stop){
   var path=SlotPath(slot);
