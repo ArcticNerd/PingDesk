@@ -302,6 +302,15 @@ on that build. The candidate passed the following checks on Windows.
 - No Linux, native mobile or service installation tests were run for this
   frontend change. Existing demos were left running without updates.
 
+## Latency tooltip
+
+On Windows, `pnpm build` and all 96 checks in `pnpm test` passed. Independent
+WebKit and Firefox runs each passed three focused checks in
+`tests/browser-monitor.mjs` covering the exact pointer and keyboard readouts,
+mixed readings and threshold controls. Synthetic Edge checks covered
+comparison mode and a 360 px layout with missing and interrupted readings.
+No installer or running demo was changed for this check.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

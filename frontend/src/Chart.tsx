@@ -29,15 +29,11 @@ function readings({from,to,tracks}:Plot,index:number){
   const comparing=tracks.length>1
   const instant=Math.min(to,comparing?start:bins[index].ts??start)
   return <><strong>{comparing?'Bucket start · ':''}{local(instant)}</strong>
-    {tracks.map(({m,label,color})=>{
-      const rules=m.thresholds, i=rules.findLastIndex(p=>p.at<=instant*1000)
-      const {limits,source,at}=rules[i]??{}, previous=rules[i-1]?.limits
-      return <div key={label} className="reading">
+    {tracks.map(({m,label,color})=>
+      <div key={label} className="reading">
         <b style={{color:'var('+color+')'}}>{label}</b> · {describe(m.bins[index])}
-        <small>{limits?<>{previous&&previous.warn+' / '+previous.critical+' → '}{limits.warn} / {limits.critical} ms
-          {!comparing&&' · '+source+(at?' · '+local(at/1000):'')}</>:'Unverified historical thresholds'}</small>
       </div>
-    })}
+    )}
   </>
 }
 

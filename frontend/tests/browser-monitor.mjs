@@ -255,6 +255,41 @@ test('An empty inventory has a dedicated narrow-screen message', async t => {
   await checkAccessibility(page)
 })
 
+test('Latency hover and keyboard inspection show only the reading time, device and ping', async t => {
+  const state = snapshot(['on'])
+  const end = Date.UTC(2026, 2, 16, 18) / 1000
+  state.serverTime = end
+  const metric = state.stats[1]
+  const limits = { warn: 120, critical: 240, loss: 5, lossCritical: 25, misses: 3, timeout: 2000, interval: 5, consecutive: 3 }
+  metric.thresholds = [
+    { first: end - 299, at: (end - 299) * 1000, revision: 0, limits: null, source: '', basis: 'unverified' },
+    { first: end - 240, at: (end - 240) * 1000, revision: 6, limits, source: 'Default', basis: 'recorded' },
+    { first: end - 120, at: (end - 120) * 1000, revision: 7, limits: { ...limits, warn: 80, critical: 160 }, source: 'Lab', basis: 'recorded' },
+  ]
+  metric.unverified = 12
+  metric.bins[0].ts = end - 298
+  metric.bins.at(-1).ts = end - 1
+  const { page } = await fixture(t, { state, hash: '#/devices/1' })
+  const graph = page.getByRole('img', { name: /Latency in milliseconds/ })
+  const { width, height } = await graph.boundingBox()
+
+  const tooltip = page.getByRole('tooltip')
+  const slider = page.getByRole('slider', { name: 'Inspect readings' })
+  const keyboard = page.locator('.keyboard-readout')
+  for (const [x, key, seconds] of [[width - 4, 'End', end - 1], [4, 'Home', end - 298]]) {
+    const date = await page.evaluate(s => new Date(s * 1000).toLocaleString(undefined, {
+      dateStyle: 'medium', timeStyle: 'medium',
+    }), seconds)
+    const expected = date + 'Device 1 · 12.25 ms'
+    await graph.hover({ position: { x, y: height / 2 } })
+    await tooltip.waitFor()
+    assert.equal(await tooltip.textContent(), expected)
+    await slider.press(key)
+    assert.equal(await keyboard.textContent(), expected)
+    await slider.press('Tab')
+  }
+})
+
 test('Mixed chart bins keep their means while interrupting latency continuity on both sides', async t => {
   const keys = ['l', 'p', 'errors', 'skipped', 'unknown']
   const state = snapshot(['on'])

@@ -483,3 +483,10 @@ the source identifier and history entry key in router state. Restore filters,
 group, expanded sections, sort direction and vertical position against the
 latest readings. Reloading clears this temporary context. Saved display
 preferences retain their existing behavior.
+
+## 038 · Keep latency readouts focused on observations
+
+Hover and keyboard inspection show local time, device and measured ping.
+Keep mean and peak for grouped readings and identify interrupted checks.
+Threshold values, their source and the policy change date stay out of the
+readout. The graph retains its threshold lines and visibility control.
