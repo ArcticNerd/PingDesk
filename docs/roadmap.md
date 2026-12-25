@@ -9,6 +9,11 @@ The local review candidate restores the originating Dashboard or Devices
 view from device details. Keep the browser and packaged navigation checks
 in the regression suite. See [decision 037](decisions.md).
 
+Trial the optional bottom panel in Dashboard and Devices. Keep full-page
+navigation as the default pending product review. Check selection visibility,
+keyboard resizing, maximize and restore, small windows and switching devices
+with a filtered list. See [decision 045](decisions.md).
+
 The latency readout also omits threshold details. Cover mouse and keyboard
 inspection with recorded and unverified thresholds. See [decision 038](decisions.md).
 

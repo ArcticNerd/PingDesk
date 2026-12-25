@@ -42,7 +42,10 @@ export function Detail(){
   return <Viewer key={location.pathname+location.search} device={device}/>
 }
 
-function Viewer({device}:{device:Device}){
+type PanelControls={close:()=>void,full:boolean,toggle?:()=>void}
+
+export function Viewer({device,panel}:{device:Device,panel?:PanelControls}){
+  const root=useRef<HTMLDivElement>(null)
   const {snapshot,error}=useDesk(),{config,serverTime:now}=snapshot
   const {edit}=useActions()
   const report=useReport()
@@ -50,7 +53,8 @@ function Viewer({device}:{device:Device}){
   const [refreshId,resetList]=useState(0)
   const [frozen,freeze]=useState(true)
   const [criteria,filter]=useState<Filter>({filter:'All pings',threshold:100})
-  const [params]=useSearchParams()
+  const [search]=useSearchParams()
+  const params=panel?new URLSearchParams():search
   const [selection,select]=useState<Selection>(()=>{
     const a=Number(params.get('from')),z=Number(params.get('to'))
     const fixed=Number.isSafeInteger(a)&&Number.isSafeInteger(z)&&z>=a&&a>0&&a<=now&&z>=now-config.keep*day
@@ -148,29 +152,30 @@ function Viewer({device}:{device:Device}){
     const from=Math.max(lo,Math.min(now,start))
     const to=Math.max(from,Math.min(now,finish))
     change({tab:'graph',duration:to-from+1,end:to,compare:[]})
-    window.scrollTo(0,0)
+    if(panel) root.current?.scrollTo(0,0)
+    else window.scrollTo(0,0)
   }
   const listProps={device,from,to,current,live:!end,onInspect,onRange:setListed}
   function compareWith(ids:number[]){
     change({compare:ids,pin:primary?{from:primary.from,to:primary.to}:undefined})
   }
-  return <div className="detail stack">
-    <div className="row spread">
+  return <div className="detail stack" ref={root}>
+    {!panel&&<div className="row spread">
       <InventoryLink/>
       <small>Status updated {local(now)}</small>
-    </div>
-    <div className="row spread">
+    </div>}
+    <div className="row spread detail-head">
       <div className="stack detail-name">
-        <h2>{device.name}</h2>
+        <h2 title={panel?device.name:undefined}>{device.name}</h2>
         <span className="muted">{device.ip} · ICMP every {effective(config,device).interval} s</span>
       </div>
-      <div className="stack detail-name">Status now
+      <div className="stack detail-name" title={panel?'Status updated '+local(now):undefined}>Status now
         <strong className={'now-'+(error?'stale':active?.kind)}>{status}
           {active?.upstream?' · '+active.upstream:active?.why?' · '+active.why:''}</strong>
         {timing&&<small>{timing}</small>}
       </div>
       {active?.previous&&<div>Last reply · {ms(active.previousValue)}<br/><small>{local(active.previous)}</small></div>}
-      <div className="row">
+      <div className="row detail-actions">
         <button onClick={()=>edit(device)}>{snapshot.role==='Viewer'?'Device information':'Device settings'}</button>
         {!isList&&<button disabled={!primary} className="primary" onClick={()=>exportView()}>Export report</button>}
         {tab==='graph'&&<>
@@ -179,6 +184,12 @@ function Viewer({device}:{device:Device}){
           {!!others.length&&<button aria-label="Stop comparing" onClick={()=>compareWith([])}><X/></button>}
         </>}
       </div>
+      {panel&&<div className="row panel-actions">
+        {panel.toggle&&<button className="icon" aria-label={panel.full?'Restore panel':'Maximize panel'} onClick={panel.toggle}>
+          {panel.full?<Minimize2/>:<Maximize2/>}
+        </button>}
+        <button className="icon" aria-label="Close details" onClick={panel.close}><X/></button>
+      </div>}
     </div>
     <section className="stack panel">
       <div className="row spread">
@@ -199,7 +210,7 @@ function Viewer({device}:{device:Device}){
         <button aria-label="Next period" disabled={!pinned} onClick={()=>change({end:shown.to+duration>=now?0:shown.to+duration})}><ChevronRight/></button>
         <button title="Select date and time" onClick={()=>setDialog('period')}>{local(shown.from)} – {local(shown.to)}</button>
         <button aria-pressed={!pinned} onClick={()=>change({end:0,duration:tab==='graph'?300:duration})}>{pinned?'Go live':'Live'}</button>
-        {tab==='graph'&&<button className="icon" aria-label={expanded?'Restore panel':'Maximize panel'} onClick={()=>expand(!expanded)}>
+        {tab==='graph'&&!panel&&<button className="icon" aria-label={expanded?'Restore panel':'Maximize panel'} onClick={()=>expand(!expanded)}>
           {expanded?<Minimize2/>:<Maximize2/>}
         </button>}
       </div>
@@ -209,13 +220,13 @@ function Viewer({device}:{device:Device}){
       {!isList&&series.isPending&&<Feedback/>}
       {primary&&series.data&&<>
         <small>{tab==='graph'?'Graph':'Stats'} updated {new Date(series.dataUpdatedAt).toLocaleTimeString()} · Local time</small>
-        {tab==='graph'?<>
+        {tab==='graph'?<div className="detail-graph">
           <div className={expanded?'plot-expanded':''}>
             <Chart png={()=>exportView('png')} devices={devices} series={series.data} zoom={zoom} inspect={v=>{inspect.current=v}}/>
           </div>
           {devices.length>1&&<h3>{device.name} · Primary device</h3>}
           <Summary series={primary}/>
-        </>:<Statistics series={primary} current={current} tracking={active?.tracking}/>}
+        </div>:<Statistics series={primary} current={current} tracking={active?.tracking}/>}
       </>}
     </section>
     {dialog==='period'&&<PeriodDialog initial={shown} ids={ids} series={series.data}

@@ -6,6 +6,7 @@ import type {useMonitor} from './api'
 export interface Preferences {
   compactStatus:boolean
   typeIcons:boolean
+  devicePanel:boolean
   layout:string
   sort:string
   cols:number
@@ -13,7 +14,7 @@ export interface Preferences {
   closed:number[]
   favs:number[]
 }
-export const defaults:Preferences={compactStatus:true,typeIcons:false,layout:'Standard',sort:'Custom order',cols:0,grouped:false,closed:[],favs:[]}
+export const defaults:Preferences={compactStatus:true,typeIcons:false,devicePanel:false,layout:'Standard',sort:'Custom order',cols:0,grouped:false,closed:[],favs:[]}
 type Monitor=ReturnType<typeof useMonitor>
 type Desk=Monitor & {snapshot:Snapshot,prefs:Preferences,updatePrefs:(patch:Partial<Preferences>)=>void}
 const context=createContext<Desk|null>(null)

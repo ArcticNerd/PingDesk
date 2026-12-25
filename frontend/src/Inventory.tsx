@@ -8,6 +8,7 @@ import {
   Network, Printer, Router, Search, Server, Star, Table2, TriangleAlert,
   Unplug, Wifi, Wrench, X, type LucideIcon
 } from 'lucide-react'
+import { DevicePanel, fitsPanel } from './DevicePanel'
 import { effective, type Device, type Kind, type Metric } from './model'
 import { liveTiming } from './live'
 import { InfoTip } from './ui'
@@ -281,26 +282,38 @@ export function Inventory({table,header,groupRail,views}:{
   const anchor = useRef<number>(0)
   const scope = useRef<HTMLDivElement>(null)
   const footer = useRef<HTMLElement>(null)
+  const [panelId,showPanel] = useState<number|null>(null)
+  const panelDevice = devices.find(d=>d.id===panelId)
+  const panelOpen = !!panelDevice
+  const opener = useRef<HTMLAnchorElement>(null)
+  useEffect(()=>{
+    if (!panelOpen) showPanel(null)
+  },[panelOpen])
   const toolbar = useRef<HTMLDivElement>(null)
   // Measure wrapped controls, including selection actions, without listening to scroll.
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const top=header?.parentElement
     if (!top) return
     const list=scope.current!, tools=toolbar.current!, bar=footer.current!
+    const panel=list.querySelector('.device-panel')
     const style=document.documentElement.style
     const measure=()=>{
       const heading=top.getBoundingClientRect().height
       const controls=heading+tools.getBoundingClientRect().height
       const bottom=bar.getBoundingClientRect().height
       // Keep enough room for a device when controls wrap or the page is zoomed.
-      const budget=window.innerHeight-Math.max(240,window.innerHeight*.4)-bottom
+      const dock=panel?.getBoundingClientRect().height ?? 0
+      const reserve=dock?Math.min(180,window.innerHeight*.23):Math.max(240,window.innerHeight*.4)
+      const budget=window.innerHeight-reserve-bottom-dock
       const pinned=controls<=budget
       list.toggleAttribute('data-pinned',pinned)
       style.setProperty('--inv-heading-height',heading+'px')
       style.setProperty('--inv-pinned-height',(pinned?controls+4:0)+'px')
       style.setProperty('--inv-bar-height',bottom+'px')
+      style.setProperty('--inv-panel-height',dock+'px')
     }
     const observer=new ResizeObserver(measure)
+    if (panel) observer.observe(panel,{box:'border-box'})
     for (const el of [top,tools,bar]) observer.observe(el,{box:'border-box'})
     window.addEventListener('resize',measure)
     measure()
@@ -308,9 +321,17 @@ export function Inventory({table,header,groupRail,views}:{
       observer.disconnect()
       window.removeEventListener('resize',measure)
       list.removeAttribute('data-pinned')
-      for (const key of ['--inv-heading-height','--inv-pinned-height','--inv-bar-height']) style.removeProperty(key)
+      for (const key of ['--inv-heading-height','--inv-pinned-height','--inv-bar-height','--inv-panel-height']) style.removeProperty(key)
     }
-  },[header])
+  },[header,panelOpen])
+  useLayoutEffect(()=>{
+    if (!panelOpen || !opener.current?.isConnected) return
+    // Only move the list when the dock would cover the selected device.
+    const link=opener.current
+    const box=link.getBoundingClientRect()
+    const room=scope.current!.querySelector('.device-panel')!.getBoundingClientRect().top-8
+    if (box.bottom>room) link.scrollIntoView({block:'nearest',inline:'nearest'})
+  },[panelOpen,panelId])
   const selectToggle = useRef<HTMLButtonElement>(null)
   const drag = useRef<{id:number,revision:number} | null>(null)
   const live = new Set(devices.map(d=>d.id))
@@ -321,6 +342,7 @@ export function Inventory({table,header,groupRail,views}:{
   const allPaused = devices.every(d=>d.paused)
 
   function selectMode(enable:boolean) {
+    if (enable) showPanel(null)
     setSelecting(enable)
     pick([])
     anchor.current=0
@@ -442,6 +464,7 @@ export function Inventory({table,header,groupRail,views}:{
     filterBy(undefined)
   }
   function chooseGroup(id:number) {
+    showPanel(null)
     choose(id)
     clear()
     if (groupRail) window.scrollTo(0,0)
@@ -502,7 +525,20 @@ export function Inventory({table,header,groupRail,views}:{
     return origin
   }
   function deviceLink(id:number) {
-    return {draggable:false,tabIndex:selecting?-1:undefined,to:'/devices/'+id,state:origin,onClick:rememberView}
+    function onClick(event:MouseEvent<HTMLAnchorElement>) {
+      if (selecting || event.defaultPrevented || event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      if (!prefs.devicePanel || !fitsPanel()) return rememberView()
+      event.preventDefault()
+      opener.current=event.currentTarget
+      showPanel(id)
+    }
+    return {draggable:false,tabIndex:selecting?-1:undefined,to:'/devices/'+id,state:origin,onClick,
+      'aria-current':panelId===id || undefined}
+  }
+  function closePanel() {
+    showPanel(null)
+    const target=opener.current?.isConnected?opener.current:selectToggle.current
+    target?.focus({preventScroll:true})
   }
 
   function tile(d:Device) {
@@ -683,6 +719,7 @@ export function Inventory({table,header,groupRail,views}:{
         </section> : prefs.grouped ? grouped() : block(visible)}
       </div>
     </div>
+    {panelDevice && <DevicePanel device={panelDevice} close={closePanel}/>}
     <footer ref={footer} className="inv-footer">
       {notice && <div className="inv-notice" role="status">
         <CircleCheck aria-hidden/>{notice}
