@@ -7,14 +7,15 @@ const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
 const source = html.slice(html.indexOf('function dur('), html.indexOf('\n', html.indexOf('function dur('))) +
   '\n' + html.slice(html.indexOf('function spark('), html.indexOf('function table('));
 const now = 1800000000;
-const render = vm.runInNewContext(source + '\n() => tile({id:1})', {
-  day:86400, now:()=>now, selected:1, writable:()=>false, esc:String, statusLabel:()=>'', deviceLabel:()=>'Test',
+const render = vm.runInNewContext(source + "\n() => tile({id:1,name:'Test',ip:'test.invalid'})", {
+  day:86400, now:()=>now, selected:1, writable:()=>false, esc:String, statusLabel:()=>'Online', deviceLabel:()=>'Test',
   policy:()=>({}), num:String, pct:v=>v+'%', ib:()=>'', snap:()=>context.snapshot
 });
 const context = {};
 function read(fields) {
   context.snapshot = {bins:[], kind:'on', since:now-90000, value:2, loss:0, ...fields};
   const result = render();
+  if (fields.loss) assert.match(result, /aria-label="Open Test, Online · Last ping lost, test.invalid"/);
   return {last:result.match(/class="value">([^<]*)/)[1], note:result.match(/class="auto cut">([^<]*)/)[1]};
 }
 assert.deepEqual(read({}), {last:'2',note:'Up 1d 1h'});
