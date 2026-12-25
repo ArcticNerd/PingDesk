@@ -18,7 +18,9 @@ endpoint. Startup checks the inventory against mapped routes. Report access
 additionally checks session ownership. Sign-in verifies the password outside
 the writer gate, then rechecks the stored credentials and role under that gate
 before issuing a session. A hosted cleanup removes expired sessions and login
-attempt counters. See [decision 027](decisions.md).
+attempt counters. Activity-note writes recheck the role and session under
+the writer gate, so a queued request cannot write after revocation.
+See [decision 027](decisions.md).
 
 SQLite in WAL mode stores configuration, accounts, readings, incidents, gaps,
 policy revisions, and activity. Report jobs generate files on the server.
@@ -213,8 +215,9 @@ and account shape before publication with schema and build metadata. For schema 
 inspection also checks the optional `resume_boundaries` table and the sequence
 cutoffs stored in it. The device timer uses additive storage in schema 122.
 Verified restores preserve the resume boundaries and timer state when
-present. Inspection
-of an unconfigured legacy copy permits missing settings tables. Startup and
+present. Backup inspection validates historical threshold policies on
+schema 122. An unconfigured legacy copy with missing settings tables can
+receive a structural-only result and cannot be used for automatic recovery. Startup and
 installer preflight require them.
 
 Maintenance checks two independent backup files about once per minute.

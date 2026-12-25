@@ -261,11 +261,30 @@ with Node 24 and Edge on Windows. The embedded HTML matched the independently
 tested bundle byte for byte. The baseline check matched 52 protected inputs
 and the original recovery page.
 
+## v1.4.0 release candidate
+
+On Windows with Node 24, pnpm 11.25.0 and .NET 10.0.405, the frozen
+offline restore, `pnpm build`, `pnpm embed`, the candidate baseline check
+and all 89 checks in `pnpm test` passed. Edge reproduced stale reachability
+labels after a failed poll before the correction. Independent retests passed
+for the corrected bundle, including failed state reads, storage errors,
+recovery, saved uptime and fixed-period history. Stalled response headers
+and bodies each resulted in one write and one reconciliation read.
+
+With the Release executable running from a disposable data directory,
+`node frontend/scripts/loopback.mjs <executable>` passed first-account
+creation, adding loopback, real ICMP, graph, reload, history, CSV, PDF
+preview, health and sign-out. `python qa/export_timezones.py <executable>`
+passed UTC, America/New_York and Asia/Kathmandu across direct and queued
+CSV, PDF, preview, bundled exports, PNG and split PNG. The application
+upgrade fixture used v1.3.8 data on schema 122, including three accounts,
+devices, historical settings, uptime, losses and monitoring gaps.
+
 ## Open acceptance checks
 
-Native Linux execution, terminal setup, service installation, upgrades,
-rollback, manual screen-reader assessment and extended load testing remain
-unverified. Browser engines on Windows do not establish native Safari or
+Native installer upgrade and rollback, off-host ICMP comparisons, manual
+screen-reader assessment and extended load testing remain separate from
+these checks. Browser engines on Windows do not establish native Safari or
 mobile OS behaviour. Automated checks cover representative workflows and
 do not certify every combination in the [parity checklist](migration.md).
 The original dashboard remains available in `frontend/recovery/index.html`.

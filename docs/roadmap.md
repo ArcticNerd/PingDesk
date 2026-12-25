@@ -1,6 +1,6 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.8](releases/v1.3.8.md) keeps database schema 122. Priorities
+[PingDesk v1.4.0](releases/v1.4.0.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
 ## v1.4.0 · React dashboard and monitoring parity

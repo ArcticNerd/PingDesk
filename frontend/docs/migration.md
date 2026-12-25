@@ -4,6 +4,8 @@ The original React migration began at 94f4f52 on development-ui, v1.3.7,
 schema 122. The uptime integration advances the server and QA baseline to
 2816554. Only Database.cs, Monitoring.cs, the QA entry point, accuracy and
 uptime fixtures and the packaged smoke check changed in that baseline.
+The v1.4.0 baseline at `ab7e3d2` also covers the restored authorization and
+backup checks, versioned project and package guides, and release fixtures.
 The file baseline.sha256 records raw Windows
 checkout hashes, including the recovery HTML, server, tests, packaging and CI. On
 other platforms compare Git blobs for line-ending independence. Recovery source is
