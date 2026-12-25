@@ -1,3 +1,4 @@
+if(args is ["--uptime"]){UptimeChecks.Run();return;}
 if(args is ["--backup-policy"]){BackupChecks.CheckPolicyCopies();return;}
 if(args is ["--accuracy"]){
  var root=Directory.CreateTempSubdirectory("PingDesk-accuracy-");
@@ -16,6 +17,7 @@ if(args is ["--note-authorization"]){
  return;
 }
 if(args is ["--backup-fault"]){await BackupFaultChecks.Run();return;}
+UptimeChecks.Run();
 AccuracyChecks.Run(Path.Combine("work","qa","clock-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 LiveChecks.Run(Path.Combine("work","qa","live-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 await ServiceChecks.Run();
