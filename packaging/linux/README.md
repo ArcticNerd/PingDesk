@@ -7,8 +7,8 @@ Use a glibc-based x86-64 server with systemd. Automatic package installation sup
 Start in the directory containing the Linux archive and its matching checksum file. **Restrict inbound TCP 8843 to trusted clients before installation.** A fresh install listens on all interfaces, and the first person to submit valid credentials becomes administrator.
 
 ```sh
-sha256sum -c PingDesk-v1.4.0-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.4.0-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.4.1-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.4.1-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```

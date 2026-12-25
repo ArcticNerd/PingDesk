@@ -1,4 +1,4 @@
-PingDesk 1.4.0  |  Windows x64
+PingDesk 1.4.1  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -14,11 +14,11 @@ UPDATING FROM AN EARLIER RELEASE
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
 and network access settings again.
-Upgrades from v1.3.0 through v1.3.8 keep schema 122. Accounts, saved devices
-and retained readings carry forward, as does the reachability timer from
+Upgrades from v1.3.0 through v1.4.0 keep schema 122. Accounts, saved devices
+and retained readings carry forward, as does the reachability timer introduced in
 v1.3.8. Earlier supported databases migrate to schema 122. Keep the previous
 package and verified database backup together for rollback. Refresh open
-dashboards to load React. Check the revision under System > Storage and
+dashboards to load the updated React interface. Check the revision under System > Storage and
 service > Build identity. If the service is Disabled, set its startup type to Manual before upgrading. Setup preserves
 Manual or Automatic startup. A stopped service starts briefly for readiness
 checks with monitoring and edits blocked, then stays stopped. Start it in
