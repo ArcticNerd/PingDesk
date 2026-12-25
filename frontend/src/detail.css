@@ -36,6 +36,8 @@
 .summary-values dt{font-size:.92rem}
 .summary-values dd{font-size:1.13rem}
 .detail-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr));gap:24px}
+.stat-heading{display:flex;align-items:center;gap:3px}
+.detail-stats h3,.detail-stats summary{line-height:26px}
 .detail-stats dl>div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-block:7px}
 .detail-stats dd{text-align:right}
 .overlay-list{overflow:auto;max-height:45dvh;overflow-wrap:anywhere}
@@ -49,6 +51,6 @@
 }
 .ping-history{grid-template-columns:minmax(0,1fr)}
 .ping-history input[type=number]{width:100px}
-.ping-history td small{display:block;white-space:normal;min-width:160px;max-width:380px}
+.ping-history td small{display:block}
 .ping-history .tablebox{max-height:65vh;scroll-padding-top:43px}
 .ping-history th{position:sticky;top:0}

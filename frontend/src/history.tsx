@@ -4,7 +4,7 @@ import {ChartLine,ChevronLeft,ChevronRight,Download,RefreshCw} from 'lucide-reac
 import {api} from './api'
 import {useDesk} from './desk'
 import {useReport} from './reports'
-import {Feedback} from './ui'
+import {Feedback,InfoTip} from './ui'
 import {ms} from './Chart'
 import type {Device,HistoryRow} from './model'
 
@@ -118,10 +118,10 @@ export function History({device,from,to,current,live,frozen,criteria,change,onRa
       <button onClick={refresh} disabled={result.isFetching}><RefreshCw/>Refresh history</button>
       <button className="primary" onClick={exportView} disabled={!displayed||pendingFilter||!!result.error}><Download/>Export report</button>
     </div>
-    {pendingFilter&&<small>Showing readings above {threshold} ms. Enter a nonnegative value and press Enter to apply.</small>}
+    {pendingFilter&&<small>Showing readings over {threshold} ms. Type 0 or more and press Enter.</small>}
     {result.error?<Feedback error={result.error.message}/>:!displayed?<Feedback/>:<>
       <div className="row spread">
-        <small>{rows.length?page*50+1+'–'+(page*50+rows.length):'0'} · Newest first · {pinned?'Snapshot':'Live'}</small>
+        <small>{rows.length?page*50+1+'–'+(page*50+rows.length):'0'} · Newest first · {pinned?'Fixed view':'Live'}</small>
         <div className="row">
           <button aria-label="Newer results" disabled={result.isFetching||page===0} onClick={()=>turn(false)}><ChevronLeft/>Newer</button>
           <span aria-live="polite">Page {page+1}</span>
@@ -139,8 +139,11 @@ export function History({device,from,to,current,live,frozen,criteria,change,onRa
               <td>{date.toLocaleDateString()}</td><td>{date.toTimeString().slice(0,8)}{fraction} · #{id}</td>
               <td>{device.ip}</td><td>{ms(value)}</td>
               <td><strong className={'now-'+kind}>{label}</strong>
-                <small>{point.limits?point.limits.warn+' / '+point.limits.critical+' ms · '+point.basis:'Unverified'}</small>
-                <small>{point.source}</small>
+                <InfoTip label="Threshold details">
+                  <p>{point.limits?`Warning ${point.limits.warn} ms · Critical ${point.limits.critical} ms`:'Unverified'}</p>
+                  <p>{[point.basis,point.source].filter(Boolean).join(' · ')}</p>
+                </InfoTip>
+                {!point.limits&&<small>Unverified</small>}
               </td>
               <td><button onClick={()=>onInspect(t-120,Math.min(snapshot.serverTime,t+120))}><ChartLine/>View graph</button></td>
             </tr>

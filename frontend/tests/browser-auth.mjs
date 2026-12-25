@@ -113,3 +113,14 @@ test('An expired signed-in session returns to login on a state 401', async t => 
   assert.equal(reads, 2)
   assert.ok(requests.every(r => r.method === 'GET'))
 })
+
+test('A lost sign-in response is reported as uncertain without replay', async t => {
+  const { page, requests } = await fixture(t, { logged:false, respond({path}) {
+    if (path === '/api/login') return 'abort'
+  }})
+  await page.getByLabel('Username').fill('tester')
+  await passwordField(page).fill(password())
+  await signIn(page).click()
+  await page.getByRole('alert').filter({hasText:'Couldn’t confirm sign-in. Reload to check.'}).waitFor()
+  assert.deepEqual(requests.map(r=>r.path),['/api/who','/api/login'])
+})

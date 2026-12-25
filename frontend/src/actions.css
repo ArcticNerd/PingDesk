@@ -7,3 +7,7 @@ fieldset{min-width:0;overflow:auto;max-height:170px;border:1px solid var(--line)
 .editor{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .editor details{border-block-start:1px solid var(--line);padding-top:12px}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:8px;padding:10px 20px;z-index:5}
+.list-example{white-space:pre-wrap;tab-size:4}
+.saved-limits{margin:6px 0 0}
+.saved-limits>div{display:flex;justify-content:space-between;gap:10px}
+.saved-limits dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere}

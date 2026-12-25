@@ -65,6 +65,24 @@ names and Hide status names. This reuses the existing per-user preference in
 this browser for this origin. It never writes server configuration. Clearing
 site data restores the compact default.
 
+## Contextual help
+
+Hover over an information button or focus it with Tab. Click or tap to
+keep the explanation open. Press Escape or tap outside to close it. With
+the button focused, use the arrow keys to scroll longer explanations.
+
+In Statistics, Availability explains loss, coverage and no-reply time.
+The icon beside Thresholds shows the dates, warning and critical limits,
+and their sources. Live check details expands separately. Ping history
+keeps the reading ID and outcome in each row, including any Unverified
+flag. Use the information button beside the result for its thresholds.
+
+Device and group settings show examples, inherited values and the
+saved limits separately from unsaved edits. Reports show the selected
+threshold and CSV rules on demand. Keep warnings and actionable errors
+visible without opening help. Ctrl-drag still adds group membership
+even though the drag hint is shorter.
+
 ## Dashboard groups
 
 Click the PingDesk name or icon to return to All devices from the sidebar

@@ -4,7 +4,7 @@ import {useQuery} from '@tanstack/react-query'
 import {Activity,Database,Download,History,LayoutGrid,RefreshCw,Save,Settings2,UserPlus,Users} from 'lucide-react'
 import {api,ApiError} from './api'
 import {useDesk} from './desk'
-import {Dialog,Feedback} from './ui'
+import {Dialog,Feedback,InfoTip} from './ui'
 import {Rules,readRules} from './rules'
 import type {Role} from './model'
 import './admin.css'
@@ -73,13 +73,16 @@ export function Settings(){
           <label>High latency warning (ms)<input type="number" name="limit" min="1" max="10000" required defaultValue={draft.limit}/></label>
           <label>Keep ping history (days)<input type="number" name="keep" min="1" max="3650" required defaultValue={draft.keep}/></label>
         </div>
-        <small>Older readings are removed automatically. Reducing retention permanently shortens history.</small>
+        <small>Readings older than this limit are automatically deleted. Reducing the limit permanently removes older history.</small>
         <Rules limits={draft.limits} server/>
-        <label className="row"><input type="checkbox" name="automaticBackups" defaultChecked={draft.automaticBackups!==false} aria-describedby="backup-help"/>Automatic database backups</label>
-        <small id="backup-help">With devices configured, daily and weekly backups run after 02:00 server time.
-          The week starts Monday. Turning this off keeps existing copies and permits manual and upgrade backups.</small>
+        <div className="row">
+          <label className="row"><input type="checkbox" name="automaticBackups" defaultChecked={draft.automaticBackups!==false} aria-describedby="backup-help"/>Automatic database backups</label>
+          <InfoTip label="Backup details">The week starts Monday. Manual and upgrade backups still work when automatic backups are off.</InfoTip>
+        </div>
+        <small id="backup-help">Daily and weekly backups run after 02:00 server time when devices are configured.
+          Turning this off keeps existing backups.</small>
       </section>}
-      {stale&&<div className="row alert" role="alert">Settings changed elsewhere. Discard this draft and review the latest revision.
+      {stale&&<div className="row alert" role="alert">Settings changed elsewhere. Reloading discards your edits.
         <button type="button" onClick={reload}>Reload settings</button>
       </div>}
       {error&&<Feedback error={error}/>}

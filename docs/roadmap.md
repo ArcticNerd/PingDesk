@@ -24,6 +24,10 @@ Keep Dashboard and Devices headings aligned with Settings at each
 breakpoint. Check that the footer shows the configured default as text
 while tile graphs respond to incoming readings. See [decision 043](decisions.md).
 
+Keep troubleshooting details available by mouse, keyboard and touch.
+Check threshold history, accurate metric hover values, report validation
+and drag behaviour when editing help text. See [decision 044](decisions.md).
+
 ## v1.4.0 · React dashboard and monitoring parity
 
 [PingDesk v1.4.0](releases/v1.4.0.md) carries forward the v1.3.8 monitoring,

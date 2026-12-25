@@ -4,7 +4,7 @@ import {useQuery} from '@tanstack/react-query'
 import {Download,FileText} from 'lucide-react'
 import {api} from './api'
 import {useDesk} from './desk'
-import {Dialog,Feedback} from './ui'
+import {Dialog,Feedback,InfoTip} from './ui'
 import './reports.css'
 
 interface Selection {
@@ -29,7 +29,7 @@ const sections=[
   ['loss','Packet loss graphs'],['outages','Outage history'],['raw','Individual pings · latest 100 per device']
 ]
 const layouts=[['combined','Combined pings · exact observations'],['individual','One file per device (ZIP)'],
-  ['summary','Summary statistics'],['comparison','Side by side · one-second buckets'],['outages','Outage history']]
+  ['summary','Summary statistics'],['comparison','Compare devices by second'],['outages','Outage history']]
 const formats=[['pdf','PDF report'],['csv','CSV data'],['both','PDF + CSV (ZIP)'],['png','PNG graph']]
 
 function zone(input?:string){
@@ -67,7 +67,7 @@ export function ReportProvider({children}:{children:ReactNode}){
   }
   return <context.Provider value={open}>
     {children}
-    {page&&job&&<p>Export in progress. Reopen to check its status.</p>}
+    {page&&job&&<p>Export in progress.</p>}
     {job&&!visible&&<button className="primary resume-job" onClick={()=>show(true)}>View export</button>}
     {!selection&&(page||job||submitting)&&<div hidden={!page||!!job}><ReportForm key="page" input={{ids:[]}} start={j=>{track(j);show(true)}} busy={busy} submitting={submitting}/></div>}
     {selection&&<div hidden={!!job}>
@@ -88,6 +88,8 @@ function ReportForm({input,start,busy,submitting}:Props){
   const [catalog]=useState(()=>({devices:config.devices,groups:config.groups,favs:prefs.favs}))
   const [local]=useState(()=>zone())
   const [mode,switchMode]=useState(local?'local':'utc')
+  const [customZone,setCustomZone]=useState('')
+  const [basis,setBasis]=useState(input.current?'current':'historical')
   const [error,fail]=useState('')
   const [search,find]=useState('')
   const [picked,pick]=useState(()=>input.ids.length?input.ids:config.devices.map(d=>d.id))
@@ -117,25 +119,30 @@ function ReportForm({input,start,busy,submitting}:Props){
   const [from,to]=period==='full'?[0,0]:period==='custom'?[instant(dates[0],initialFrom),instant(dates[1],initialTo)]:
     period==='shown'?[initialFrom,initialTo]:[opened-Number(period)+1,opened]
   const valid=Number.isFinite(from+to)&&from<=to
+  const timeZone=mode==='local'?local:mode==='utc'?'UTC':zone(customZone.trim())
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     if(request.current||submitting)return
     const f=new FormData(event.currentTarget)
     const preview=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='preview'
-    const timeZone=mode==='local'?local:mode==='utc'?'UTC':zone(String(f.get('customZone')).trim())
     const parts=f.getAll('sections')
-    if(mode==='custom'&&!String(f.get('customZone')).trim())return fail('Enter an IANA time zone.')
-    if(!timeZone)return fail('Enter a valid IANA time zone such as America/Halifax.')
+    if(!timeZone)return fail('Choose a time zone, such as America/Halifax.')
     if(!ids.length)return fail('Select at least one device.')
     if(ids.some(id=>!config.devices.some(d=>d.id===id)))return fail('A selected device is unavailable. Update the selection.')
     if(!valid)return fail('Select a valid range within retained history.')
+    if(filter){
+      if(format==='png')return fail('Clear the ping filter to export a PNG.')
+      const fixes=[]
+      if(pdf&&!parts.includes('raw'))fixes.push('Include Individual pings or clear the filter.')
+      if(!preview&&data&&!['combined','individual'].includes(csv))
+        fixes.push('Choose Combined pings or One file per device for CSV, or clear the filter.')
+      if(fixes.length)return fail(fixes.join(' '))
+    }
     if(pdf&&!parts.length)return fail('Choose at least one PDF section.')
-    if(filter&&(format==='png'||!preview&&data&&!['combined','individual'].includes(csv)||pdf&&!parts.includes('raw')))
-      return fail('Use combined or individual CSV rows and include Individual pings in PDF, or clear the ping filter.')
     request.current=true;busy(true);fail('')
     try{
       const {id}=await api<{id:string}>('reports',{
-        ids,from,to,fullHistory:period==='full',current:f.get('basis')==='current',
+        ids,from,to,fullHistory:period==='full',current:basis==='current',
         information:information&&format!=='png',scope,group:scope==='group'?group:0,range:period,
         format:preview?'pdf':format,csv,sections:parts,filter:filter?input.filter:'',threshold:input.threshold??100,timeZone
       },AbortSignal.timeout(30000))
@@ -176,8 +183,8 @@ function ReportForm({input,start,busy,submitting}:Props){
         {period==='custom'&&dates.map((value,i)=><label key={i}>{i?'To':'From'} · local time
           <input type="datetime-local" step={1} value={value} onChange={e=>edit(dates.map((v,k)=>k===i?e.target.value:v))}/>
         </label>)}
-        <small>{period==='full'?'The retained period is resolved when generation starts.':valid?
-          stamp(from).replace('T',' ')+' – '+stamp(to).replace('T',' ')+' local':'Choose valid local dates.'}</small>
+        {period!=='full'&&<small>{valid?
+          stamp(from).replace('T',' ')+' – '+stamp(to).replace('T',' ')+' local':'Choose valid local dates.'}</small>}
         <label>Export time zone<select value={mode} onChange={e=>{
           switchMode(e.target.value)
           if(e.target.value==='custom'&&!zones.length)suggest(Intl.supportedValuesOf?.('timeZone')??[])
@@ -185,33 +192,41 @@ function ReportForm({input,start,busy,submitting}:Props){
           <option disabled={!local} value="local">Local · {local||'unavailable'}</option>
           <option value="utc">UTC</option><option value="custom">Custom</option>
         </select></label>
-        <label hidden={mode!=='custom'}>Custom time zone<input name="customZone" list="zones" maxLength={64} placeholder="America/Halifax"/></label>
+        <label hidden={mode!=='custom'}>Custom time zone<input name="customZone" value={customZone} onChange={e=>setCustomZone(e.target.value)} list="zones" maxLength={64} placeholder="America/Halifax"/></label>
         <datalist id="zones">{zones.map(z=><option key={z}>{z}</option>)}</datalist>
-        <small>{!local&&'Local time zone unavailable. UTC is the default. '}The zone applies to files and previews. Date inputs stay in local time.</small>
+        {!local&&<small>Local time zone unavailable. UTC is the default.</small>}
+        {local&&timeZone&&timeZone!==local&&<small>Files and previews use this zone. Enter dates in local time.</small>}
       </section>
       <section className="panel stack">
         <h2>Output</h2>
-        <label>Latency classification<select name="basis" defaultValue={input.current?'current':'historical'}>
-          <option value="historical">Historical thresholds</option><option value="current">Current thresholds</option>
-        </select></label>
-        <small>Historical uses settings at probe start. Older readings may be unverified. Current uses settings at submission. Outages stay as recorded.</small>
+        <div className="row">
+          <label className="grow">Latency thresholds<select name="basis" value={basis} onChange={e=>setBasis(e.target.value)}>
+            <option value="historical">Historical thresholds</option><option value="current">Current thresholds</option>
+          </select></label>
+          <InfoTip label="About latency thresholds">{basis==='current'?'Uses limits in effect when you submit the report.':
+            'Uses limits from the start of each ping. Older limits may be unknown.'} Outages stay as recorded.</InfoTip>
+        </div>
         <label>Format<select value={format} onChange={e=>output(e.target.value)}>
           {formats.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
-        {data&&<label>CSV layout<select value={csv} onChange={e=>layout(e.target.value)}>
-          {layouts.map(([v,l])=><option key={v} value={v}>{l}</option>)}
-        </select></label>}
-        {data&&csv==='comparison'&&<small>Readings pair in sequence order within each UTC second. Blanks represent absent occurrences. Combined rows retain fractional seconds and IDs.</small>}
+        {data&&<div className="row">
+          <label className="grow">CSV layout<select value={csv} onChange={e=>layout(e.target.value)}>
+            {layouts.map(([v,l])=><option key={v} value={v}>{l}</option>)}
+          </select></label>
+          {csv==='comparison'&&<InfoTip label="About comparison CSV">Readings match in order within each UTC second.</InfoTip>}
+          {csv==='combined'&&<InfoTip label="About combined pings">Keeps fractional seconds and reading IDs.</InfoTip>}
+        </div>}
+        {data&&csv==='comparison'&&<small>A blank means no matching reading.</small>}
         <fieldset hidden={!pdf}><legend>Include in PDF</legend>
           {sections.map(([v,l])=><label key={v} className="row"><input name="sections" type="checkbox" value={v} defaultChecked={v!=='raw'||filter}/>{l}</label>)}
         </fieldset>
         {format==='png'?<small>More than eight devices produces a ZIP of graphs.</small>:<>
           <label className="row"><input type="checkbox" checked={information} onChange={e=>include(e.target.checked)}/>Include device information and notes</label>
-          {information&&<small>Includes management URLs and notes. CSV adds a device file in a ZIP. Activity is excluded.</small>}
+          {information&&<small>Includes management URLs and notes. Excludes activity.{data&&' CSV includes a separate device file in a ZIP.'}</small>}
         </>}
         {input.filter&&input.filter!=='All pings'&&<label className="row"><input type="checkbox" checked={filter} onChange={e=>apply(e.target.checked)}/>
           Filter individual readings · {input.filter}{input.filter==='Above threshold'?' '+input.threshold+' ms':''}</label>}
-        <small>Readings saved after the view loaded and before generation may be included. Downloads expire after 15 minutes.</small>
+        <small>New readings may be included. Downloads expire after 15 minutes.</small>
       </section>
     </div>
     {error&&<Feedback error={error}/>}

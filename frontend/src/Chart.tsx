@@ -28,7 +28,7 @@ function readings({from,to,tracks}:Plot,index:number){
   const start=from+Math.ceil(index*span/bins.length)
   const comparing=tracks.length>1
   const instant=Math.min(to,comparing?start:bins[index].ts??start)
-  return <><strong>{comparing?'Bucket start · ':''}{local(instant)}</strong>
+  return <><strong>{comparing?'Interval start · ':''}{local(instant)}</strong>
     {tracks.map(({m,label,color})=>
       <div key={label} className="reading">
         <b style={{color:'var('+color+')'}}>{label}</b> · {describe(m.bins[index])}

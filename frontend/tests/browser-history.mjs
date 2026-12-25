@@ -104,7 +104,7 @@ test('Device outage pages stay pinned across state changes and open the correspo
   state.serverTime+=10
   await page.clock.runFor(5500)
   assert.equal(requests.filter(r=>r.path==='/api/events').length,1)
-  await button(page,'Inspect').first().click()
+  await button(page,'View graph').first().click()
   await page.getByRole('img',{name:/Latency in milliseconds/}).waitFor()
   const graph = requests.find(r=>r.path==='/api/series')
   assert.equal(graph.query.id,'1')
@@ -123,7 +123,9 @@ test('Filtered history export retains selected bounds, threshold, basis and time
   const first = page.locator('tbody tr').first()
   await first.waitFor()
   await page.getByLabel('Thresholds for this view').selectOption('current')
-  await first.getByText(/Current/).waitFor()
+  await button(first,'Threshold details').hover()
+  await page.getByRole('tooltip').getByText(/Current/).waitFor()
+  await page.keyboard.press('Escape')
   for (const filter of ['Network failures','Check errors','No reply or check error','Replies only','Above threshold']) {
     await Promise.all([page.waitForResponse('**/api/history?*'),control.selectOption(filter)])
     await first.waitFor()

@@ -547,3 +547,16 @@ effective server default as text on Dashboard and Devices. Remove the
 ring and its timer. Keep device polling and graph rendering unchanged.
 Verify that a new reading updates the tile trend while the label stays
 steady.
+
+## 044 · Show optional explanations on demand
+
+Keep readings, timestamps, unknown and unverified states, irreversible
+effects, privacy notices and recovery instructions visible. Use shared
+information buttons for the calculations and rule history in Statistics,
+threshold context for each ping, and supporting examples in editors and
+exports. Keep live check diagnostics in an expandable section. Open help
+on hover, keyboard focus or tap. Escape dismisses the help first.
+
+Keep the card link around the graph and its original metric titles. Put
+coverage help outside that link alongside the card actions. Shorten the
+drag hint to “Drag to move.” and retain Ctrl-drag for adding a group.

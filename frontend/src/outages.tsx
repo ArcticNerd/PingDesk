@@ -129,7 +129,7 @@ function Browser({devices,from,to,group,detail}:Props) {
   }
   const reload=<button onClick={refresh}><RefreshCw/>Refresh</button>
   if (!view) return <Feedback error={query.error?.message} retry={refresh}/>
-  if (outdated) return <div className="row" role="status">Outage snapshot expired. {reload}</div>
+  if (outdated) return <div className="row" role="status">This view has expired. {reload}</div>
   const names=new Map(view.devices.map(d=>[d.id,d.name]))
   const length=timeline?view.devices.length:view.items.length
   const size=detail?50:12, start=page*size
@@ -177,7 +177,7 @@ function Browser({devices,from,to,group,detail}:Props) {
       <strong>{number(view.total)} {view.total===1?'interruption':'interruptions'}</strong>
       {!detail && ' · '+number(view.devices.length)+' devices'}
       {clipped && <span> · latest {number(view.items.length)} shown · narrow the period to see earlier events</span>}
-      <small>{local(view.from)} – {local(view.to)} local{pinned?' · Pinned':''}</small>
+      <small>{local(view.from)} – {local(view.to)} local{pinned?' · Fixed view':''}</small>
     </div>
     {timeline ? <Timeline view={view} devices={view.devices.slice(start,start+size)} inspect={inspect}/> :
       !length ? <p>No outages in this period.</p> :
@@ -194,7 +194,7 @@ function Browser({devices,from,to,group,detail}:Props) {
               <td>{row.uncertain?'~':''}{duration(row.durationMs)}</td>
               <td>{number(row.lost)}<small>{row.legacyCount?'Legacy failed checks':'Network failures'}</small></td>
               <td>{row.why}{row.upstream && <small>Possible upstream · {row.upstream}</small>}</td>
-              <td><button onClick={()=>inspect(row)}>Inspect</button></td>
+              <td><button onClick={()=>inspect(row)}>View graph</button></td>
             </tr>)}</tbody>
         </table>
       </div>}
@@ -223,7 +223,6 @@ function Timeline({view,devices,inspect}:{view:View,devices:Device[],inspect:(ro
         </div>
       </div>)}
     </div>
-    <small>Bars mark interruptions. Unmarked periods can include gaps. Short events are widened for visibility.
-      Select a bar to inspect its graph, or use the Outages table for individual events.</small>
+    <small>Select a bar to view its graph. Blank areas may include missing data. Short outages appear wider.</small>
   </div>
 }

@@ -59,7 +59,7 @@ test('CSV layouts, PNG, PDF and bundled exports keep selection, basis and custom
   await checkAccessibility(page)
   await page.getByLabel('Export time zone').selectOption('custom')
   await page.getByLabel('Custom time zone').fill('America/Toronto')
-  await page.getByLabel('Latency classification').selectOption('current')
+  await page.getByRole('combobox',{name:'Latency thresholds',exact:true}).selectOption('current')
   await page.getByLabel('Time period').selectOption('full')
   for (const [fmt,csv] of [
     ['csv','combined'],['csv','individual'],['csv','summary'],['csv','comparison'],['csv','outages'],
@@ -123,6 +123,8 @@ test('A background export from device detail releases modal focus and can be reo
   const dialog = page.getByRole('dialog')
   await button(dialog,'Export report').click()
   await button(page,'Run in background').click()
+  await page.getByRole('navigation').getByRole('link',{name:'Reports'}).click()
+  await page.getByText('Export in progress.',{exact:true}).waitFor()
   await page.getByRole('navigation').getByRole('link',{name:'Dashboard'}).click()
   await button(page,'View export').click()
   await button(page,'Cancel export').waitFor()
@@ -160,4 +162,98 @@ test('UTC keeps displayed comparison IDs and instants on a failed job without re
   assert.deepEqual(payload.ids,[1,2])
   assert.equal(payload.from,+initial.from)
   assert.equal(payload.to,+initial.to)
+})
+
+test('Report help follows threshold basis, CSV layout, privacy and time zone', async t => {
+  const { page, requests } = await fixture(t, {hash:'#/reports',width:390,height:740})
+  const basis=page.getByRole('combobox',{name:'Latency thresholds',exact:true})
+  const format=page.getByRole('combobox',{name:'Format',exact:true})
+  const zone=page.getByLabel('Export time zone')
+  const custom=page.getByLabel('Custom time zone')
+  const warning='Files and previews use this zone. Enter dates in local time.'
+  const privacy='Includes management URLs and notes. Excludes activity.'
+  const csvNote=' CSV includes a separate device file in a ZIP.'
+  const combined='Keeps fractional seconds and reading IDs.'
+  const match='Readings match in order within each UTC second.'
+  const visible=text=>page.getByText(text,{exact:true}).waitFor()
+  const absent=async text=>assert.equal(await page.getByText(text).count(),0,text)
+  await button(page,'About latency thresholds').hover()
+  await visible('Uses limits from the start of each ping. Older limits may be unknown. Outages stay as recorded.')
+  await basis.selectOption('current')
+  await button(page,'About latency thresholds').focus()
+  await visible('Uses limits in effect when you submit the report. Outages stay as recorded.')
+  await absent('Older limits may be unknown.')
+  await page.getByLabel('Time period').selectOption('full')
+  await absent('The retained period is resolved when generation starts.')
+  await visible('New readings may be included. Downloads expire after 15 minutes.')
+  await absent(privacy)
+  await page.getByLabel('Include device information and notes').check()
+  await visible(privacy)
+  await format.selectOption('both')
+  await visible(privacy+csvNote)
+  await button(page,'About combined pings').hover()
+  await visible(combined)
+  await page.mouse.move(1,1)
+  await page.getByRole('tooltip').waitFor({state:'hidden'})
+  await page.getByLabel('CSV layout').selectOption({label:'Compare devices by second'})
+  await visible('A blank means no matching reading.')
+  await button(page,'About comparison CSV').hover()
+  await visible(match)
+  await absent(combined)
+  await format.selectOption('csv')
+  await visible(privacy+csvNote)
+  await page.getByLabel('CSV layout').selectOption('summary')
+  await absent(match)
+  await format.selectOption('png')
+  await absent(privacy)
+  await absent(warning)
+  await zone.selectOption('utc')
+  await visible(warning)
+  await zone.selectOption('custom')
+  await custom.fill('America/Halifax')
+  await absent(warning)
+  await custom.fill('Asia/Tokyo')
+  await visible(warning)
+  await checkLayout(page,'report-help')
+  for(const invalid of ['Invalid/Zone','  ']){
+    await custom.fill(invalid)
+    await button(page,'Export report').click()
+    await visible('Choose a time zone, such as America/Halifax.')
+  }
+  assert.equal(jobs(requests).length,0)
+})
+
+test('Filtered history reports identify only unmet requirements for the requested output',async t=>{
+  const {page,requests}=await fixture(t,{hash:'#/devices/1?tab=history',respond({path}){
+    if(path==='/api/history-limit')return {json:{through:'fixture'}}
+    if(path==='/api/history')return {json:[]}
+    if(path==='/api/reports')return {status:400,json:{error:'Synthetic rejection'}}
+  }})
+  await page.getByLabel('Filter pings').selectOption('Check errors')
+  await button(page,'Export report').click()
+  const dialog=page.getByRole('dialog')
+  const format=dialog.getByRole('combobox',{name:'Format',exact:true})
+  const pings=dialog.getByRole('checkbox',{name:/Individual pings/})
+  const pdf='Include Individual pings or clear the filter.'
+  const csv='Choose Combined pings or One file per device for CSV, or clear the filter.'
+  async function validate(message,submit='Export report'){
+    await button(dialog,submit).click()
+    assert.equal(await dialog.getByRole('alert').textContent(),message)
+    assert.equal(jobs(requests).length,0)
+  }
+  await pings.uncheck()
+  await validate(pdf)
+  await format.selectOption('png')
+  await validate('Clear the ping filter to export a PNG.')
+  await format.selectOption('csv')
+  await dialog.getByLabel('CSV layout').selectOption('summary')
+  await validate(csv)
+  await format.selectOption('both')
+  await validate(pdf+' '+csv)
+  await validate(pdf,'Preview PDF')
+  await pings.check()
+  await validate(csv)
+  await button(dialog,'Preview PDF').click()
+  await dialog.getByText('Synthetic rejection').waitFor()
+  assert.deepEqual(jobs(requests).map(j=>[j.format,j.filter]),[['pdf','Check errors']])
 })

@@ -61,7 +61,7 @@ for (const [scenario, starts] of [
   })
 }
 
-for (const [start, message] of [[null, /No recorded checks/i], ['error', /Could not determine/i]]) {
+for (const [start, message] of [[null, /No saved checks found/i], ['error', /Could not determine/i]]) {
   test('Full history stays disabled when the lookup ' + (start ? 'fails' : 'finds no checks'), async t => {
     const { page } = await availability(t, [start])
     const dialog = await custom(page)

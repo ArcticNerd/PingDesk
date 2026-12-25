@@ -22,7 +22,7 @@ export function Login({first}:{first:boolean}){
         const who=await api<{setup:boolean}>('who',undefined,AbortSignal.timeout(15000)).catch(()=>null)
         if(who&&!who.setup){location.reload();return}
       }
-      setError(e instanceof ApiError?e.message:'Sign-in could not be confirmed. Reload to check the session.')
+      setError(e instanceof ApiError?e.message:'Couldn’t confirm sign-in. Reload to check.')
       setBusy(false)
     }
   }

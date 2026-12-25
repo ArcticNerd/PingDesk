@@ -1,6 +1,6 @@
 import {createContext,useContext,useState,useEffect,type ReactNode,type FormEvent} from 'react'
 import {useDesk} from './desk'
-import {Dialog,Feedback} from './ui'
+import {Dialog,Feedback,InfoTip} from './ui'
 import {Activity,fields,safeLink} from './Activity'
 import {Rules,readRules,changeInterval} from './rules'
 import {effective,type Device,type Config,type Info} from './model'
@@ -191,8 +191,15 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
           <button type="button" aria-pressed={!paste} onClick={()=>setPaste(false)}>Single device</button>
           <button type="button" aria-pressed={paste} onClick={()=>setPaste(true)}>Paste a list</button>
         </div>
-        {paste?<><label>One device per line<textarea rows={5} required value={address} onChange={e=>setAddress(e.target.value)}/></label>
-          <small>Paste tab-separated address, name and group columns, address # name, or comma-separated addresses.</small></>:
+        {paste?<><label>Device list<textarea rows={5} required aria-describedby="list-help" value={address} onChange={e=>setAddress(e.target.value)}/></label>
+          <div className="row">
+            <small className="grow" id="list-help">Enter one address per line or separate addresses with commas.</small>
+            <InfoTip label="Show list formats">
+              <p>For a friendly name, use <code>gateway.invalid # Gateway</code>.</p>
+              <p>For spreadsheet rows, separate the address, name and existing group with tabs.</p>
+              <code className="list-example">{'switch.invalid\tSwitch\tLab'}</code>
+            </InfoTip>
+          </div></>:
           <label>IP address or hostname<input required maxLength={253} value={address} onChange={e=>setAddress(e.target.value)}/></label>}
         <label>Group (optional)<select name="group" defaultValue={draft.groupId}>
           <option value={0}>No group</option>{base.groups.map(g=><option value={g.id} key={g.id}>{g.name}</option>)}
@@ -213,8 +220,20 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
           <small>Visible to all dashboard users. Keep credentials and tokens out of these fields.</small>
         </details>
         <Rules limits={device?.limits} device/>
-        {policy&&<small>Effective now · {policy.warn} / {policy.critical} ms · {policy.loss} / {policy.lossCritical}% loss · {policy.consecutive} consecutive · {policy.misses} misses · {policy.timeout} ms timeout · {policy.interval} s interval.
-          Group priority · {device.groups.map(id=>base.groups.find(g=>g.id===id)?.name).join(' → ')||'None'}</small>}
+        {policy&&<div className="row">Current limits <InfoTip label="Current limits">
+          <strong>Saved settings before your edits</strong>
+          <dl className="saved-limits">
+            <div><dt>Warning latency</dt><dd>{policy.warn} ms</dd></div>
+            <div><dt>Critical latency</dt><dd>{policy.critical} ms</dd></div>
+            <div><dt>Warning loss</dt><dd>{policy.loss}%</dd></div>
+            <div><dt>Critical loss</dt><dd>{policy.lossCritical}%</dd></div>
+            <div><dt>Consecutive checks for alerts</dt><dd>{policy.consecutive}</dd></div>
+            <div><dt>Misses before offline</dt><dd>{policy.misses}</dd></div>
+            <div><dt>Ping timeout</dt><dd>{policy.timeout} ms</dd></div>
+            <div><dt>Ping interval</dt><dd>{policy.interval} s</dd></div>
+            <div><dt>Group priority</dt><dd>{device.groups.map(id=>base.groups.find(g=>g.id===id)?.name).join(' → ')||'None'}</dd></div>
+          </dl>
+        </InfoTip></div>}
       </>}
       {mode==='group'&&<>
         <label>Group name<input name="name" required maxLength={96} defaultValue={group?.name}/></label>
@@ -230,7 +249,7 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
           <option value="replace">Replace all memberships</option><option value="clear">Clear all memberships</option>
         </select></label>
         {operation==='edit'&&<>
-          <p>Only checked fields change. Leave a checked number blank to inherit.</p>
+          <p>Only checked fields change. Clear a checked number to use the inherited value.</p>
           <Rules bulk/>
           <div className="edit-grid">{['parent','type','location'].map(key=><div key={key}>
             <label className="row"><input type="checkbox" name="change" value={key} onChange={e=>check(e.target.checked?[...checked,key]:checked.filter(k=>k!==key))}/>Change {key}</label>

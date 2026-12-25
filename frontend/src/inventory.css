@@ -150,7 +150,8 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 }
 .inv-tile a::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--ink)}
 .inv-tile a:hover{border-color:var(--ink)}
-.inv-tile .inv-options{position:absolute;top:7px;right:5px;display:flex}
+.inv-tile .inv-options{position:absolute;top:7px;right:5px;display:flex;align-items:center}
+.inv-tile:has(.info-trigger) :is(.inv-name,.inv-address){padding-right:91px}
 .inv-options .icon,.inv-table .icon{width:32px;min-height:32px}
 .inv-options svg.lucide,.inv-table .icon svg{width:16px;height:16px}
 .inv-tile .inv-options svg.lucide{width:18px;height:18px}

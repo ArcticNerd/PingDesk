@@ -1,4 +1,5 @@
 import {useState} from 'react'
+import {InfoTip} from './ui'
 import type {Device,Limits} from './model'
 
 export const rules=[
@@ -16,16 +17,26 @@ export function Rules({limits,server=false,device=false,bulk=false}:{limits?:Lim
       {rules.filter(([key])=>!device||key!=='interval').map(([key,text,min,max])=>{
         const v=limits?.[key]||''
         const title=server&&key==='warn'?'Warning override (ms)':server&&key==='interval'?'Interval override (seconds)':text
+        const hint=key==='consecutive'?'Warning and critical alerts default to 3 checks in a row.':
+          key==='misses'?'Offline uses a separate miss limit.':''
         return <div key={key}>
           {bulk&&<label className="row"><input type="checkbox" name="change" value={key} onChange={e=>check(e.target.checked?[...checked,key]:checked.filter(k=>k!==key))}/>Change {title}</label>}
-          <label>{!bulk&&title}
-            <input disabled={bulk&&!checked.includes(key)} name={'rule_'+key} aria-label={title} type="number" min={v?Math.min(min,v):min} max={v?Math.max(max,v):max}
-              step={min<1?'any':1} defaultValue={v} placeholder={server?'Default':'Inherit'}/>
-          </label>
+          <div className="row">
+            <label className="grow">{!bulk&&title}
+              <input disabled={bulk&&!checked.includes(key)} name={'rule_'+key} aria-label={title} type="number" min={v?Math.min(min,v):min} max={v?Math.max(max,v):max}
+                step={min<1?'any':1} defaultValue={v} placeholder={server?'Default':'Inherit'}/>
+            </label>
+            {hint&&<InfoTip label={key==='consecutive'?'Consecutive checks':'Offline limit'}>{hint}</InfoTip>}
+          </div>
         </div>
       })}
     </div>
-    <small>{server?'Overrides take precedence over the fallback settings.':'Blank values inherit from groups in priority order, their parents, then server defaults.'} Warning and critical require consecutive checks (default 3). Offline uses its own miss limit.</small>
+    <div className="row">
+      <small>{server?'Overrides take priority over server defaults.':'Leave fields blank to use inherited settings.'}</small>
+      <InfoTip label="How settings are chosen">{server?'Warning and interval overrides replace the defaults above. Clear an override to use its default.':
+        device||bulk?'Each blank field uses the first available value. PingDesk checks each group, then its parent, in group priority order. Server defaults come last.':
+        'Each blank field uses the parent group’s value if available, then the server default.'}</InfoTip>
+    </div>
   </details>
 }
 

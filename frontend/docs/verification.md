@@ -382,6 +382,24 @@ a stable period on both builds. The original graph issue could not be
 reproduced with these fixtures. Automated accessibility checks passed
 at 320 and 1440 px.
 
+## Shorter wording and information buttons
+
+On Windows, `pnpm build` and all 121 tests in `pnpm test` passed.
+WebKit and Firefox each passed 10 independent cases with
+`node --test --test-concurrency=1 tests/browser-copy.mjs tests/browser-tiles.mjs`.
+The first design stretched the device link over metric hover targets.
+A new pointer test reproduced the wrong Min value. Restoring the original
+link and placing the coverage button with the card controls fixed it.
+
+The checks covered the short drag hint and Ctrl-drop, unknown coverage,
+exact ping history IDs and unverified flags, separate live diagnostics,
+threshold sources, graph and timeline navigation, conditional report
+guidance, validation, roles and editing. Additional Edge checks with
+synthetic data covered hover, keyboard and automated accessibility at
+360 and 1366 px. A 320 px emulated touch screen verified tapping, outside
+dismissal, long threshold lists and keyboard scrolling. Native mobile
+devices and manual screen-reader behaviour remain unverified.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {Link,useLocation,useParams,useSearchParams} from 'react-router'
 import {useQuery} from '@tanstack/react-query'
 import {ArrowLeft,CalendarDays,ChartLine,ChevronLeft,ChevronRight,Maximize2,Minimize2,X} from 'lucide-react'
@@ -11,7 +11,7 @@ import {useActions} from './actions'
 import {type Device,type Metric,type Series,effective} from './model'
 import {liveTiming} from './live'
 import {useDesk} from './desk'
-import {Dialog,Feedback} from './ui'
+import {Dialog,Feedback,InfoTip} from './ui'
 import {Chart,local,ms} from './Chart'
 import './detail.css'
 
@@ -91,7 +91,7 @@ function Viewer({device}:{device:Device}){
             const args=new URLSearchParams({id:String(d.id),from:String(range.from),to:String(range.to),slots:String(slots),stats:String(stats),current:String(current)})
             try{
               const s=await api<Series>('series?'+args,undefined,abort)
-              if(!stats&&s.m.bins.length!==slots)throw Error('Unexpected number of graph buckets')
+              if(!stats&&s.m.bins.length!==slots)throw Error('The graph returned an unexpected number of points.')
               return s
             }catch(e){abort.throwIfAborted();throw Error(d.name+' · '+(e as Error).message)}
           }))
@@ -157,7 +157,7 @@ function Viewer({device}:{device:Device}){
   return <div className="detail stack">
     <div className="row spread">
       <InventoryLink/>
-      <small>Last status update · {local(now)}</small>
+      <small>Status updated {local(now)}</small>
     </div>
     <div className="row spread">
       <div className="stack detail-name">
@@ -208,7 +208,7 @@ function Viewer({device}:{device:Device}){
       {tab==='outages'&&<Outages key={listKey} {...listProps}/>}
       {!isList&&series.isPending&&<Feedback/>}
       {primary&&series.data&&<>
-        <small>Period updated {new Date(series.dataUpdatedAt).toLocaleTimeString()} · Times shown in local time</small>
+        <small>{tab==='graph'?'Graph':'Stats'} updated {new Date(series.dataUpdatedAt).toLocaleTimeString()} · Local time</small>
         {tab==='graph'?<>
           <div className={expanded?'plot-expanded':''}>
             <Chart png={()=>exportView('png')} devices={devices} series={series.data} zoom={zoom} inspect={v=>{inspect.current=v}}/>
@@ -235,9 +235,9 @@ function CompareDialog({primary,selected,close,apply}:{primary:Device,selected:D
       <p>Primary device · <strong>{primary.name}</strong></p>
       <label>Find devices<input type="search" value={q} onChange={e=>search(e.target.value)} placeholder="Name or address"/></label>
       <div className="row spread"><span role="status">{valid.length+1} of 8 selected including primary</span>
-        <button type="button" onClick={()=>choose([])} disabled={!ids.length}>Clear overlays</button>
+        <button type="button" onClick={()=>choose([])} disabled={!ids.length}>Clear comparisons</button>
       </div>
-      <div className="overlay-list" role="group" aria-label="Overlay devices">
+      <div className="overlay-list" role="group" aria-label="Comparison devices">
         {!visible.length&&'No matching devices'}
         {visible.map(d=><label className="row" key={d.id}>
           <input type="checkbox" checked={ids.includes(d.id)} value={d.id} disabled={!ids.includes(d.id)&&valid.length>=7}
@@ -288,7 +288,9 @@ function PeriodDialog({initial,ids,series,busy,close,apply}:{
     <form onSubmit={e=>{
       e.preventDefault()
       const from=localSeconds('from'),to=localSeconds('to')
-      if(!Number.isFinite(from+to)||from>to||(from===to&&from!==first)||from<lo-1||to>now)return fail('Choose an ordered range within retained history.')
+      if(!Number.isFinite(from+to))return fail('Choose valid local dates and times.')
+      if(from>to||(from===to&&from!==first))return fail('Start time must come before end time.')
+      if(from<lo-1||to>now)return fail('Choose dates within the available history.')
       apply(from,to)
     }}>
       <div className="row">
@@ -303,7 +305,7 @@ function PeriodDialog({initial,ids,series,busy,close,apply}:{
       {availability.isError
         ? <div className="alert row" role="alert">Could not determine the first recorded check. <button type="button" onClick={()=>availability.refetch()}>Retry</button></div>
         : <small role="status">{availability.isPending||availability.isFetching?'Checking recorded history…':
-            first==null?'No recorded checks in retained history.':<>Available from {local(first)}</>}</small>}
+            first==null?'No saved checks found.':<>Available from {local(first)}</>}</small>}
       {error&&<Feedback error={error}/>}
       <button className="primary">Show period</button>
     </form>
@@ -318,7 +320,7 @@ function duration(seconds:number){
   const parts=[Math.floor(seconds/86400),Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,Number((seconds%60).toFixed(3))]
   return parts.map((v,i)=>v+['d','h','m','s'][i]).filter((_,i)=>parts[i]).join(' ')||'0s'
 }
-type Rows=[string,string|number][]
+type Rows=[string,ReactNode][]
 function Metrics({rows}:{rows:Rows}){
   return <dl>{rows.map(([title,value])=><div key={title}><dt>{title}</dt><dd>{value}</dd></div>)}</dl>
 }
@@ -335,7 +337,16 @@ function Statistics({series,current,tracking:p}:{series:Series,current:boolean,t
   const time=(n:number)=>n?local(n):'Pending'
   return <>
     <div className="detail-stats">
-      <section><h3>Availability</h3><Metrics rows={[
+      <section>
+        <div className="stat-heading">
+          <h3>Availability</h3>
+          <InfoTip label="How metrics are calculated">
+            <p>Latency uses replies. Only network failures count as packet loss.</p>
+            <p>Skipped checks and local errors reduce coverage. Paused time is excluded. Coverage is unknown when scheduling history is incomplete.</p>
+            <p>Estimated no-reply time adds up the configured ping intervals for network failures.</p>
+          </InfoTip>
+        </div>
+        <Metrics rows={[
         ['Coverage',coverage(m)],['Known slots',m.scheduled],['Skipped',m.skip],['Timestamp collisions',m.collisions],
         ['Pings sent',m.sent],['Replies',m.success],['Network failures',m.lost],['Check errors',m.checkErrors],
         ['Loss',percent(m.loss)],['Reply rate',percent(m.loss==null?null:100-m.loss)],['Jitter',ms(m.jitter)]
@@ -348,17 +359,23 @@ function Statistics({series,current,tracking:p}:{series:Series,current:boolean,t
       <section><h3>Interruptions</h3><Metrics rows={[
         ['Interruptions',series.outageCount],['Estimated no-reply time',duration(m.downSecs)],
         ['Longest interruption',series.longestMs==null?'Unknown':(series.estimated?'~':'')+duration(series.longestMs/1000)],
-        ['Thresholds',current?'Current':'Historical']
+        ['Thresholds',<>{current?'Current':'Historical'} <InfoTip label="Threshold history">
+          {m.thresholds.length===0&&<p>No threshold records for this period.</p>}
+          {m.thresholds.map((rule,i)=><p key={i}>
+            <strong>{rule.at?local(rule.at/1000):'Current'}</strong><br/>
+            {rule.limits?`Warning ${rule.limits.warn} ms · Critical ${rule.limits.critical} ms`:'Unverified'}
+            {rule.source&&<><br/>{rule.source}</>}
+          </p>)}
+        </InfoTip></>]
       ]}/></section>
-      {p&&<section><h3>Live scheduler</h3><Metrics rows={[
-        ['Last scheduled',time(p.due)],['Last attempted',time(p.started)],['Last completed',time(p.completed)],
-        ['Last saved probe start',time(p.saved)],['Start delay',ms(p.delayMs)],['Skipped since activation',p.skipped]
-      ]}/></section>}
+      {p&&<details>
+        <summary>Live check details</summary>
+        <Metrics rows={[
+          ['Last scheduled',time(p.due)],['Last attempted',time(p.started)],['Last completed',time(p.completed)],
+          ['Last saved probe start',time(p.saved)],['Start delay',ms(p.delayMs)],['Skipped since activation',p.skipped]
+        ]}/>
+      </details>}
     </div>
-    <h3>Thresholds</h3>
-    {m.thresholds.map((rule,i)=><p key={i}>{rule.at?local(rule.at/1000):'Current'} · {rule.limits?rule.limits.warn+' / '+rule.limits.critical+' ms':'Unverified'} · {rule.source}</p>)}
-    {!!m.unverified&&<small>Legacy readings have no verified thresholds. Choose Current thresholds to reclassify them.</small>}
-    <small>Latency uses replies. Network failures increase loss. Skips and local errors reduce coverage. Pauses are excluded.
-      Unknown coverage indicates incomplete scheduling history. Estimated no-reply time sums the configured intervals of network failures.</small>
+    {!!m.unverified&&<small>Older limits are unverified. Select Current thresholds to use the latest limits.</small>}
   </>
 }

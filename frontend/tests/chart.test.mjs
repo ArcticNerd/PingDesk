@@ -22,11 +22,11 @@ test('Fixed graph retains the period when status and scheduler change',async t=>
   await page.getByText('Offline · TimedOut').waitFor()
   assert.equal(series(requests).at(-1),pinned)
   await button(page,'Statistics').click()
-  await page.getByText('Live scheduler').waitFor()
+  await page.getByText('Live check details').click()
   await page.getByText('27 ms',{exact:true}).waitFor()
   assert.deepEqual(series(requests).at(-1),{...pinned,stats:'true',slots:'1'})
   await page.getByLabel('Thresholds for this view').selectOption('current')
-  await page.getByText('Live scheduler').waitFor()
+  await page.getByText('Live check details').waitFor()
   assert.deepEqual(series(requests).at(-1),{...pinned,stats:'true',slots:'1',current:'true'})
 })
 

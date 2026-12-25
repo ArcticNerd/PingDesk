@@ -75,6 +75,20 @@ button.mobile{display:none}
   main{padding:12px;gap:12px}h1{font-size:1.25rem}.panel{padding:12px}
   input,textarea,select{font-size:16px}button{min-height:40px}
 }
+button.info-trigger{
+  flex:none;width:26px;height:26px;min-height:26px;padding:0;border:0;border-radius:50%;
+  background:transparent;color:var(--muted);vertical-align:middle
+}
+button.info-trigger:is(:hover,:focus-visible,[aria-expanded=true]){background:var(--soft);color:var(--accent)}
+button.info-trigger svg.lucide{width:16px;height:16px}
+.info-tip{
+  position:fixed;inset:auto;margin:0;padding:12px 14px;width:max-content;max-width:min(360px,100vw - 24px);
+  overflow:auto;overscroll-behavior:contain;white-space:normal;overflow-wrap:anywhere;
+  font-size:.94rem;line-height:1.5;color:var(--text);background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px #07183230
+}
+.info-tip p+p{margin-top:7px}
+@media(pointer:coarse){button.info-trigger{width:32px;height:32px;min-height:32px}}
 .auth{min-height:100dvh;place-items:center;background:var(--rail)}
 .auth .stack{width:min(100%,405px)}
 .auth .brand{justify-content:center}

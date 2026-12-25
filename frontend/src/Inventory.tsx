@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { effective, type Device, type Kind, type Metric } from './model'
 import { liveTiming } from './live'
+import { InfoTip } from './ui'
 import { useReport } from './reports'
 import { HistoryPicker } from './HistoryPicker'
 import { useActions } from './actions'
@@ -394,7 +395,7 @@ export function Inventory({table,header,groupRail,views}:{
         drag.current=null
         if (!source || blocked || !writable) return
         if (source.revision!==config.revision) {
-          setFault('Configuration changed. Review device order and groups before moving again.')
+          setFault('Settings changed. Check the device order and groups before moving again.')
           return
         }
         void move(source.id,devices.findIndex(d=>d.id===id),isGroup?id:undefined,e.ctrlKey)
@@ -508,8 +509,8 @@ export function Inventory({table,header,groupRail,views}:{
     const m=stats[d.id], status=statusOf(d,m)
     const policy=effective(config,d)
     const value=status==='hold'||status==='paused'||status==='stale'?null:m?.value
-    const info=m&&[currentDetails(d,m),m.skip && m.skip+' skipped',m.checkErrors && m.checkErrors+' check errors',
-      (status==='stale'||coverage(m)==='Unknown') && 'Coverage unknown'].filter(Boolean).join(' · ')
+    const unknown=m&&(status==='stale'||coverage(m)==='Unknown')
+    const info=m&&[currentDetails(d,m),m.skip && m.skip+' skipped',m.checkErrors && m.checkErrors+' check errors'].filter(Boolean).join(' · ')
     return <article key={d.id} className="inv-tile" data-kind={status} {...events(d)}>
       <Link {...deviceLink(d.id)}>
         <div className="inv-title">
@@ -521,7 +522,9 @@ export function Inventory({table,header,groupRail,views}:{
             <strong title={ms(value)}>{tileTime(value)}{value!=null&&<> <span>ms</span></>}</strong>
             <Badge status={status}/>
           </div>
-          {info&&<small className="inv-info">{info}</small>}
+          {(info||unknown)&&<small className="inv-info">
+            {info}{info&&unknown&&' · '}{unknown&&<span>Coverage unknown</span>}
+          </small>}
           {!!m?.previous&&<small className="inv-info">Last reply · {new Date(m.previous*1000).toLocaleString()} · {ms(m.previousValue)}</small>}
           <div className="inv-trend">
             {m&&<Spark metric={m} warn={policy.warn} critical={policy.critical}/>}
@@ -529,7 +532,13 @@ export function Inventory({table,header,groupRail,views}:{
           <TileStats metric={m}/>
         </div>
       </Link>
-      <div className="inv-options">{options(d)}</div>
+      <div className="inv-options">
+        {unknown&&!selecting&&<InfoTip label="Coverage unknown">
+          <strong>Coverage unknown</strong>
+          <p>PingDesk can’t confirm what share of scheduled checks ran. This alone doesn’t mean the device was offline.</p>
+        </InfoTip>}
+        {options(d)}
+      </div>
     </article>
   }
   function heading(label:string,index:number) {
@@ -594,7 +603,7 @@ export function Inventory({table,header,groupRail,views}:{
     </div>
     {groups.filter(g=>!g.parent).map(g=>groupRow(g.id))}
     {groupRow(-2)}
-    {writable && <small className="inv-drop-help">Drop onto a group to move, or hold Ctrl to add a membership.</small>}
+    {writable && <small className="inv-drop-help">Drag to move.</small>}
   </section>
   const controls=<>
       <h1>{title(group)} <span className="muted">· {visible.length} of {devices.length}</span></h1>
