@@ -5,7 +5,7 @@ import {Dialog} from './ui'
 import {useDesk} from './desk'
 import type {Device} from './model'
 
-export function HistoryPicker({devices}:{devices:Device[]}){
+export function HistoryPicker({devices,rememberView}:{devices:Device[],rememberView:()=>{inventory:'dashboard'|'devices',entry:string}}){
   const {snapshot:{serverTime,config}}=useDesk()
   const [opened,open]=useState(false),[query,search]=useState('')
   const navigate=useNavigate()
@@ -19,7 +19,7 @@ export function HistoryPicker({devices}:{devices:Device[]}){
         const f=new FormData(e.currentTarget),range=Number(f.get('range'))
         const params=new URLSearchParams({tab:String(f.get('tab')),from:String(serverTime-(range||86400)+1),to:String(serverTime)})
         if(!range)params.set('custom','1')
-        navigate('/devices/'+f.get('device')+'?'+params)
+        navigate('/devices/'+f.get('device')+'?'+params,{state:rememberView()})
       }}>
         <label>Find a device<input type="search" placeholder="Device name or address" value={query} onChange={e=>search(e.target.value)}/></label>
         <label>Device<select required name="device">{choices.map(d=><option value={d.id} key={d.id}>{d.name} · {d.ip}</option>)}</select></label>

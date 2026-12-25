@@ -470,3 +470,16 @@ refresh makes current readings stale. It does not create a timeout sample
 or rewrite history. A configuration save has a 30-second deadline. If the
 outcome is ambiguous, read the configuration once and compare the revision
 and submitted fields. Never retry a write automatically.
+
+## 037 · Return device details to the originating list
+
+The device arrow links to Dashboard or Devices. The route that opened
+the device determines the destination, even when Dashboard shows a table.
+Direct links and unknown origins use Devices. The arrow never follows
+a supplied URL or assumes that the previous browser page belongs to PingDesk.
+
+Keep up to 20 recent list views in memory per signed-in user. Store only
+the source identifier and history entry key in router state. Restore filters,
+group, expanded sections, sort direction and vertical position against the
+latest readings. Reloading clears this temporary context. Saved display
+preferences retain their existing behavior.

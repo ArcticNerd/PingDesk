@@ -280,6 +280,28 @@ CSV, PDF, preview, bundled exports, PNG and split PNG. The application
 upgrade fixture used v1.3.8 data on schema 122, including three accounts,
 devices, historical settings, uptime, losses and monitoring gaps.
 
+## Device return navigation on the v1.4.0 baseline
+
+The release tag and local base both resolved to `015a808`. The initial
+`pnpm build` matched the embedded release HTML byte for byte. Edge and
+WebKit reproduced the fixed All devices destination and loss of filters
+on that build. The candidate passed the following checks on Windows.
+
+- `pnpm build` and `pnpm test` passed all 95 tests using Edge for browser
+  checks. Independent WebKit and Firefox runs of
+  `node --test --test-concurrency=1 tests/browser-device-return.mjs`
+  passed all six cases each. The 360 px and desktop tests retained the
+  selected group, search and vertical position within two pixels.
+- Additional synthetic Edge checks covered the status filter, a fresh
+  Dashboard, missing readings, unavailable devices, malformed history
+  state, detail reload, keyboard activation and browser Back and Forward.
+- `frontend/scripts/package-candidate.ps1 -Target win-x64` and
+  `node frontend/scripts/loopback.mjs <extracted-exe>` verified the
+  embedded page, device navigation from both lists, graph, reload,
+  history, CSV, PDF preview and sign-out using disposable data.
+- No Linux, native mobile or service installation tests were run for this
+  frontend change. Existing demos were left running without updates.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

@@ -22,11 +22,22 @@ type Tab=keyof typeof tabs
 type Period={from:number,to:number}
 type Selection={duration:number,end:number,tab:Tab,current:boolean,compare:number[],pin?:Period}
 
+function InventoryLink(){
+  const {state}=useLocation()
+  // Only these two local routes are valid, even for untrusted deep links.
+  const dashboard=state?.inventory==='dashboard'
+  const known=dashboard||state?.inventory==='devices'
+  const restore=known&&typeof state.entry==='string'?state.entry:undefined
+  return <Link to={dashboard?'/':'/devices'} state={{restore}} className="row">
+    <ArrowLeft/>{dashboard?'Dashboard':'All devices'}
+  </Link>
+}
+
 export function Detail(){
   const {id}=useParams(), location=useLocation()
   const {snapshot}=useDesk()
   const device=snapshot.config.devices.find(d=>d.id===Number(id))
-  if(!device)return <section className="panel stack"><h2>Device unavailable</h2><Link to="/devices">All devices</Link></section>
+  if(!device)return <section className="panel stack"><h2>Device unavailable</h2><InventoryLink/></section>
   return <Viewer key={location.pathname+location.search} device={device}/>
 }
 
@@ -144,7 +155,7 @@ function Viewer({device}:{device:Device}){
   }
   return <div className="detail stack">
     <div className="row spread">
-      <Link to="/devices" className="row"><ArrowLeft/> All devices</Link>
+      <InventoryLink/>
       <small>Last status update · {local(now)}</small>
     </div>
     <div className="row spread">

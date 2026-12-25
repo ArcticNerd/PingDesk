@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import {
   CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
   Camera, ChevronDown, ChevronRight, ListFilter, Tags, CircleCheck, CircleHelp, CirclePause, CircleX,
@@ -139,7 +139,20 @@ const sortOptions = ['Custom order','Name','IP address','Offline first','Highest
 const columns = ['Name','IP address','Offline first','Slowest first','Highest loss']
 const special = ['All devices','Favourites','Ungrouped']
 
-export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDivElement|null,groupRail?:HTMLDivElement|null}) {
+export interface InventoryView {
+  table:boolean
+  query:string
+  filter?:Status
+  group:number
+  expanded:boolean
+  folded:number[]
+  reverse:boolean
+  scrollY:number
+}
+
+export function Inventory({table,header,groupRail,views}:{
+  table:boolean,header:HTMLDivElement|null,groupRail?:HTMLDivElement|null,views:Map<string,InventoryView>
+}) {
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
   const stats = snapshot.stats ?? {}
@@ -147,12 +160,21 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
   // cannot establish current reachability while live updates are unavailable.
   const statusOf = (d:Device,m:Metric):Status => d.paused ? 'paused' : error ? 'stale' : m?.kind ?? 'hold'
   const {devices,groups} = config
-  const [query,search] = useState('')
-  const [filter,filterBy] = useState<Status>()
-  const [selected,choose] = useState(0)
-  const [expanded,expand] = useState(false)
-  const [folded,fold] = useState<number[]>([])
-  const [reverse,reverseOrder] = useState(false)
+  const {key,state}=useLocation()
+  // Browser Back revisits the original key. The detail arrow opens a new entry.
+  const [initial]=useState(()=>{
+    const view=views.get(key) ?? views.get(state?.restore)
+    return view?.table===table ? view : undefined
+  })
+  const [query,search] = useState(initial?.query ?? '')
+  const [filter,filterBy] = useState(initial?.filter)
+  const [selected,choose] = useState(initial?.group ?? 0)
+  const [expanded,expand] = useState(initial?.expanded ?? false)
+  const [folded,fold] = useState<number[]>(initial?.folded ?? [])
+  const [reverse,reverseOrder] = useState(initial?.reverse ?? false)
+  useLayoutEffect(()=>{
+    if (header) window.scrollTo(0,initial?.scrollY ?? 0)
+  },[header,initial])
   const groupIndex = new Map(groups.map(g=>[g.id,g]))
   const group = selected > 0 && !groupIndex.has(selected) ? 0 : selected
   const title = (id:number) => groupIndex.get(id)?.name ?? special[-id]
@@ -425,10 +447,22 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
     return [reason(m),liveTiming(m,snapshot.serverTime)].filter(Boolean).join(' · ')
   }
 
+  // Only a route identifier and entry key travel in browser history.
+  const origin={inventory:table?'devices':'dashboard',entry:key} as const
+  function rememberView() {
+    views.delete(key)
+    views.set(key,{table,query,filter,group,expanded,folded,reverse,scrollY:window.scrollY})
+    if (views.size>20) views.delete(views.keys().next().value!)
+    return origin
+  }
+  function deviceLink(id:number) {
+    return {draggable:false,tabIndex:selecting?-1:undefined,to:'/devices/'+id,state:origin,onClick:rememberView}
+  }
+
   function tile(d:Device) {
     const m=stats[d.id], status=statusOf(d,m)
     if (!m) return <article key={d.id} className="inv-tile" {...events(d)}>
-      <Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>{name(d)}<small className="inv-address">{d.ip}</small>
+      <Link {...deviceLink(d.id)}>{name(d)}<small className="inv-address">{d.ip}</small>
         <div className="inv-reading"><strong>—</strong><Badge status={status}/></div>
       </Link>
       <div className="inv-options">{options(d)}</div>
@@ -437,7 +471,7 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
     const info=[currentDetails(d,m),m.skip && m.skip+' skipped', m.checkErrors && m.checkErrors+' check errors',
       (status==='stale'||coverage(m)==='Unknown') && 'Coverage unknown'].filter(Boolean).join(' · ')
     return <article key={d.id} className="inv-tile" {...events(d)}>
-      <Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>
+      <Link {...deviceLink(d.id)}>
         {name(d)}
         <small className="inv-address" title={d.ip}>{d.ip}</small>
         <div className="inv-reading">
@@ -475,7 +509,7 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
           const m=stats[d.id], status=statusOf(d,m)
           const details=m && currentDetails(d,m)
           return <tr key={d.id} {...events(d)}>
-            <th scope="row"><div>{options(d)}<Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>{name(d)}</Link></div></th>
+            <th scope="row"><div>{options(d)}<Link {...deviceLink(d.id)}>{name(d)}</Link></div></th>
             <td>{d.ip}</td><td><Badge status={status}/>{details && <small>{details}</small>}</td>
             <td>{status==='stale'?'—':ms(m?.value)}</td><td>{percent(m?.loss)}</td><td>{status==='stale'?'Unknown':m ? coverage(m) : '—'}</td>
             <td>{m?.skip ?? '—'}</td><td>{m?.checkErrors ?? '—'}</td>
@@ -555,7 +589,7 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
           onChange={e=>{reverseOrder(false);updatePrefs({sort:e.target.value})}}>
           {sortOptions.map(s=><option key={s}>{s}</option>)}
         </select>
-        <HistoryPicker devices={visible}/>
+        <HistoryPicker devices={visible} rememberView={rememberView}/>
         <button disabled={!visible.length} onClick={()=>report({ids:visible.map(d=>d.id),scope:'selected'})}>Export</button>
         {(query || filter) && <button onClick={clear}><X/>Clear filters</button>}
         <button className="icon" title="Group devices by site" aria-label="Group devices by site"

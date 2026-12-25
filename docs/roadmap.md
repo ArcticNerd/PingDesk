@@ -3,6 +3,12 @@
 [PingDesk v1.4.0](releases/v1.4.0.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## After v1.4.0 · Device navigation
+
+The local review candidate restores the originating Dashboard or Devices
+view from device details. Keep the browser and packaged navigation checks
+in the regression suite. See [decision 037](decisions.md).
+
 ## v1.4.0 · React dashboard and monitoring parity
 
 [PingDesk v1.4.0](releases/v1.4.0.md) carries forward the v1.3.8 monitoring,

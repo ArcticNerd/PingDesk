@@ -1,4 +1,4 @@
-import {Fragment,useEffect,useState,useRef} from 'react'
+import {Fragment,useEffect,useState,useRef,useMemo} from 'react'
 import {createRoot} from 'react-dom/client'
 import {HashRouter,Link,NavLink,Routes,Route,Navigate,useLocation,matchPath} from 'react-router'
 import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query'
@@ -13,7 +13,7 @@ import {ReportProvider} from './reports'
 import {OutagePage} from './outages'
 import {Settings,System} from './Admin'
 import {Detail} from './Detail'
-import {Inventory} from './Inventory'
+import {Inventory,type InventoryView} from './Inventory'
 import {Login} from './Login'
 
 const client=new QueryClient({defaultOptions:{
@@ -46,6 +46,9 @@ function Shell(){
   const [logoutError,setLogoutError]=useState('')
   const [leaving,leave]=useState(false)
   const location=useLocation()
+  const dashboard=matchPath('/',location.pathname)
+  const inventory=dashboard||matchPath('/devices',location.pathname)
+  const views=useMemo(()=>new Map<string,InventoryView>(),[snapshot?.user])
   const main=useRef<HTMLElement>(null)
   const [dashboardHeader,setDashboardHeader]=useState<HTMLDivElement|null>(null)
   useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';persist('PingDesk.dark',dark)},[dark])
@@ -53,13 +56,11 @@ function Shell(){
   useEffect(()=>{
     open(false)
     main.current?.focus({preventScroll:true})
-    window.scrollTo(0,0)
+    if(!inventory)window.scrollTo(0,0)
   },[location.key])
   if(!snapshot)return <main><Feedback error={error} retry={refresh}/></main>
   const pages=links.filter(([name])=>name!=='System'||snapshot.role==='Admin')
   const heading=pages.find(([,path])=>path===location.pathname)?.[0]??'Devices'
-  const dashboard=matchPath('/',location.pathname)
-  const inventory=dashboard||matchPath('/devices',location.pathname)
   const brand=<Link to="/" className="brand" aria-label="PingDesk" title="Return to dashboard">
     <Activity/><span>PingDesk</span>
   </Link>
@@ -100,9 +101,9 @@ function Shell(){
       <main id="workspace" ref={main} tabIndex={-1}>
         {(error||snapshot.error||logoutError)&&<Feedback error={error||snapshot.error||logoutError} retry={refresh}/>}
         <Workspace snapshot={snapshot} monitor={monitor}><ActionProvider><ReportProvider><Routes>
-          <Route path="/" element={<Inventory key={location.key} table={false} header={dashboardHeader} groupRail={groupRail}/>}/>
+          <Route path="/" element={<Inventory key={location.key} views={views} table={false} header={dashboardHeader} groupRail={groupRail}/>}/>
           <Route path="/devices/:id" element={<Detail/>}/>
-          <Route path="/devices" element={<Inventory table header={dashboardHeader}/>}/>
+          <Route path="/devices" element={<Inventory key={location.key} views={views} table header={dashboardHeader}/>}/>
           <Route path="/settings" element={<Settings/>}/>
           {snapshot.role==='Admin'&&<Route path="/system" element={<System/>}/>}
           <Route path="/outages" element={<OutagePage/>}/>
