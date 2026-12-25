@@ -343,6 +343,21 @@ Firefox and WebKit measured equal latency positions across each desktop
 row. Automated accessibility checks passed on synthetic light, dark and
 phone-sized dashboards. No physical phone or running demo was tested.
 
+## Inventory headings and refresh indicator
+
+On Windows, the original desktop headings were 24 px left of Settings
+and tablet headings were 6 px left. After `pnpm build`, all 108 checks
+in `pnpm test` passed. Independent WebKit and Firefox runs each passed
+nine checks using `node --test --test-name-pattern="headings align|Footer countdown|bottom bar|Phone footer|keeps the header" tests/browser-header.mjs`.
+Dashboard, Lab, Devices and Settings had identical heading positions at
+320, 768, 940, 941, 1024 and 1366 px.
+
+Synthetic state requests verified automatic and manual resets and a
+two-second device override. Separate Edge checks covered each 20% step,
+a delayed HTTP 503 and recovery, plus automated accessibility checks
+at 320, 1280 and 1440 px across light and dark themes. No running demo,
+physical device or service installation was used.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

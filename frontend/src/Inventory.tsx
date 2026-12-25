@@ -1,5 +1,7 @@
-import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
+import { useState, useMemo, useRef, useEffect, useLayoutEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useIsFetching } from '@tanstack/react-query'
+import { pollDelay, stateKey } from './api'
 import { Link, useLocation } from 'react-router'
 import {
   CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, EllipsisVertical, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
@@ -41,6 +43,39 @@ function Badge({status,summary=false}:{status:Status,summary?:boolean}) {
 }
 
 const statuses = Object.keys(labels) as Status[]
+
+function RefreshCountdown() {
+  const {snapshot:{config},lastRefresh,saving,locked}=useDesk()
+  const fetching=useIsFetching({queryKey:stateKey,exact:true})>0
+  const delay=useMemo(()=>pollDelay(config),[config])
+  const paused=saving || locked
+  const [seconds,setSeconds]=useState(0)
+
+  // Follow the existing state query. Only this component renders on each tick.
+  useEffect(()=>{
+    if (paused || fetching) return
+    let timeout:number
+    function tick() {
+      const left=Math.max(0,Math.min(delay,lastRefresh+delay-Date.now()))
+      setSeconds(Math.ceil(left/1000))
+      if (left>0) timeout=window.setTimeout(tick,left%1000 || 1000)
+    }
+    tick()
+    return ()=>window.clearTimeout(timeout)
+  },[lastRefresh,delay,paused,fetching])
+
+  const remaining=paused || fetching ? 0 : seconds
+  const label=paused ? 'Dashboard refresh paused' : !remaining ? 'Refreshing dashboard' :
+    `Next dashboard refresh in ${remaining} second${remaining===1?'':'s'}`
+  return <span role="timer" className="inv-countdown" data-paused={paused} title={label} aria-label={label}>
+    <svg viewBox="0 0 26 26" aria-hidden="true">
+      <circle cx="13" cy="13" r="11" opacity=".2"/>
+      <circle cx="13" cy="13" r="11" transform="rotate(-90 13 13)" pathLength="100"
+        strokeDasharray="100" strokeDashoffset={100-100*remaining*1000/delay}/>
+    </svg>
+    {paused ? '–' : remaining || '…'}
+  </span>
+}
 
 function StatusFilters({counts,filter,filterBy}:{
   counts:Map<Status,number>, filter?:Status, filterBy:(next?:Status)=>void
@@ -684,7 +719,7 @@ export function Inventory({table,header,groupRail,views}:{
         updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})
       }}><RotateCcw/>Reset dashboard view</button>
       <StatusFilters counts={counts} filter={filter} filterBy={filterBy}/>
-      <small>{effective(config).interval} s default interval · {config.keep} days retained</small>
+      <small><span>{effective(config).interval} s default interval</span><RefreshCountdown/></small>
     </footer>
   </div>
 }

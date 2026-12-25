@@ -38,9 +38,12 @@ embed the tracked `src/index.html`. See [delivery and recovery](../README.md#del
 
 Dashboard and the Devices list show the active group, visible count and quick
 actions in the application header. On narrow screens actions wrap below the
-heading. Device detail retains its own title. A sticky bottom bar keeps Reset
-dashboard view, the effective interval and configured retention visible on both
-lists. The last device scrolls clear of it.
+heading. The title aligns with Settings even after selecting a group.
+Device detail retains its own title. The bottom bar keeps Reset dashboard
+view and the default probe interval visible on both lists. Its ring counts
+down the seconds to the next dashboard refresh, which can be shorter than
+the probe interval. The ring resets after automatic and manual reads.
+Retention stays in Settings. The last device scrolls clear of the bar.
 
 The header, toolbar and any selection actions stay together at the top during
 scrolling. A ResizeObserver measures wrapping, including the footer. If pinning

@@ -162,12 +162,76 @@ test('Status names persist per account across reloads and fresh browser sessions
   assert.ok([...requests, ...next.requests].every(r => r.method === 'GET'))
 })
 
-async function checkBottomBar(page, interval, days) {
+test('Dashboard, group and Devices headings align with Settings at each breakpoint', async t => {
+  const { page } = await fixture(t, { hash: '#/settings' })
+  const nav = name => page.getByRole('navigation').getByRole('link', { name, exact: true })
+  async function positions(name) {
+    const title = heading(page, name)
+    await title.waitFor()
+    const result = []
+    for (const width of [320, 768, 940, 941, 1024, 1366]) {
+      await page.setViewportSize({ width, height: 850 })
+      result.push((await title.boundingBox()).x)
+    }
+    return result
+  }
+  const expected = await positions(/^Settings$/)
+  await nav('Dashboard').click()
+  assert.deepEqual(await positions(/All devices.*8 of 8/), expected)
+  await page.getByRole('region', { name: 'Device groups' }).getByRole('button', { name: /^Lab/ }).click()
+  assert.deepEqual(await positions(/Lab.*4 of 8/), expected)
+  await nav('Devices').click()
+  await page.getByRole('table').waitFor()
+  assert.deepEqual(await positions(/All devices.*8 of 8/), expected)
+})
+
+test('Footer countdown tracks automatic and manual status refreshes', async t => {
+  const { page, requests, state } = await fixture(t, { clock: true })
+  const timer = footer(page).getByRole('timer')
+  const reads = () => requests.filter(r => r.path === '/api/state').length
+  await timer.waitFor()
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1200))
+  async function refresh(action) {
+    const count = reads()
+    await Promise.all([page.waitForEvent('requestfinished', r => r.url().endsWith('/api/state')), action()])
+    await page.clock.runFor(100)
+    assert.equal(reads(), count + 1)
+  }
+  async function remaining(seconds) {
+    await timer.filter({ hasText: new RegExp('^' + seconds + '$') }).waitFor()
+    assert.match(await timer.getAttribute('aria-label'), new RegExp(seconds + ' second'))
+  }
+  const manual = () => button(page, 'Refresh status').click()
+  await refresh(manual)
+  const start = reads()
+  for (const seconds of [5, 4, 3, 2, 1]) {
+    if (seconds < 5) await page.clock.runFor(1000)
+    await remaining(seconds)
+    assert.equal(reads(), start)
+  }
+  await refresh(() => page.clock.runFor(1000))
+  await remaining(5)
+  await page.clock.runFor(2000)
+  await remaining(3)
+  state.config.devices[0].interval = 2
+  state.config.revision++
+  await refresh(manual)
+  await remaining(2)
+  await page.clock.runFor(1000)
+  await remaining(1)
+  await refresh(() => page.clock.runFor(1000))
+  await remaining(2)
+  assert.ok(requests.every(r => r.method === 'GET'))
+})
+
+async function checkBottomBar(page, interval) {
   const reset = button(page, 'Reset dashboard view')
-  const policy = page.getByText(interval + ' s default interval · ' + days + ' days retained', { exact: true })
+  const policy = footer(page).getByText(interval + ' s default interval', { exact: true })
+  const timer = footer(page).getByRole('timer')
+  assert.doesNotMatch(await footer(page).innerText(), /retain|retention/i)
   await policy.waitFor()
   const height = page.viewportSize().height
-  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox(), trigger(page).boundingBox(), filters(page).boundingBox()])
+  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox(), timer.boundingBox(), trigger(page).boundingBox(), filters(page).boundingBox()])
   for (const box of boxes) {
     assert.ok(box && box.y >= height - 120 && box.y + box.height <= height + 1,
       'Bottom bar must stay inside the viewport at ' + height + 'px, got ' + JSON.stringify(box))
@@ -268,10 +332,10 @@ for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
       await choice(filters(page), 'Online', 32).waitFor()
       assert.equal(await filters(page).getByRole('button').count(), 1)
       await checkLayout(page, route + '-long-' + width)
-      await checkBottomBar(page, 5, 30)
+      await checkBottomBar(page, 5)
       const last = page.locator('[data-device="32"]')
       await last.evaluate(node => node.scrollIntoView({ block: 'end' }))
-      const barTop = await checkBottomBar(page, 5, 30)
+      const barTop = await checkBottomBar(page, 5)
       const box = await last.boundingBox()
       assert.ok(box.y >= 0 && box.y + box.height <= barTop, 'Last device must clear the bottom bar')
 
@@ -279,7 +343,7 @@ for (const [route, hash] of [['Dashboard', '#/'], ['Devices', '#/devices']]) {
       await button(header, 'Refresh status').click()
       await page.getByRole('searchbox').fill('device1.invalid')
       await heading(page, /All devices.*1 of 32/).waitFor()
-      await checkBottomBar(page, 17, 45)
+      await checkBottomBar(page, 17)
       await checkLayout(page, route + '-short-' + width)
       await button(page, 'Reset dashboard view').press('Enter')
       await heading(page, /All devices.*32 of 32/).waitFor()

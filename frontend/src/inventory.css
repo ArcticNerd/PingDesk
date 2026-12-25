@@ -16,7 +16,10 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gu
   background:var(--panel);border-top:1px solid var(--line);padding:5px var(--inventory-edge) calc(5px + env(safe-area-inset-bottom))}
 .inv-footer>button{flex:none;padding-inline:3px;border-color:transparent;font-size:.92rem;color:var(--accent)}
 .inv-footer button svg.lucide{width:15px;height:15px}
-.inv-footer small{text-align:right;flex:none}
+.inv-footer small{display:flex;align-items:center;justify-content:flex-end;gap:7px;text-align:right;flex:none;padding-inline-end:4px}
+.inv-countdown{position:relative;display:grid;place-items:center;flex:none;width:26px;height:26px;font-size:12px;font-weight:700;color:var(--accent)}
+.inv-countdown svg{position:absolute;inset:0;fill:none;stroke:currentColor;stroke-width:2.5}
+.inv-countdown[data-paused=true]{color:var(--muted)}
 .inv-notice{
   position:absolute;bottom:calc(100% + 12px);inset-inline:0;margin-inline:auto;width:max-content;max-width:calc(100% - 16px);
   display:flex;align-items:center;gap:10px;padding:5px 6px 5px 14px;font-weight:600;
@@ -42,7 +45,8 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gu
 }
 .dashboard-header .muted{font-size:.9rem;font-weight:500;letter-spacing:0;white-space:nowrap}
 .dashboard-header{display:contents}
-.dashboard-header h1{flex:1;min-width:0}
+/* Inset only the title. Wrapped quick actions keep the toolbar's edge. */
+.dashboard-header h1{flex:1;min-width:0;margin-inline-start:calc(var(--header-inset) - var(--inventory-edge))}
 .dashboard-header .inv-add{margin-right:14px}
 header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px;container-type:inline-size;flex-wrap:wrap}
 @container (max-width:959px){

@@ -518,3 +518,15 @@ according to the existing permissions.
 The filled line plots recorded peaks. Stop the line and fill at any
 interruption. Preserve a mixed interval's measured point in isolation
 and keep failure, check error and gap markers distinct.
+
+## 041 · Align inventory headings and show the next refresh
+
+Use the same title inset on Dashboard, group views, Devices and Settings.
+Keep the existing compact margins on cards, toolbar and wrapped quick actions.
+
+Show the configured default interval beside a countdown to the next status
+refresh. The dashboard can refresh faster than the default probe interval.
+Use the existing polling delay and the last completed query, including a
+failed read. A pending request shows an ellipsis. Pause the indicator
+during configuration saves and when edits are locked. The timer makes no
+requests and leaves retention and monitoring settings unchanged.
