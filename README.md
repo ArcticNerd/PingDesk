@@ -2,20 +2,20 @@
 
 Monitor network devices from one Windows or Linux server and review the results in a browser. PingDesk keeps checking devices when everyone closes the dashboard. When a connection drops, you can see when it happened, how long it lasted, and whether other devices dropped at the same time.
 
-## Download PingDesk v1.3.7
+## Download PingDesk v1.3.8
 
-**Upgrading from v1.3.0–v1.3.6?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
+**Upgrading from v1.3.0–v1.3.7?** The database stays on schema 122. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards after upgrading.
 
-**Upgrading from v1.2.0?** PingDesk v1.3.7 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
+**Upgrading from v1.2.0?** PingDesk v1.3.8 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.7/PingDesk-v1.3.7-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.7/PingDesk-v1.3.7-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.7/packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.7/PingDesk-v1.3.7-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.7/PingDesk-v1.3.7-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.7/packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.8/PingDesk-v1.3.8-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.8/PingDesk-v1.3.8-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.8/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.8/PingDesk-v1.3.8-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.3.8/PingDesk-v1.3.8-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.8/packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. The license and notice files in `App` cover the bundled third-party components. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.7)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.7/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.7/packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.3.8)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.8/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.3.8/packaging/linux/README.md#maintain-and-upgrade)
 
 ## How AI was used
 
@@ -78,7 +78,9 @@ Open a device’s **⋯** menu and choose a **Parent device**. A device can have
 
 Use **Advanced settings** in Settings, the group editor or a device’s menu. Set warning and critical latency and loss, the consecutive alert count, consecutive misses before offline, and timeout. Groups can also set the default interval. Blank fields inherit individually. Device settings take priority, followed by the first assigned group with a value (including its parent group), then server defaults. The device editor shows group priority and effective limits. Editing a device's name or other details preserves its saved cadence. In server **Advanced settings**, the warning and interval overrides take precedence over the basic settings until cleared.
 
-**Consecutive pings before warning or critical** accepts 1–100 and defaults to 3, including on upgrade. With a 50 ms warning threshold and a count of 3, a device warns after three consecutive replies above 50 ms. Critical latency needs three consecutive replies above the critical threshold. A reply at or below the warning threshold clears a latency alert. A loss alert needs the configured number of consecutive network failures and the corresponding rolling loss threshold. A local check error breaks the alert streak and has its own status. **Consecutive misses before offline** is evaluated separately and **Offline** takes precedence over a loss alert. Individual checks still appear in history. Gaps can delay alerts. Pausing a device or restarting the service starts a fresh streak. For example, a rule requiring three hourly replies needs three new readings after a restart. A clock correction can put the latest reading outside the visible chart. Live status still uses the latest committed reading in acquisition order.
+**Consecutive pings before warning or critical** accepts 1–100 and defaults to 3, including on upgrade. With a 50 ms warning threshold and a count of 3, a device warns after three consecutive replies above 50 ms. Critical latency needs three consecutive replies above the critical threshold. A reply at or below the warning threshold clears a latency alert. A loss alert needs the configured number of consecutive network failures and the corresponding rolling loss threshold. A local check error breaks the alert streak and has its own status. **Misses before offline** is evaluated separately and **Offline** takes precedence over a loss alert. Individual checks still appear in history. Gaps can delay alerts. Pausing a device or restarting the service starts a fresh streak. For example, a rule requiring three hourly replies needs three new readings after a restart. A clock correction can put the latest reading outside the visible chart. Live status still uses the latest committed reading in acquisition order.
+
+The device’s **Up** timer shows elapsed time since the device first replied or recovered from confirmed offline. Network failures reset it when they reach the effective **Misses before offline** setting. Failures below that threshold still count toward packet loss and appear in outage history. A local check error breaks a pending miss streak. The timer carries across a service restart or monitoring pause, so it can include gaps of unknown reachability. A device already confirmed offline starts a new timer on its next reply, even after a restart. To check operating system uptime, use the device itself. After upgrading, each device needs a new reply to establish its first timer.
 
 ### Work with several devices
 
@@ -130,8 +132,8 @@ The first person to submit valid credentials becomes administrator. Restrict acc
 A fresh Linux service listens on all interfaces over HTTP. Restrict inbound TCP 8843 to trusted clients at the firewall before running the installer. From the directory containing the archive and its matching checksum, run the following commands on the server.
 
 ```sh
-sha256sum -c PingDesk-v1.3.7-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.7-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.8-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.8-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -144,7 +146,7 @@ On Ubuntu 22.04, 24.04 and 26.04 x64 with systemd, the installer uses APT only w
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.7-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.3.8-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, press Enter for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -251,15 +253,15 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.3.7-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.3.7-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.3.8-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.3.8-Linux-x64.tar.gz
 
 Run `python qa/export_timezones.py <published-executable>` for the dedicated
 export checks. Supply the extracted `App/PingDesk.exe` or `App/PingDesk` path.
 The test uses Python 3.12+, Pillow, pypdfium2 and IANA time zone data
 (`tzdata` on Windows). These are test dependencies only.
 
-Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.7`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
+Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed version tag matching the project version (for example `v1.3.8`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](docs/roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
 
 ### Code guide
 
@@ -274,6 +276,6 @@ Run **Build and test PingDesk** in GitHub Actions for build artifacts. A pushed 
   after editing it because it is embedded into the application.
 - packaging contains the setup scripts, user guide and third-party notices.
 
-See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.7 release notes](docs/releases/v1.3.7.md).
+See the [architecture](docs/architecture.md), [monitoring decisions](docs/decisions.md) and [v1.3.8 release notes](docs/releases/v1.3.8.md).
 
 </details>

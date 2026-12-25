@@ -7,8 +7,8 @@ Use a glibc-based x86-64 server with systemd. Automatic package installation sup
 Start in the directory containing the Linux archive and its matching checksum file. **Restrict inbound TCP 8843 to trusted clients before installation.** A fresh install listens on all interfaces, and the first person to submit valid credentials becomes administrator.
 
 ```sh
-sha256sum -c PingDesk-v1.3.7-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.3.7-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.3.8-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.3.8-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```
@@ -59,6 +59,8 @@ To test an installed copy under the service account, run `sudo -u pingdesk /opt/
 In **Advanced settings**, set **Consecutive pings before warning or critical** on the server, a group or a device. The range is 1–100 and the default for new and upgraded installations is 3. Latency alerts require consecutive replies above the relevant threshold. Loss alerts require consecutive network failures and the corresponding rolling loss. Offline status uses its own consecutive-miss setting and takes precedence.
 
 Editing a device's details preserves its saved interval. Server warning and interval overrides in **Advanced settings** take precedence over the basic settings until cleared.
+
+The device’s **Up** timer shows elapsed time since the device first replied or recovered from confirmed offline. Network failures reset it when they reach the effective **Misses before offline** setting. Failures below that threshold still count toward packet loss and appear in outage history. A local check error breaks a pending miss streak. The timer carries across a service restart or monitoring pause, so it can include gaps of unknown reachability. A device already confirmed offline starts a new timer on its next reply, even after a restart. To check operating system uptime, use the device itself. After upgrading, each device needs a new reply to establish its first timer. The current status may be **Pending** until a fresh check commits.
 
 ### Use report and outage views
 
@@ -122,7 +124,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.3.6 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.3.7 keep schema 122. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 

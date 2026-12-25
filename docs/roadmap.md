@@ -1,15 +1,20 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.3.7](releases/v1.3.7.md) keeps database schema 122. Priorities
+[PingDesk v1.3.8](releases/v1.3.8.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
-## Development · December 23 core audit
+## v1.3.8 · Observed reachability and December 23 core repairs
+
+The **Up** timer starts with a new successful reply, carries across
+restarts and pauses, and resets at the offline miss threshold. Validate the
+timer independently of live alerts, loss, raw incidents and historical
+coverage. See [decision 035](decisions.md).
 
 These identifiers refer to the December 23 core audit. The original phased
 audit below uses a separate numbering scheme. See the
 [repair evidence and release checks](accuracy-repairs.md).
 
-| Priority | Core audit | Development work |
+| Priority | Core audit | Work |
 | --- | --- | --- |
 | P1 | T01 / H01 | Keep current latency, errors and streaks in acquisition order across clock changes. |
 | P1 | T02 / M01 | Preserve paused intervals across restarts and read older overlaps safely. |

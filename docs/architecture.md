@@ -74,6 +74,15 @@ See [decisions 022 and 033](decisions.md). A change of signed-in user or
 role reloads the dashboard and user preferences. Detail requests share one
 pending refresh and are cancelled on navigation. See [decision 018](decisions.md).
 
+The **Up** timer measures wall-clock time since the first committed reply in
+the current reachability run. Network failures reset the timer when the run
+reaches the effective offline miss count. The timer state survives service
+restart and device pause, including a reset recorded before shutdown. Current
+status can remain pending until a fresh check commits. Packet loss and raw
+incidents remain independent of the timer. Reachability during pauses and
+service gaps is unknown. Existing stores learn timer state from new
+readings. See [decision 035](decisions.md).
+
 ## Policy sequence and time
 
 Effective limits are resolved field by field from the device, assigned groups in
@@ -195,7 +204,9 @@ history. Backups are written to a temporary file beside the destination. Checks
 cover SQLite integrity, required keys, sequence and device counters, settings
 and account shape before publication with schema and build metadata. For schema 122,
 inspection also checks the optional `resume_boundaries` table and the sequence
-cutoffs stored in it. Verified restores preserve the table when present. Inspection
+cutoffs stored in it. The device timer uses additive storage in schema 122.
+Verified restores preserve the resume boundaries and timer state when
+present. Inspection
 of an unconfigured legacy copy permits missing settings tables. Startup and
 installer preflight require them.
 

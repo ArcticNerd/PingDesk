@@ -1,4 +1,4 @@
-PingDesk 1.3.7  |  Windows x64
+PingDesk 1.3.8  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
@@ -13,10 +13,11 @@ UPDATING FROM AN EARLIER RELEASE
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
 and network access settings again.
-Upgrades from v1.3.0 through v1.3.6 keep schema 122.
+Upgrades from v1.3.0 through v1.3.7 keep schema 122.
 Earlier supported databases migrate to schema 122 with accounts and history.
 Keep the previous package and verified database backup together for rollback.
-Refresh any open dashboards.
+Refresh any open dashboards. Each device starts its first Up timer after
+a new successful reply.
 Check the build revision in Settings > Server health. If the service is
 Disabled, set its startup type to Manual before upgrading. Setup preserves
 Manual or Automatic startup. A stopped service starts briefly for readiness
@@ -128,6 +129,12 @@ upgrade. Configure it on the server, group or device. A latency alert needs
 that many consecutive replies above its threshold. A loss alert needs that
 many consecutive network failures plus the corresponding rolling loss.
 Offline uses its own consecutive-miss setting and takes precedence.
+The Up timer shows the time since the first successful reply in a device's
+current run. It resets when network failures reach Misses before offline. Shorter loss runs still count toward packet loss and outage history.
+Pauses and service restarts preserve the timer. Reachability during those
+gaps is unknown. A device confirmed offline starts a new timer on the next
+reply, even after a restart. For operating system uptime, check the device
+itself. The current status may be Pending until a fresh check commits.
 Pausing a device or stopping the server ends any open incident without
 claiming a recovery. No samples are recorded during a pause or shutdown.
 

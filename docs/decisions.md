@@ -441,3 +441,19 @@ last sample and startup that lack a recorded pause or service gap. At read
 time subtract pauses from overlapping service gaps produced by earlier
 versions. Preserve separate clock adjustments, uncertainty and loss records.
 No database migration or historical rewrite is required.
+
+## 035 · Persist the monitored reachability timer
+
+Record the first eligible committed reply as the device's **Up** timer
+anchor. Keep it across service restarts and monitoring pauses. The duration
+uses wall-clock time since the anchor and can include gaps of unknown
+reachability. Current status follows its own freshness rules and starts
+pending for a new service run.
+
+Reset the timer when a committed network failure reaches the effective
+offline miss count. Policy edits alone leave the timer intact. Local check
+errors interrupt a pending miss run. Once offline is confirmed, retain
+the reset until a new reply starts another timer. A new loss after restart
+can show the confirmed offline status again. Individual failures and raw
+incidents can predate a reset. Keep the persisted state additive within
+schema 122. The first timer after upgrade starts from new readings.
