@@ -6,6 +6,7 @@ import {api,ApiError} from './api'
 import {useDesk} from './desk'
 import {Dialog,Feedback,InfoTip} from './ui'
 import {Rules,readRules} from './rules'
+import {BackupSettings} from './BackupSettings'
 import type {Role} from './model'
 import './admin.css'
 
@@ -20,7 +21,7 @@ function useAdminRead<T>(path:'users'|'health'){
 }
 
 export function Settings(){
-  const {snapshot,prefs,updatePrefs,save,saving,locked}=useDesk()
+  const {snapshot,prefs,updatePrefs,save,saving,locked,error:monitorError}=useDesk()
   const admin=snapshot.role==='Admin'
   const [draft,reset]=useState(snapshot.config)
   const [error,fail]=useState(''), [message,notify]=useState('')
@@ -82,12 +83,7 @@ export function Settings(){
         </div>
         <small>Readings older than this limit are automatically deleted. Reducing the limit permanently removes older history.</small>
         <Rules limits={draft.limits} server/>
-        <div className="row">
-          <label className="row"><input type="checkbox" name="automaticBackups" defaultChecked={draft.automaticBackups!==false} aria-describedby="backup-help"/>Automatic database backups</label>
-          <InfoTip label="Backup details">The week starts Monday. Manual and upgrade backups still work when automatic backups are off.</InfoTip>
-        </div>
-        <small id="backup-help">Daily and weekly backups run after 02:00 server time when devices are configured.
-          Turning this off keeps existing backups.</small>
+        <BackupSettings automatic={draft.automaticBackups!==false} disabled={stale||saving||locked||!!monitorError}/>
       </section>}
       {stale&&<div className="row alert" role="alert">Settings changed elsewhere. Reloading discards your edits.
         <button type="button" onClick={reload}>Reload settings</button>

@@ -3,6 +3,14 @@
 [PingDesk v1.4.0](releases/v1.4.0.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## Manual backups from Settings
+
+The development-ui candidate adds an Admin-only action for servers with
+automatic backups switched off. Keep coverage for role checks, server-side
+gating, concurrent copies, lost acknowledgements, disk limits and verification
+failures. Include a packaged backup inspection before release. See
+[decision 047](decisions.md) and [manual backup tests](../qa/ManualBackupChecks.cs).
+
 ## After v1.4.0 · Device navigation and chart inspection
 
 The local review candidate restores the originating Dashboard or Devices

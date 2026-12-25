@@ -582,3 +582,16 @@ Before the first resize, use the responsive default. Limit the visible
 height to fit smaller windows and restore the saved height when space
 returns. Maximizing, automatic window adjustments and interrupted drags
 leave the saved preference intact.
+
+## 047 · Create verified manual backups from Settings
+
+Administrators can start a background backup when the server has automatic
+backups disabled. Keep this action separate from saving settings. The
+browser sends an empty object under the existing session and CSRF checks.
+The server chooses the destination and reports success only after verifying
+and publishing the copy. Never expose a path picker or database download.
+
+Use one copy slot for scheduled and web backups. A busy request returns a
+conflict without queuing work. Manual files stay outside automatic rotation.
+The browser can repeat a status read and must never replay a start request.
+Keep CLI backups available independently.

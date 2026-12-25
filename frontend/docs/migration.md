@@ -6,6 +6,9 @@ schema 122. The uptime integration advances the server and QA baseline to
 uptime fixtures and the packaged smoke check changed in that baseline.
 The v1.4.0 baseline at `ab7e3d2` also covers the restored authorization and
 backup checks, versioned project and package guides, and release fixtures.
+The approved manual backup API at `99ccae6` updates Accounts.cs, Database.cs,
+Program.cs and the corresponding QA checks. Schema 122, the monitoring
+engine, dependencies, service and installer configuration are unchanged.
 The file baseline.sha256 records raw Windows
 checkout hashes, including the recovery HTML, server, tests, packaging and CI. On
 other platforms compare Git blobs for line-ending independence. Recovery source is
@@ -146,6 +149,10 @@ error stays visible for review.
    retention confirmation, automatic copies, GET/POST users explicit account
    actions and GET health including backup, storage, scheduler, cleanup, export
    readiness and certificate. Verify Viewer can browse, customize and export.
+   With automatic backups saved off, verify Admin-only POST backups/manual
+   with an empty object and GET backups/manual/{id}. Check one start on
+   double activation, reload during a copy, status-only retry, failed jobs,
+   server-generated filenames and preservation of unsaved settings.
 4. **Evidence**. GET history-limit then history with through, high-water snapshot,
    50+1, timestamp and string sequence cursors, fractions, all six filters,
    historical/current basis, provenance, expiry and refresh. GET events details,

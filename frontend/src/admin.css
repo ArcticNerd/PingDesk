@@ -4,6 +4,9 @@
 .admin-columns{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));align-items:end}
 .admin-layout h2 svg,.health-grid h3 svg,.health-grid .ready{color:var(--accent)}
 .admin-layout label.row{align-self:center}
+.backup-settings{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.backup-settings button svg{color:var(--accent)}
+.backup-settings [role=status]{flex:1 1 210px}
 .account-item{border-bottom:1px solid var(--line);padding:5px 0}
 .health-grid{grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
 .health-grid h3{margin-bottom:10px;font-size:1.1rem}
