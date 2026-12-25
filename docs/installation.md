@@ -2,22 +2,22 @@
 
 [Home](../README.md) · [Using PingDesk](user-guide.md) · [Operations and recovery](operations.md)
 
-Install on one server with a local data disk and access to the devices being monitored. Clients need only a browser. Choose a trusted network and restrict access before creating the first account. These instructions are for v1.4.2; for a different release, use the installer guide shipped with its package.
+Install on one server with a local data disk and access to the devices being monitored. Clients need only a browser. Choose a trusted network and restrict access before creating the first account. These instructions are for v1.4.3; for a different release, use the installer guide shipped with its package.
 
-## Download PingDesk v1.4.2
+## Download PingDesk v1.4.3
 
-**Upgrading from v1.4.1, v1.4.0 or v1.3.8?** Schema 122, saved devices, accounts, retained history and the device reachability timer carry forward. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards to load the updated React interface. Upgrades from v1.3.0 through v1.3.7 also keep schema 122. Their timers start from new replies.
+**Upgrading from v1.4.0–v1.4.2 or v1.3.8?** Schema 122, saved devices, accounts, retained history and the device reachability timer carry forward. Keep the previous package and a verified pre-upgrade backup together. Refresh open dashboards to load the updated React interface. Upgrades from v1.3.0 through v1.3.7 also keep schema 122. Their timers start from new replies.
 
-**Upgrading from v1.2.0?** PingDesk v1.4.2 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
+**Upgrading from v1.2.0?** PingDesk v1.4.3 migrates the database to schema 122. Never run v1.2.0 against schema 122. It can modify some tables even though it cannot save new readings. To roll back, restore the matching pre-upgrade database before starting the older service.
 
 | Platform | Download | Verify | Install |
 | --- | --- | --- | --- |
-| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.2/PingDesk-v1.4.2-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.2/PingDesk-v1.4.2-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.2/packaging/START%20HERE.txt) |
-| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.2/PingDesk-v1.4.2-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.2/PingDesk-v1.4.2-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.2/packaging/linux/README.md) |
+| Windows Server x64 | **[Windows ZIP](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.3/PingDesk-v1.4.3-Windows-x64.zip)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.3/PingDesk-v1.4.3-Windows-x64.zip.sha256) | [Windows guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.3/packaging/START%20HERE.txt) |
+| Linux x64 with systemd | **[Linux tar.gz](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.3/PingDesk-v1.4.3-Linux-x64.tar.gz)** | [SHA-256](https://github.com/ArcticNerd/PingDesk/releases/download/v1.4.3/PingDesk-v1.4.3-Linux-x64.tar.gz.sha256) | [Linux guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.3/packaging/linux/README.md) |
 
 Both packages include .NET and SQLite. Third-party license and notice files are in `App`. The embedded React page includes browser dependency notices in the HTML source under `third-party-notices`. Download the archive for your server and extract it in full. GitHub’s **Source code** archives are for developers.
 
-**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.4.2)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.2/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.2/packaging/linux/README.md#maintain-and-upgrade)
+**[Release notes](https://github.com/ArcticNerd/PingDesk/releases/tag/v1.4.3)** · [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.3/packaging/START%20HERE.txt) · [Linux upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.3/packaging/linux/README.md#maintain-and-upgrade)
 
 ## Upgrade an existing installation
 
@@ -25,7 +25,7 @@ Both packages include .NET and SQLite. Third-party license and notice files are 
 2. Extract the new archive into a separate folder. On Windows, run `Install.cmd` as administrator. If the service is Disabled, set it to Manual before updating. On Linux, rerun `sudo ./install.sh`; omission of access flags preserves saved access settings. A successful Linux upgrade starts and enables the service; plan for monitoring to resume.
 3. Refresh any open dashboards, verify the build identity, sign in, inspect retained history, and confirm a new reading if monitoring should be running.
 
-See the [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.2/packaging/START%20HERE.txt), [Linux maintenance and upgrade instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.4.2/packaging/linux/README.md#maintain-and-upgrade) and [recovery guide](operations.md#upgrade-recovery-and-rollback) before proceeding.
+See the [Windows upgrade guide](https://github.com/ArcticNerd/PingDesk/blob/v1.4.3/packaging/START%20HERE.txt), [Linux maintenance and upgrade instructions](https://github.com/ArcticNerd/PingDesk/blob/v1.4.3/packaging/linux/README.md#maintain-and-upgrade) and [recovery guide](operations.md#upgrade-recovery-and-rollback) before proceeding.
 
 ## First browser sign-in
 
@@ -37,7 +37,7 @@ The first person to submit valid credentials becomes administrator. Restrict acc
 
 Use Windows Server 2022 or 2025 (x64) with a local disk, administrator access, an available TCP port 8843, and permission to send ICMP echo requests to your devices. Users only need a browser.
 
-1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.4.2-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
+1. Download or build the Windows ZIP and its matching `.sha256` file. Run `Get-FileHash .\PingDesk-v1.4.3-Windows-x64.zip -Algorithm SHA256` in PowerShell. Compare the result with the checksum before extracting the entire archive on the server. Keep the `App` folder next to `Install.cmd`.
 2. Right-click **Install.cmd** and choose **Run as administrator**. Enter **Y** to install the Windows service.
 3. Press Enter to keep HTTPS or answer **Y** to use HTTP. At the network prompt, press Enter for server-only access or **Y** for local subnet access on Domain and Private firewall profiles.
 4. On the server, open the address printed by setup, either `https://127.0.0.1:8843/` or `http://127.0.0.1:8843/`. If the browser warns about the generated certificate, compare its SHA-256 fingerprint with the one printed by setup. Stop if they differ.
@@ -50,8 +50,8 @@ For shared access, create accounts under **Settings → User accounts** and shar
 A fresh Linux service listens on all interfaces over HTTP. Restrict inbound TCP 8843 to trusted clients at the firewall before running the installer. From the directory containing the archive and its matching checksum, run the following commands on the server.
 
 ```sh
-sha256sum -c PingDesk-v1.4.2-Linux-x64.tar.gz.sha256
-tar xzf PingDesk-v1.4.2-Linux-x64.tar.gz
+sha256sum -c PingDesk-v1.4.3-Linux-x64.tar.gz.sha256
+tar xzf PingDesk-v1.4.3-Linux-x64.tar.gz
 cd PingDesk
 sudo ./install.sh
 ```

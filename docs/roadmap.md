@@ -1,6 +1,6 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.4.2](releases/v1.4.2.md) keeps database schema 122. Priorities
+[PingDesk v1.4.3](releases/v1.4.3.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
 ## PDF and PNG report layout

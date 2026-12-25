@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Installation](installation.md) · [Operations and recovery](operations.md)
 
-This guide describes the React interface in v1.4.2, including live monitoring, configuration, exports and the meaning of recorded history. Use the in-app information buttons for calculation and threshold details.
+This guide describes the React interface in v1.4.3, including live monitoring, configuration, exports and the meaning of recorded history. Use the in-app information buttons for calculation and threshold details.
 
 ## Use the React dashboard
 
