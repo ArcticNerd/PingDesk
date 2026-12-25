@@ -573,3 +573,12 @@ A switch replaces the previous viewer. Maximizing preserves its state.
 Direct links and new tabs still open the device page. Use the page for new
 selections below 621 px wide or 540 px high. If the window shrinks while
 the panel is open, expand the existing view until space returns.
+
+## 046 · Remember the chosen panel height
+
+Store the height in CSS pixels with the account's browser preferences.
+Dashboard and Devices share it. Save a completed drag or a keyboard change.
+Before the first resize, use the responsive default. Limit the visible
+height to fit smaller windows and restore the saved height when space
+returns. Maximizing, automatic window adjustments and interrupted drags
+leave the saved preference intact.

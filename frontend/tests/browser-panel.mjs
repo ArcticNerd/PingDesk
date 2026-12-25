@@ -95,17 +95,27 @@ for (const [width, height, id] of [[1366, 850, 5], [1024, 768, 4], [768, 640, 1]
   })
 }
 
-test('The device separator resizes by keyboard and drag, and Restore preserves the height', async t => {
-  const { page } = await optedIn(t)
+test('Panel height survives keyboard and drag resizing, reopen, reload and temporary clamping per user', async t => {
+  const { page, requests, state } = await optedIn(t)
   const details = panel(page)
   await tile(page, 1).press('Enter')
   await graph(details, 1).waitFor()
   const grip = page.getByRole('separator', { name: 'Resize device panel' })
   const height = async () => (await details.boundingBox()).height
+  async function openAt(expected) {
+    await tile(page, 1).press('Enter')
+    await grip.waitFor()
+    assert.equal(await height(), expected)
+  }
   const start = await height()
   await grip.press('ArrowUp')
   const afterKey = await height()
   assert.ok(afterKey > start)
+  await button(details, 'Close details').click()
+  await openAt(afterKey)
+  await page.reload()
+  await openAt(afterKey)
+
   const box = await grip.boundingBox()
   const x = box.x + box.width / 2, y = box.y + box.height / 2
   await page.mouse.move(x, y)
@@ -129,6 +139,30 @@ test('The device separator resizes by keyboard and drag, and Restore preserves t
   await page.keyboard.press('Escape')
   await details.waitFor({ state: 'hidden' })
   assert.ok(await tile(page, 1).evaluate(el => el === document.activeElement))
+  await openAt(resized)
+  await page.reload()
+  await openAt(resized)
+
+  // Shrinking the window must not overwrite the height chosen on the larger screen.
+  await page.setViewportSize({ width: 1366, height: 540 })
+  await page.waitForFunction(size =>
+    Number(document.querySelector('[role="separator"]')?.getAttribute('aria-valuemax')) < size, resized)
+  const clamped = Number(await grip.getAttribute('aria-valuemax'))
+  assert.equal(await height(), clamped)
+  await page.reload()
+  await openAt(clamped)
+  await page.setViewportSize({ width: 1366, height: 850 })
+  await grip.and(page.locator('[aria-valuenow="' + resized + '"]')).waitFor()
+  assert.equal(await height(), resized)
+
+  await page.evaluate(() => localStorage.setItem('PingDesk.UI.second', JSON.stringify({ devicePanel: true })))
+  state.user = 'second'
+  await page.reload()
+  await openAt(start)
+  state.user = 'tester'
+  await page.reload()
+  await openAt(resized)
+  assert.ok(requests.every(r => r.method === 'GET'))
 })
 
 test('The panel supports graph retry, modal Escape and the live device tabs without leaving the list', async t => {

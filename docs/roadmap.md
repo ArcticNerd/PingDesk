@@ -12,7 +12,9 @@ in the regression suite. See [decision 037](decisions.md).
 Trial the optional bottom panel in Dashboard and Devices. Keep full-page
 navigation as the default pending product review. Check selection visibility,
 keyboard resizing, maximize and restore, small windows and switching devices
-with a filtered list. See [decision 045](decisions.md).
+with a filtered list. Include a sign-out and sign-in check that the chosen
+height follows the same account across Dashboard and Devices in one browser.
+See [decisions 045 and 046](decisions.md).
 
 The latency readout also omits threshold details. Cover mouse and keyboard
 inspection with recorded and unverified thresholds. See [decision 038](decisions.md).

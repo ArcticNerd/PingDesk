@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import type {Device} from './model'
 import {Viewer} from './Detail'
+import {useDesk} from './desk'
 import './device-panel.css'
 
 export function fitsPanel(){
@@ -17,12 +18,30 @@ export function DevicePanel({device,close}:{device:Device,close:()=>void}){
   const region=useRef<HTMLElement>(null)
   const drag=useRef<{id:number,y:number,height:number}|null>(null)
   const [{initial,max,compact},setBounds]=useState(bounds)
-  const [size,resize]=useState<number>()
+  const {prefs:{devicePanelHeight},updatePrefs}=useDesk()
+  const [preview,setPreview]=useState<number>()
   const [expanded,expand]=useState(false)
   const full=expanded||compact
   const min=270
   const clamp=(n:number)=>Math.max(min,Math.min(Math.round(n),max))
-  const height=clamp(size??initial)
+  // A smaller window limits the displayed height without replacing the user's choice.
+  const saved=typeof devicePanelHeight==='number'&&Number.isFinite(devicePanelHeight)&&devicePanelHeight>=min
+    ? devicePanelHeight : initial
+  const height=clamp(preview??saved)
+
+  function saveHeight(value:number){
+    const next=clamp(value)
+    if(next!==clamp(saved)) updatePrefs({devicePanelHeight:next})
+  }
+
+  function clearDrag(){
+    drag.current=null
+    setPreview(undefined)
+  }
+  // A compact viewport can remove the grip before pointer capture is released.
+  useEffect(()=>{
+    if(full) clearDrag()
+  },[full])
 
   useLayoutEffect(()=>{
     region.current?.focus({preventScroll:true})
@@ -51,7 +70,7 @@ export function DevicePanel({device,close}:{device:Device,close:()=>void}){
         const next={ArrowUp:height+24,ArrowDown:height-24,Home:min,End:max}
         if(Object.hasOwn(next,e.key)){
           e.preventDefault()
-          resize(clamp(next[e.key as keyof typeof next]))
+          saveHeight(next[e.key as keyof typeof next])
         }
       }}
       onPointerDown={e=>{
@@ -61,9 +80,13 @@ export function DevicePanel({device,close}:{device:Device,close:()=>void}){
       }}
       onPointerMove={e=>{
         const start=drag.current
-        if(start?.id===e.pointerId) resize(clamp(start.height+start.y-e.clientY))
+        if(start?.id===e.pointerId) setPreview(clamp(start.height+start.y-e.clientY))
       }}
-      onLostPointerCapture={()=>{drag.current=null}}
+      onPointerUp={e=>{
+        const start=drag.current
+        if(start?.id===e.pointerId) saveHeight(start.height+start.y-e.clientY)
+      }}
+      onLostPointerCapture={clearDrag}
     />}
     <Viewer key={device.id} device={device} panel={{close,full,toggle:compact?undefined:()=>expand(!expanded)}}/>
   </section>
