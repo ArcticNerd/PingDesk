@@ -457,3 +457,16 @@ the reset until a new reply starts another timer. A new loss after restart
 can show the confirmed offline status again. Individual failures and raw
 incidents can predate a reset. Keep the persisted state additive within
 schema 122. The first timer after upgrade starts from new readings.
+
+## 036 · Ship the React dashboard as an embedded resource
+
+Keep the same host, origin, authentication and API contracts. The locked
+frontend build produces one page with notices, verified against the embedded
+resource. An upgrade requires no Node installation on the monitoring server.
+The original page remains in the source tree for recovery testing.
+
+The dashboard uses server status, timestamps and totals. A failed state
+refresh makes current readings stale. It does not create a timeout sample
+or rewrite history. A configuration save has a 30-second deadline. If the
+outcome is ambiguous, read the configuration once and compare the revision
+and submitted fields. Never retry a write automatically.

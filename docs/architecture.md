@@ -4,7 +4,14 @@
 
 The ASP.NET Core host serves an embedded dashboard and the monitoring, history,
 configuration, and export APIs. Accounts and sessions govern access. Monitoring runs independently of browser sessions.
-[Host](../src/Program.cs), [Dashboard](../src/index.html), [Accounts](../src/Accounts.cs).
+[Host](../src/Program.cs), [React dashboard](../frontend/src/main.tsx), [Accounts](../src/Accounts.cs).
+
+The React build embeds its scripts, styles and dependency notices in
+[`src/index.html`](../src/index.html). The host reads that resource and
+substitutes the application version when it starts. Hash routes stay in
+the browser. No frontend process, external assets or server route fallback
+are needed. See [decision 036](decisions.md) and the
+[frontend build instructions](../frontend/README.md).
 
 A method-and-route inventory declares the required access level for each
 endpoint. Startup checks the inventory against mapped routes. Report access
@@ -254,7 +261,8 @@ Storage QA covers retention, statistics, incidents, dependency handling,
 [probe outcomes and resume](../qa/ProbeTests.cs), [task failure and writer
 shutdown](../qa/ServiceChecks.cs), [retired schedules](../qa/ScheduleChecks.cs),
 [live consistency](../qa/LiveChecks.cs) and simulated scheduler isolation.
-The [dashboard fixtures](../qa/dashboard.cjs) run separately with Playwright. Package
+The [React fixtures](../frontend/tests) run separately with Playwright.
+The [legacy checks](../qa/dashboard.cjs) target only the preserved recovery page. Package
 smoke tests exercise loopback HTTP and HTTPS, roles, readings, exports, restart,
 and backup. Hosted service checks exercise fresh installation and startup. The
 [roadmap](roadmap.md) tracks interrupted upgrades and sustained load. [Storage QA](../qa/Program.cs),

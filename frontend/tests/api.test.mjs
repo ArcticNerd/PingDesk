@@ -158,6 +158,30 @@ test('validation errors preserve the server message without resubmission', async
   assert.equal(requests.length, 1)
 })
 
+for (const phase of ['headers', 'body']) {
+  test('a stalled save ' + phase + ' times out and checks the committed revision once', async t => {
+    const old = fixture(), next = pause(old)
+    const fresh = { ...old, config: { ...next, revision: 5 } }
+    const deadline = new AbortController()
+    const timeout = t.mock.method(AbortSignal, 'timeout', () => deadline.signal)
+    const requests = mockFetch(t, ({ signal }) => {
+      const stall = () => new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        queueMicrotask(() => deadline.abort(new DOMException('Deadline', 'TimeoutError')))
+      })
+      return phase === 'headers' ? stall() : { ok: true, status: 200, json: stall }
+    }, fresh)
+    let published
+    assert.deepEqual(await submitConfig(old, next, s => { published = s }), fresh.config)
+    assert.deepEqual(published, fresh)
+    assert.deepEqual(timeout.mock.calls.map(call => call.arguments), [[30_000]])
+    assert.deepEqual(requests.map(r => [r.method || 'GET', r.url]), [
+      ['POST', '/api/config'], ['GET', '/api/state'],
+    ])
+    assert.ok(requests[0].signal.aborted && !requests[1].signal.aborted)
+  })
+}
+
 for (const outcome of ['matched', 'unchanged', 'later', 'group order', 'conflict', 'unreadable']) {
   test('ambiguous save, ' + outcome + ' — never replay', async t => {
     const old = fixture(), next = pause(old)
