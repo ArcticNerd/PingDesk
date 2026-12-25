@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { ChevronLeft, ChevronRight, Download, List, RefreshCw, GanttChart } from 'lucide-react'
 import { api } from './api'
+import { groupTree } from './groupOrder'
 import { useDesk } from './desk'
 import type { Device, Incident } from './model'
 import { useReport } from './reports'
@@ -47,7 +48,7 @@ export function OutagePage() {
   const [group,choose]=useState(0)
   const [period,setPeriod]=useState(day)
   const lookup=new Map(config.groups.map(g=>[g.id,g]))
-  const options=[...config.groups.map(g=>[g.id,(g.parent?lookup.get(g.parent)?.name+' / ':'')+g.name] as const)]
+  const options=[...groupTree(config.groups).map(g=>[g.id,(g.parent?lookup.get(g.parent)?.name+' / ':'')+g.name] as const)]
   const periods=[[3600,'Last hour'],[21600,'Last 6 hours'],[day,'Last 24 hours'],[day*7,'Last 7 days'],[day*30,'Last 30 days']] as const
   const limit=day*config.keep, len=period===-1?limit:Math.min(limit,period)
   const missing=group>0 && !lookup.has(group)

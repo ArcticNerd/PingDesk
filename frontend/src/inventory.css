@@ -123,6 +123,8 @@ header.row:has(.dashboard-header){height:auto;min-height:68px;padding-block:10px
 .inv-body{display:flex;align-items:start;gap:var(--gutter)}
 #inv-groups{flex:0 0 255px;background:var(--panel);border:1px solid var(--line);padding:6px;border-radius:10px;min-width:0}
 .inv-group{display:flex}
+.inv-group button[draggable=true]{cursor:grab}
+.inv-group button[draggable=true]:active{cursor:grabbing}
 .inv-group button{border-color:transparent;font-size:.9rem}
 .inv-group button:first-child{flex:1;justify-content:start}
 .inv-group span{margin-right:auto}

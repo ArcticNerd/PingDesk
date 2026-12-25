@@ -1,3 +1,4 @@
+if(args is ["--manual-backup"]){await AccountChecks.ManualBackup();return;}
 if(args is ["--uptime"]){UptimeChecks.Run();return;}
 if(args is ["--backup-policy"]){BackupChecks.CheckPolicyCopies();return;}
 if(args is ["--accuracy"]){
@@ -29,6 +30,7 @@ var db=new Db(Path.Combine(Directory.GetCurrentDirectory(),"work","qa","data-"+G
 await WorkloadChecks.Run(Path.Combine(db.Folder,"workload-checks"));
 await AccountChecks.Run(Path.Combine(db.Folder,"account-checks"));
 BackupChecks.Run(Path.Combine(db.Folder,"backup-checks"));
+await AccountChecks.ManualBackup();
 long t=Db.Time;
 var d=new Target(1,"127.0.0.1","QA",[]);
 var user=new Session("admin","Admin",DateTime.UtcNow.AddDays(1));

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 
 // The monitored server and its QA fixtures advanced independently of the recovery page.
-const baseline = '9c74bf265e89fd36816e7330a81300aeafef8a15'
+const baseline = 'a96f2e1b91abbd03711875472589e7cfad1149cb'
 const recoveryBase = '94f4f52b50b2281b06a1dd0e7a4e78ea22d8a5e2'
 const cwd = fileURLToPath(new URL('../../', import.meta.url))
 const git = (...args) => execFileSync('git', args, {cwd, encoding:'utf8'}).trim()

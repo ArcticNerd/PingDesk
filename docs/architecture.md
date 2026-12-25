@@ -220,6 +220,20 @@ schema 122. An unconfigured legacy copy with missing settings tables can
 receive a structural-only result and cannot be used for automatic recovery. Startup and
 installer preflight require them.
 
+An administrator can submit `POST /api/backups/manual` with `{}` when
+automatic backups are saved as off. The server reserves the copy slot
+before responding with HTTP 202 and a job ID. HTTP 409 means the slot is
+busy or the automatic schedule is enabled. The job runs independently of
+the HTTP connection. `GET /api/backups/manual/{id}` is Admin-only and
+reports running, completed with a filename, or failed with a safe message.
+The service retains the latest 16 job states in memory. A restart clears
+them. The browser holds an active ID per account in tab storage for reloads.
+
+The web worker checks for room for the pinned snapshot plus a 1 GiB reserve.
+It shares the scheduled copy's stepped SQLite reader, checks for cancellation
+at shutdown and has a 15-minute cancellation budget. Verified manual files
+are published separately under `Backups`. No schema change is required.
+
 Maintenance checks two independent backup files about once per minute.
 Each period uses server local time, with Monday as the start of the week.
 The automatic backup preference lives in configuration and defaults to

@@ -3,6 +3,33 @@
 [PingDesk v1.4.2](releases/v1.4.2.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## PDF and PNG report layout
+
+The development-ui candidate fixes the device chart heading collision from
+v1.4.2. Run `python qa/report_layout.py <executable> [new-output-folder]`
+and `python qa/export_timezones.py <executable>` with the dependencies listed
+in [the timezone test](../qa/export_timezones.py). Both use loopback and
+paused, synthetic devices. Inspect the saved PDF pages and PNG legends.
+
+Windows reproduced the overlap on v1.4.2 and the previous UI candidate.
+The corrected build passed both checks. Before release, repeat on native
+Linux with DejaVu Sans and check the installed packages. See decision 050.
+
+## Group ordering and browser icon
+
+The development-ui candidate builds on v1.4.2 with manual backups. Verify
+sibling-only sorting in long lists and nested groups, including concurrent
+edits. Check the embedded icon on sign-in and after navigation. See
+[decisions 048 and 049](decisions.md).
+
+## Manual backups from Settings
+
+The development-ui candidate adds an Admin-only action for servers with
+automatic backups switched off. Keep coverage for role checks, server-side
+gating, concurrent copies, lost acknowledgements, disk limits and verification
+failures. Include a packaged backup inspection before release. See
+[decision 047](decisions.md) and [manual backup tests](../qa/ManualBackupChecks.cs).
+
 ## v1.4.1 · Device navigation and chart inspection
 
 The release restores the originating Dashboard or Devices

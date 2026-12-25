@@ -3,6 +3,7 @@ import {useLocation,useNavigate} from 'react-router'
 import {useQuery} from '@tanstack/react-query'
 import {Download,FileText} from 'lucide-react'
 import {api} from './api'
+import {groupTree} from './groupOrder'
 import {useDesk} from './desk'
 import {Dialog,Feedback,InfoTip} from './ui'
 import './reports.css'
@@ -85,7 +86,7 @@ type Props={input:Selection,start:(j:Job)=>void,busy:(on:boolean)=>void,submitti
 function ReportForm({input,start,busy,submitting}:Props){
   const {snapshot:{config,serverTime},prefs}=useDesk()
   const [opened]=useState(serverTime)
-  const [catalog]=useState(()=>({devices:config.devices,groups:config.groups,favs:prefs.favs}))
+  const [catalog]=useState(()=>({devices:config.devices,groups:groupTree(config.groups),favs:prefs.favs}))
   const [local]=useState(()=>zone())
   const [mode,switchMode]=useState(local?'local':'utc')
   const [customZone,setCustomZone]=useState('')

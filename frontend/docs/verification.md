@@ -456,6 +456,50 @@ and fallback from an invalid preference.
 - Synthetic browser tests exercised browser storage. They do not test
   native mobile devices or synchronization across browser profiles.
 
+## Manual backup integration
+
+The software architect verified the two locked restores, Release and QA
+builds, full Storage suite and independent manual backup checks on Windows
+for `99ccae6`. The checks include revoked sessions, copy contention,
+insufficient space calculations, failed verification, cleanup and rotation.
+
+`pnpm build` and `pnpm test` passed 145/145 on candidate HTML
+`970626498CACCE3862E35C10945A0D49D8067DCFF9C150803CA5E69AEF56ECA7`.
+Independent Firefox and WebKit runs each passed the seven cases in
+`node --test tests/browser-manual-backup.mjs`. The first build sent two
+POST requests on synchronous double activation. The corrected button
+guards the request before the disabled state renders. Edge fixtures also
+verified recovery after reload, conflict handling and invalid filenames.
+
+A staged Windows package served the built UI on an ephemeral loopback
+port with an empty disposable data directory. Edge created the first
+administrator, turned automatic backups off and started one job. The
+resulting file passed `--backup-info` with manual kind, matching build and
+schema 122. Unsaved form changes stayed local. Re-enabling the schedule
+preserved the copy. Anonymous requests, missing CSRF headers, destination
+overrides, Viewer and Operator access were rejected. Linux execution,
+physical disk exhaustion and a shutdown mid-copy were not tested here.
+
+## Shared group order and favicon, v1.4.2 integration
+
+Windows x64 on `35022a6`, HTML SHA-256
+`B4DC83D04A8D99A8E2903B7038532B2A17CE17BD96DA26529DEDA66E0F8841FC`.
+`pnpm build` and `pnpm test` passed 152/152. Independent Firefox and
+WebKit tests covered root and nested moves, reload, roles, conflict
+handling, invalid drops and grouped lists. Additional Edge checks at
+360 and 1380 px exercised an empty list, creating groups, moving a
+subgroup in the editor, changing parent, cancelling, deleting a group
+and automated accessibility. Edge, Firefox and WebKit matched the icon
+path to the sidebar and verified contrast pixels at 16 and 32 px.
+
+An initial disposable Windows harness stopped on a duplicate JavaScript
+variable before the browser test. The corrected harness verified a fresh
+Windows package with an isolated Edge profile. Tab metadata matched the
+inline SVG at sign-in, Settings, Dashboard and Devices. With a loopback
+target, a root drag and subgroup keyboard move survived reload. Membership
+IDs, policy rows and an existing history sample were preserved. The same
+package passed manual backup inspection and role checks.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

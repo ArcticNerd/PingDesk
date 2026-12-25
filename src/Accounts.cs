@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Net;
+using System.Text.Json;
+using System.Threading.Channels;
 
 record AccountChange(string Name,string? Role=null,string? Password=null,string? Action=null);
 
@@ -250,6 +252,63 @@ sealed class AccountCleanup(Accounts accounts):BackgroundService{
  }
 }
 
+// One service-wide copy slot, reserved before acknowledging the request. The worker
+// receives only an opaque ID, never the request context, credentials or a path.
+sealed class ManualBackups(Db db,Accounts accounts):BackgroundService{
+ readonly Channel<string> requests=Channel.CreateBounded<string>(1);
+ readonly List<(string Id,IResult Result)> recent=[];
+ public IResult Start(HttpContext context,Session actor,JsonElement body){
+  if(body.ValueKind!=JsonValueKind.Object||body.EnumerateObject().Any())
+   return Results.BadRequest(new{error="Send an empty JSON object."});
+  lock(db.Gate){
+   if(actor.Role!="Admin"||!ReferenceEquals(accounts.Current(context),actor))return Results.StatusCode(403);
+   if(db.State.AutomaticBackupsEnabled)return Results.Conflict(new{error="Disable automatic backups and save settings first."});
+   var id=Guid.NewGuid().ToString("N");
+   if(!db.TryReserveBackup())return Results.Conflict(new{error="A backup is already in progress."});
+   if(!requests.Writer.TryWrite(id)){
+    db.ReleaseBackup();
+    return Results.Json(new{error="The backup service is stopping."},statusCode:503);
+   }
+   var job=new{id,status="running"};
+   if(recent.Count>=16)recent.RemoveAt(0);
+   recent.Add((id,Results.Ok(job)));
+   return Results.Accepted(value:job);
+  }
+ }
+ public IResult Status(string id){
+  lock(db.Gate)return recent.Find(job=>job.Id==id).Result??Results.NotFound(new{error="Backup job not found."});
+ }
+ protected override async Task ExecuteAsync(CancellationToken stoppingToken){
+  // StopAsync completes the writer. Drain any acknowledged request, even if
+  // already cancelled, so that its reservation is released.
+  await foreach(var id in requests.Reader.ReadAllAsync()){
+   IResult result;
+   try{
+    using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+    timeout.CancelAfter(TimeSpan.FromMinutes(15));
+    var fileName=Path.GetFileName(db.WebBackup(timeout.Token));
+    result=Results.Ok(new{id,status="completed",fileName});
+   }catch(Exception ex){
+    Console.Error.WriteLine($"Manual backup {id} failed: {ex.GetType().Name}");
+    string error=ex switch{
+     Db.BackupSpaceException=>"Insufficient disk space for a manual backup.",
+     OperationCanceledException=>"Manual backup timed out or was cancelled.",
+     _=>"Manual backup failed. Check the service log and backup storage."
+    };
+    result=Results.Ok(new{id,status="failed",error});
+   }
+   lock(db.Gate){
+    recent[^1]=(id,result);
+    db.ReleaseBackup();
+   }
+  }
+ }
+ public override Task StopAsync(CancellationToken cancellationToken){
+  requests.Writer.TryComplete();
+  return base.StopAsync(cancellationToken);
+ }
+}
+
 static class RouteAccess{
  // During upgrade acceptance the host exposes only the loopback readiness check.
  public static bool UpgradeProbe(HttpContext context)=>
@@ -277,6 +336,8 @@ static class RouteAccess{
   [("POST","/api/activity")]=Level.Operator,
   [("GET","/api/users")]=Level.Admin,
   [("POST","/api/users")]=Level.Admin,
+  [("POST","/api/backups/manual")]=Level.Admin,
+  [("GET","/api/backups/manual/{id}")]=Level.Admin,
   [("GET","/api/health")]=Level.Admin
  };
  public static void Validate(IEndpointRouteBuilder app){
