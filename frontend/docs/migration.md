@@ -1,7 +1,10 @@
 # PingDesk UI migration and acceptance checklist
 
-Baseline 94f4f52b50b2281b06a1dd0e7a4e78ea22d8a5e2 on development-ui, v1.3.7,
-schema 122. Started with clean index and files. baseline.sha256 records raw Windows
+The original React migration began at 94f4f52 on development-ui, v1.3.7,
+schema 122. The uptime integration advances the server and QA baseline to
+2816554. Only Database.cs, Monitoring.cs, the QA entry point, accuracy and
+uptime fixtures and the packaged smoke check changed in that baseline.
+The file baseline.sha256 records raw Windows
 checkout hashes, including the recovery HTML, server, tests, packaging and CI. On
 other platforms compare Git blobs for line-ending independence. Recovery source is
 `frontend/recovery/index.html`, identical in Git to `94f4f52:src/index.html`.

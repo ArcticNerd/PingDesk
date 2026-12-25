@@ -1,5 +1,18 @@
 # PingDesk reliability roadmap
 
+## React development branch · Device uptime
+
+- Use the v1.3.8 live ordering, pause coverage and durable timer changes on
+  the React branch. The version field remains 1.3.7 on this branch. Identify
+  a build by its revision. See [monitoring decisions 033–035](decisions.md).
+- Preserve the server timer through transient losses, pauses and restarts.
+  Verify the embedded dashboard against the same state snapshots used by
+  the server checks. Keep packet counts and historical incidents independent.
+- Review v1.3.8 note authorization and backup policy checks separately
+  before a React release. The React save path already has a deadline and
+  reconciles uncertain outcomes. The legacy dashboard patch targets a
+  different implementation.
+
 [PingDesk v1.3.7](releases/v1.3.7.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 

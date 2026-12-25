@@ -4,7 +4,9 @@ import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 
-const baseline = '94f4f52b50b2281b06a1dd0e7a4e78ea22d8a5e2'
+// The monitored server and its QA fixtures advanced independently of the recovery page.
+const baseline = '2816554b20129ab6dacf2348a483f55fbc29d419'
+const recoveryBase = '94f4f52b50b2281b06a1dd0e7a4e78ea22d8a5e2'
 const cwd = fileURLToPath(new URL('../../', import.meta.url))
 const git = (...args) => execFileSync('git', args, {cwd, encoding:'utf8'}).trim()
 const tracked = (await readFile(new URL('../docs/baseline.sha256',import.meta.url),'utf8')).trim().split(/\r?\n/)
@@ -24,9 +26,9 @@ for (const row of tracked) {
   const file = original === page ? recovery : original
   const bytes = await readFile(new URL('../../'+file,import.meta.url))
   if (createHash('sha256').update(bytes).digest('hex').toUpperCase() === row.slice(0,64)) exact++
-  else assert.equal(git('hash-object','--path='+file,file),git('rev-parse',baseline+':'+original),file)
+  else assert.equal(git('hash-object','--path='+file,file),git('rev-parse',(original === page ? recoveryBase : baseline)+':'+original),file)
 }
-assert.equal(git('rev-parse',':'+recovery),git('rev-parse',baseline+':'+page),'Recovery page differs from original')
+assert.equal(git('rev-parse',':'+recovery),git('rev-parse',recoveryBase+':'+page),'Recovery page differs from original')
 if (process.argv.includes('--candidate')) {
   const built = await readFile(new URL('../dist/index.html',import.meta.url))
   const embedded = await readFile(new URL('../../src/index.html',import.meta.url))

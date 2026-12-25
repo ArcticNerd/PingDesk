@@ -62,15 +62,26 @@ is released before the per-device scans. The read transaction ends before
 HTTP serialization. Scheduler progress is sampled telemetry. A completed
 check can still be waiting in the writer queue.
 
-Live status uses reservation order for the last reading and failure streak,
-including when UTC moves backward inside the rolling window. Historical
-bins remain in UTC. The browser updates current status and scheduler details
+Live status uses a bounded copy of the latest committed readings in reservation
+order, even when UTC moves outside the rolling chart. Freshness uses the
+monotonic start tick. Each device retains at most 100 active observations.
+Historical bins and the rolling loss percentage remain in UTC. The browser updates current status and scheduler details
 even when the selected chart dates are fixed. Warning and critical require
 an active acquisition streak under the current effective policy. The bounded
 lookback can extend beyond the rolling chart for slow schedules. Offline
-uses its own miss count. See [decision 022](decisions.md). A change of signed-in user or
+uses its own miss count. A restart, removal or pause clears the live streak.
+See [decisions 022 and 033](decisions.md). A change of signed-in user or
 role reloads the dashboard and user preferences. Detail requests share one
 pending refresh and are cancelled on navigation. See [decision 018](decisions.md).
+
+The **Up** timer measures wall-clock time since the first committed reply in
+the current reachability run. Network failures reset the timer when the run
+reaches the effective offline miss count. The timer state survives service
+restart and device pause, including a reset recorded before shutdown. Current
+status can remain pending until a fresh check commits. Packet loss and raw
+incidents remain independent of the timer. Reachability during pauses and
+service gaps is unknown. Existing stores learn timer state from new
+readings. See [decision 035](decisions.md).
 
 ## Policy sequence and time
 
@@ -96,6 +107,9 @@ scheduled slots. Paused periods, service gaps, and clock adjustments are tracked
 separately from readings. The coverage reader associates pauses and skipped
 slots with the affected interval. It estimates missing slots by nearest cadence
 and allows an extra 999 ms when a timestamp lacks a fraction.
+Startup subtracts documented pauses and existing downtime from inferred
+service gaps. When reading older overlaps, only the portion of a service gap
+outside a pause can mark coverage unknown. Raw rows are kept.
 Legacy or unexplained gaps and recorded clock shifts can make coverage unknown.
 Known coverage equals 100 × (replies + network failures) / (replies + network
 failures + check errors + skipped slots + collisions). Each network failure
@@ -190,7 +204,9 @@ history. Backups are written to a temporary file beside the destination. Checks
 cover SQLite integrity, required keys, sequence and device counters, settings
 and account shape before publication with schema and build metadata. For schema 122,
 inspection also checks the optional `resume_boundaries` table and the sequence
-cutoffs stored in it. Verified restores preserve the table when present. Inspection
+cutoffs stored in it. The device timer uses additive storage in schema 122.
+Verified restores preserve the resume boundaries and timer state when
+present. Inspection
 of an unconfigured legacy copy permits missing settings tables. Startup and
 installer preflight require them.
 
