@@ -484,9 +484,25 @@ function spark(m,d){
  let box=240,w=box/m.bins.length,limit=Math.max(10,(m.max||10)*1.13);
  return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">${m.high?`<path d="M0 ${43-rule.warn/limit*41}h240" stroke="#b28b3d" stroke-dasharray="3 3"/>`:''}${m.bins.map((p,i)=>{const h=p.l?43:p.n?Math.max(2,p.peak/limit*41):0;return h?`<rect x="${(i*w+w*.24).toFixed(1)}" y="${(43-h).toFixed(1)}" width="${Math.max(1,w*.52)}" height="${h.toFixed(1)}" rx=".4" fill="${p.l?'#ea5949':p.peak>rule.critical?'#ff865c':p.peak>rule.warn?'#efb746':'#56b8ac'}"/>`:''}).join('')}</svg>`
 }
+function tileNote(d,m){
+ if(m.kind==='stale')return 'No recent result';
+ if(m.kind==='error')return esc(m.why);
+ if(m.kind==='hold')return d.paused?'Monitoring paused':'Waiting for reply';
+ if(m.upstream)return 'Via '+esc(m.upstream);
+ if(m.kind==='critical')return 'Critical';
+ if(m.kind==='warn')return 'Warning';
+ // No reliable duration before the first reply or while UTC precedes the anchor.
+ const age=now()-m.since,elapsed=m.since>0&&age>=0?dur(age):'';
+ if(m.kind==='off'||m.kind==='upstream'){
+  const reason=m.why==='Request timed out'?'Timeout':m.why==='DNS lookup failed'?'DNS error':m.why==='Local ping error'?'Ping error':'Unreachable';
+  return elapsed?reason+' · '+elapsed:reason
+ }
+ return elapsed?'Up '+elapsed:m.since>0?'Up':'Waiting for reply'
+}
 function tile(d){
- const m=snap(d),k=m.kind,off=k==='off'||k==='upstream',hold=k==='hold',last=k==='stale'?'Stale':hold?(d.paused?'Paused':'—'):off?'lost':m.value==null?'—':num(m.value);
- const note=k==='stale'?'No recent result':k==='error'?esc(m.why):hold?(d.paused?'Monitoring paused':'Waiting for reply'):m.upstream?'Via '+esc(m.upstream):off?(m.why==='Request timed out'?'Timeout':m.why==='DNS lookup failed'?'DNS error':m.why==='Local ping error'?'Ping error':'Unreachable')+' · '+dur(now()-m.since):k==='critical'?'Critical':k==='warn'?'Warning':'Up '+dur(now()-m.since);
+ const m=snap(d),k=m.kind,off=k==='off'||k==='upstream',hold=k==='hold';
+ const last=k==='stale'?'Stale':hold?(d.paused?'Paused':'—'):off?'lost':m.value!=null?num(m.value):k==='error'?'—':'lost';
+ const note=tileNote(d,m);
  return `<article class="tile ${k} ${d.id===selected?'chosen':''}" data-id="${d.id}" draggable="${!!writable()}" title="${esc(d.name)} · ${esc(statusLabel(d,m))} · ${esc(d.ip)}"><button class="device" data-do="device:${d.id}" aria-label="Open ${esc(d.name)}, ${esc(statusLabel(d,m))}, ${esc(d.ip)}"><div class="flex heading"><i class="dot"></i><div class="grow"><div class="cut name">${deviceLabel(d)} ${d.fav?'<span class="star">★</span>':''}</div><div class="cut addr">${esc(d.ip)} · ${m.skip?count(m.skip)+' skipped':'ICMP'}</div></div></div><div class="reading flex"><span class="value">${last}</span>${!hold&&!off&&m.value!=null?'<small>ms</small>':''}<span class="auto cut">${note}</span></div>${spark(m,d)}${m.previous?`<div class="previous"><span>Last reply · ${clock(m.previous)}</span><span class="mono">${ms(m.previousValue)}</span></div>`:`<div class="stats">${[['MIN',num(m.min)],['AVG',num(m.avg)],['MAX',num(m.max)],['JIT',num(m.jitter)],['LOSS',pct(m.loss)]].map(([a,v])=>`<span title="${a} ${v}${a==='LOSS'||v==='—'?'':' ms'}">${a}<b>${a==='LOSS'||v==='—'?v:String(+Number(v).toPrecision(3))}</b></span>`).join('')}</div>`}</button>${ib('edit:'+d.id,'more','Options for '+d.name,'more')}</article>`
 }
 function table(head,rows){return `<div class="tablebox"><table><thead><tr>${head.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>`}
