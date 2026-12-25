@@ -10,7 +10,10 @@ The file baseline.sha256 records raw Windows
 checkout hashes, including the recovery HTML, server, tests, packaging and CI. On
 other platforms compare Git blobs for line-ending independence. Recovery source is
 `frontend/recovery/index.html`, identical in Git to `94f4f52:src/index.html`.
-The approved React demo is the default on development-ui. Normal .NET builds
+The React dashboard shipped in v1.4.0 and is now the default on main. The
+development-ui branch remains the dedicated embed/candidate workflow. The
+protected-input baseline was advanced for reviewed v1.4.1 CI maintenance at
+`332dbce`; see the current baseline guard for exact provenance. Normal .NET builds
 embed the tracked `src/index.html`. See [delivery and recovery](../README.md#delivery-and-recovery).
 
 ## Design decisions
