@@ -3,6 +3,18 @@
 [PingDesk v1.4.1](releases/v1.4.1.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## PDF and PNG report layout
+
+The development-ui candidate fixes the device chart heading collision from
+v1.4.2. Run `python qa/report_layout.py <executable> [new-output-folder]`
+and `python qa/export_timezones.py <executable>` with the dependencies listed
+in [the timezone test](../qa/export_timezones.py). Both use loopback and
+paused, synthetic devices. Inspect the saved PDF pages and PNG legends.
+
+Windows reproduced the overlap on v1.4.2 and the previous UI candidate.
+The corrected build passed both checks. Before release, repeat on native
+Linux with DejaVu Sans and check the installed packages. See decision 050.
+
 ## Group ordering and browser icon
 
 The development-ui candidate builds on v1.4.2 with manual backups. Verify

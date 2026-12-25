@@ -610,3 +610,13 @@ Up or Down, and explicit position controls in the group editor.
 Use the same Lucide Activity stroke on the sidebar's navy background.
 Keep one inline SVG data URL in the document head for all hash routes
 and sign-in. The bundle check continues to reject other resource links.
+
+## 050 · Reserve separate space for chart titles and legends
+
+The device report placed the first graph heading four points below the
+table note, causing their glyphs to overlap. Reserve distinct rows for the
+note, chart heading and key. Measure text with the rendering font. Keep
+device names and addresses on separate legend lines, shorten long labels
+in the middle and preserve complete numeric cells and timestamps. Keep
+the existing PDF page size, PNG resolution and eight-device panel limit.
+The server still renders from the original report data with SkiaSharp.
