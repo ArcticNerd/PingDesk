@@ -23,7 +23,10 @@ const scriptTag = '<script type="module" crossorigin src="/' + js.fileName + '">
 const styleTag = '<link rel="stylesheet" crossorigin href="/' + css.fileName + '">'
 assert(html.source.includes(scriptTag) && html.source.includes(styleTag), 'Unexpected Vite output')
 const shell = html.source.replace(scriptTag, '').replace(styleTag, '')
-assert.doesNotMatch(shell, /<(?:script|link|img|iframe|source)\b/i, 'Unexpected resource in HTML')
+// Allow exactly one embedded SVG favicon. All other resource tags still fail.
+const favicon = /<link rel="icon" type="image\/svg\+xml" sizes="any" href="data:image\/svg\+xml,%3Csvg%20[\w%.'-]+%3C%2Fsvg%3E"\s*\/?>/
+assert.match(shell, favicon, 'Missing embedded favicon')
+assert.doesNotMatch(shell.replace(favicon, ''), /<(?:script|link|img|iframe|source)\b/i, 'Unexpected resource in HTML')
 const page = shell
   .replace('</head>', () => '<style>' + css.source + '</style>\n  </head>')
   .replace('</body>', () => '<template id="third-party-notices">' + text + '</template>\n' +

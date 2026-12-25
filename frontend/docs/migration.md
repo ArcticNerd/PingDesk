@@ -40,6 +40,15 @@ embed the tracked `src/index.html`. See [delivery and recovery](../README.md#del
 - Each numbered gate requires independent QA evidence before promotion. A passing
   build alone does not certify parity. Test on synthetic targets and disposable data.
 
+## Group ordering and browser tab icon
+
+The stable v1.4.2 integration at `e00d6cf` includes the reviewed backup
+API. Verify only group slots within one sibling set change on save,
+including interleaved lists. Check device membership and rule priority,
+Viewer restrictions, keyboard moves, drag, new and removed groups, stale
+revisions and the group editor. Check the existing pulse mark in the tab
+on sign-in and hash navigation with no separate asset request.
+
 ## Optional device panel
 
 In Settings → Dashboard, enable **Open device details in a bottom panel**

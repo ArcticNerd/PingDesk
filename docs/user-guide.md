@@ -28,6 +28,12 @@ Use **Advanced settings** in **Settings → Server defaults**, the group editor 
 
 **Consecutive pings before warning or critical** accepts 1–100 and defaults to 3, including on upgrade. With a 50 ms warning threshold and a count of 3, a device warns after three consecutive replies above 50 ms. Critical latency needs three consecutive replies above the critical threshold. A reply at or below the warning threshold clears a latency alert. A loss alert needs the configured number of consecutive network failures and the corresponding rolling loss threshold. A local check error breaks the alert streak and has its own status. **Misses before offline** is evaluated separately and **Offline** takes precedence over a loss alert. Individual checks still appear in history. Gaps can delay alerts. For example, a run of 100 hourly checks spans more than four days, so keep at least five days of history for that setting.
 
+### Reorder groups
+
+Admins and Operators can drag a group onto another group at the same level under the same parent. A top-level group moves with its subgroups. The order is shared across accounts. All devices, Favourites and Ungrouped stay in place.
+
+For keyboard control, focus a group name and press **Alt + Up** or **Alt + Down**. On a touch screen, open the group's pencil menu, choose **Move up** or **Move down**, then **Save group**. Dragging and keyboard moves save immediately. These actions leave each device's memberships and rule priority unchanged.
+
 ### Work with several devices
 
 Click **Select** in tile or table view. Click devices individually, Shift-click a range or choose **Select filtered**. Selections carry across groups and filters. The toolbar shows how many selected devices are outside your current filter. Choose **Done** or press Escape to leave selection mode.

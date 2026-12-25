@@ -4,6 +4,7 @@ import {Dialog,Feedback,InfoTip} from './ui'
 import {Activity,fields,safeLink} from './Activity'
 import {Rules,readRules,changeInterval} from './rules'
 import {effective,type Device,type Config,type Info} from './model'
+import {groupTree,reorderGroups} from './groupOrder'
 import './actions.css'
 
 type Mode='add'|'edit'|'group'|'bulk'|'pauseAll'|'undo'|'activity'|'remove'|'deleteGroup'
@@ -55,7 +56,11 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
   const {mode,base,ids}=draft
   const admin=snapshot.role==='Admin'
   const devices=base.devices.filter(d=>ids.includes(d.id)), device=devices[0]
-  const group=base.groups.find(g=>g.id===ids[0])
+  const group=mode==='group'||mode==='deleteGroup'?base.groups.find(g=>g.id===ids[0]):undefined
+  const siblings=group?base.groups.filter(g=>(g.parent||0)===(group.parent||0)):[]
+  const [position,setPosition]=useState(()=>group?siblings.indexOf(group):-1)
+  const [groupParent,setGroupParent]=useState(group?.parent||0)
+  const groupOptions=groupTree(base.groups)
   const [paste,setPaste]=useState(/[,\n\t]/.test(draft.input||''))
   const [address,setAddress]=useState(draft.input||'')
   const [error,fail]=useState('')
@@ -108,8 +113,10 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
         if(!name||base.groups.some(g=>g.id!==ids[0]&&g.name.toLowerCase()===name.toLowerCase()))return fail('Enter a unique group name.')
         if(parent&&group&&base.groups.some(g=>g.parent===group.id))return fail('Move the subgroups first.')
         const entry={id:group?.id??Math.max(0,...base.groups.map(g=>g.id))+1,name,parent,limits:readRules(f,group?.limits)}
-        if(group)next.groups=next.groups.map(g=>g.id===group.id?entry:g)
-        else next.groups.push(entry)
+        if(group){
+          if(parent===(group.parent||0))next.groups=reorderGroups(next.groups,group.id,siblings[position].id)
+          next.groups=next.groups.map(g=>g.id===group.id?{...g,...entry}:g)
+        }else next.groups.push(entry)
       }
       if(mode==='edit'&&intent==='toggle'){
         picked[0].paused=!device.paused
@@ -167,7 +174,7 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
       done(saved.revision,isBulk)
     }catch(err){fail((err as Error).message)}
   }
-  const members=<fieldset><legend>Groups</legend>{base.groups.map(g=><label className="row" key={g.id}>
+  const members=<fieldset><legend>Groups</legend>{groupOptions.map(g=><label className="row" key={g.id}>
     <input type="checkbox" name="groups" value={g.id} defaultChecked={!isBulk&&device?.groups.includes(g.id)}/>{g.name}</label>)}
     {!base.groups.length&&<small>No groups configured</small>}</fieldset>
   const parents=base.devices.filter(d=>{
@@ -202,7 +209,7 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
           </div></>:
           <label>IP address or hostname<input required maxLength={253} value={address} onChange={e=>setAddress(e.target.value)}/></label>}
         <label>Group (optional)<select name="group" defaultValue={draft.groupId}>
-          <option value={0}>No group</option>{base.groups.map(g=><option value={g.id} key={g.id}>{g.name}</option>)}
+          <option value={0}>No group</option>{groupOptions.map(g=><option value={g.id} key={g.id}>{g.name}</option>)}
         </select></label>
       </>}
       {(mode==='edit'||mode==='add')&&<>
@@ -237,9 +244,14 @@ function Editor({draft,close,switchTo,restore,done}:EditorProps){
       </>}
       {mode==='group'&&<>
         <label>Group name<input name="name" required maxLength={96} defaultValue={group?.name}/></label>
-        <label>Parent group<select name="parent" defaultValue={group?.parent??0}><option value={0}>Top level</option>
+        <label>Parent group<select name="parent" value={groupParent} onChange={e=>setGroupParent(Number(e.target.value))}><option value={0}>Top level</option>
           {base.groups.filter(g=>!g.parent&&g.id!==group?.id).map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
         </select></label>
+        {group&&siblings.length>1&&groupParent===(group.parent||0)&&<div className="row" role="group" aria-label="Group order">
+          <span className="grow" role="status">Position {position+1} of {siblings.length} · Shared order</span>
+          <button type="button" disabled={position===0} onClick={()=>setPosition(position-1)}>Move up</button>
+          <button type="button" disabled={position===siblings.length-1} onClick={()=>setPosition(position+1)}>Move down</button>
+        </div>}
         <Rules limits={group?.limits}/>
       </>}
       {isBulk&&<>

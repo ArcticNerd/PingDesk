@@ -3,6 +3,13 @@
 [PingDesk v1.4.1](releases/v1.4.1.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
+## Group ordering and browser icon
+
+The development-ui candidate builds on v1.4.2 with manual backups. Verify
+sibling-only sorting in long lists and nested groups, including concurrent
+edits. Check the embedded icon on sign-in and after navigation. See
+[decisions 048 and 049](decisions.md).
+
 ## Manual backups from Settings
 
 The development-ui candidate adds an Admin-only action for servers with

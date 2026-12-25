@@ -9,6 +9,7 @@ import {
   Unplug, Wifi, Wrench, X, type LucideIcon
 } from 'lucide-react'
 import { DevicePanel, fitsPanel } from './DevicePanel'
+import { groupTree, reorderGroups } from './groupOrder'
 import { effective, type Device, type Kind, type Metric } from './model'
 import { liveTiming } from './live'
 import { InfoTip } from './ui'
@@ -333,7 +334,7 @@ export function Inventory({table,header,groupRail,views}:{
     if (box.bottom>room) link.scrollIntoView({block:'nearest',inline:'nearest'})
   },[panelOpen,panelId])
   const selectToggle = useRef<HTMLButtonElement>(null)
-  const drag = useRef<{id:number,revision:number} | null>(null)
+  const drag = useRef<{kind:'device'|'group',id:number,revision:number} | null>(null)
   const live = new Set(devices.map(d=>d.id))
   const ids = picked.filter(id=>live.has(id))
   const chosen = new Set(ids)
@@ -401,12 +402,44 @@ export function Inventory({table,header,groupRail,views}:{
       setFault((e as Error).message)
     }
   }
+  async function moveGroup(id:number,target:number,trigger?:HTMLButtonElement) {
+    if (!writable || blocked || selecting || error) return
+    const ordered=reorderGroups(groups,id,target)
+    if (ordered===groups) return
+    setNotice('')
+    setFault('')
+    try {
+      await save({...config,groups:ordered})
+      setNotice('Group order saved')
+      if (trigger) requestAnimationFrame(()=>{
+        if (trigger.isConnected && (document.activeElement===trigger || document.activeElement===document.body)) {
+          trigger.focus({preventScroll:true})
+          trigger.scrollIntoView({block:'nearest'})
+        }
+      })
+    } catch (e) {
+      setFault((e as Error).message)
+    }
+  }
+  function endDrag() {
+    drag.current=null
+    groupRail?.classList.remove('dragging')
+    for (const root of [scope.current,groupRail]) {
+      root?.querySelectorAll('.inv-over').forEach(el=>el.classList.remove('inv-over'))
+    }
+  }
   function dropTarget(id:number,isGroup=false) {
+    function accepts(source:NonNullable<typeof drag.current>){
+      if (blocked || !writable || id===0) return false
+      if (source.kind==='device') return true
+      const from=groupIndex.get(source.id),to=groupIndex.get(id)
+      return isGroup && !selecting && !error && !!from && !!to && from!==to && (from.parent||0)===(to.parent||0)
+    }
     return {
       onDragOver(e:DragEvent<HTMLElement>) {
-        if (!drag.current || blocked || !writable || id===0) return
+        if (!drag.current || !accepts(drag.current)) return
         e.preventDefault()
-        e.dataTransfer.dropEffect=isGroup && e.ctrlKey ? 'copy' : 'move'
+        e.dataTransfer.dropEffect=drag.current.kind==='device' && isGroup && e.ctrlKey ? 'copy' : 'move'
         e.currentTarget.classList.add('inv-over')
       },
       onDragLeave(e:DragEvent<HTMLElement>) {e.currentTarget.classList.remove('inv-over')},
@@ -414,12 +447,13 @@ export function Inventory({table,header,groupRail,views}:{
         e.preventDefault()
         e.currentTarget.classList.remove('inv-over')
         const source=drag.current
-        drag.current=null
-        if (!source || blocked || !writable) return
+        endDrag()
+        if (!source || !accepts(source)) return
         if (source.revision!==config.revision) {
           setFault('Settings changed. Check the device order and groups before moving again.')
           return
         }
+        if (source.kind==='group') return void moveGroup(source.id,id)
         void move(source.id,devices.findIndex(d=>d.id===id),isGroup?id:undefined,e.ctrlKey)
       }
     }
@@ -431,18 +465,12 @@ export function Inventory({table,header,groupRail,views}:{
       draggable:writable && !selecting && !blocked,
       onDragStart(e:DragEvent<HTMLElement>) {
         if (!writable || selecting || blocked) {e.preventDefault();return}
-        drag.current={id:d.id,revision:config.revision}
+        drag.current={kind:'device',id:d.id,revision:config.revision}
         groupRail?.classList.add('dragging')
         e.dataTransfer.effectAllowed='copyMove'
         e.dataTransfer.setData('text/plain',String(d.id))
       },
-      onDragEnd() {
-        drag.current=null
-        groupRail?.classList.remove('dragging')
-        for (const root of [scope.current,groupRail]) {
-          root?.querySelectorAll('.inv-over').forEach(el=>el.classList.remove('inv-over'))
-        }
-      },
+      onDragEnd:endDrag,
       onClickCapture(e:MouseEvent<HTMLElement>) {
         if (!selecting || (e.target as Element).closest('button,input')) return
         e.preventDefault()
@@ -472,12 +500,30 @@ export function Inventory({table,header,groupRail,views}:{
   }
   function groupRow(id:number,nested=false) {
     const children = id > 0 && !nested ? groups.filter(g=>g.parent === id) : []
+    const siblings=id>0 ? groups.filter(g=>(g.parent||0)===(groupIndex.get(id)?.parent||0)) : []
+    const movable=writable && !blocked && !selecting && !error && siblings.length>1
     const closed = prefs.closed.includes(id)
     const Arrow = closed ? ChevronRight : ChevronDown
     const Symbol = id === -1 ? Star : id === 0 ? Server : Folder
     return <div key={id} className={nested?'inv-subgroup':''}>
       <div className="inv-group" {...dropTarget(id,true)}>
-        <button onClick={()=>chooseGroup(id)} aria-pressed={group===id} title={title(id)}>
+        <button onClick={()=>chooseGroup(id)} aria-pressed={group===id} title={title(id)}
+          draggable={movable}
+          aria-keyshortcuts={movable?'Alt+ArrowUp Alt+ArrowDown':undefined}
+          aria-description={movable?'Drag or use Alt and the up or down arrow to reorder this list for everyone.':undefined}
+          onKeyDown={e=>{
+            if (!movable || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowUp','ArrowDown'].includes(e.key)) return
+            e.preventDefault()
+            const target=siblings.findIndex(g=>g.id===id)+(e.key==='ArrowUp'?-1:1)
+            if (siblings[target]) void moveGroup(id,siblings[target].id,e.currentTarget)
+          }}
+          onDragStart={e=>{
+            if (!movable) {e.preventDefault();return}
+            drag.current={kind:'group',id,revision:config.revision}
+            e.dataTransfer.effectAllowed='move'
+            e.dataTransfer.setData('text/plain',String(id))
+          }}
+          onDragEnd={endDrag}>
           <Symbol/><span>{title(id)}</span>
           {failed.has(id) && <b className="inv-failed">{failed.get(id)} offline</b>}
           <small>{totals.get(id) ?? 0}</small>
@@ -620,7 +666,8 @@ export function Inventory({table,header,groupRail,views}:{
       if (!buckets.has(key)) buckets.set(key,[])
       buckets.get(key)!.push(d)
     }
-    return [...buckets].map(([id,rows])=>{
+    return [...groupTree(groups).map(g=>g.id),-2].filter(id=>buckets.has(id)).map(id=>{
+      const rows=buckets.get(id)!
       const closed=folded.includes(id), Chevron=closed?ChevronRight:ChevronDown
       return <section className="inv-section" key={id}>
         <h3><button aria-expanded={!closed} onClick={()=>fold(toggle(folded,id))}>

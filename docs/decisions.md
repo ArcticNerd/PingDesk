@@ -595,3 +595,18 @@ Use one copy slot for scheduled and web backups. A busy request returns a
 conflict without queuing work. Manual files stay outside automatic rotation.
 The browser can repeat a status read and must never replay a start request.
 Keep CLI backups available independently.
+
+## 048 · Share sibling order without changing group priority
+
+Use the existing group array in the revision-checked configuration.
+Admin and Operator moves change only slots belonging to one parent.
+Device membership arrays keep their priority order. Display parents with
+their children in navigation, group selectors and grouped dashboards.
+Leave fixed filters outside the reorderable list. Support drag, Alt with
+Up or Down, and explicit position controls in the group editor.
+
+## 049 · Embed the existing pulse mark as the browser icon
+
+Use the same Lucide Activity stroke on the sidebar's navy background.
+Keep one inline SVG data URL in the document head for all hash routes
+and sign-in. The bundle check continues to reject other resource links.
