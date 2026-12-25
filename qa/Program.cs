@@ -1,3 +1,4 @@
+if(args is ["--uptime"]){UptimeChecks.Run();return;}
 if(args is ["--accuracy"]){
  var root=Directory.CreateTempSubdirectory("PingDesk-accuracy-");
  try{
@@ -9,6 +10,7 @@ if(args is ["--accuracy"]){
  return;
 }
 if(args is ["--backup-fault"]){await BackupFaultChecks.Run();return;}
+UptimeChecks.Run();
 AccuracyChecks.Run(Path.Combine("work","qa","clock-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 LiveChecks.Run(Path.Combine("work","qa","live-"+Guid.NewGuid()),new("qa","Admin",DateTime.MaxValue));
 await ServiceChecks.Run();

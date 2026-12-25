@@ -368,6 +368,16 @@ def exercise(binary, folder, data, scheme, missing_graphics=False, build=None):
                 time.sleep(0.5)
             else:
                 raise RuntimeError("Loopback failed: " + metrics["why"])
+            if first:
+                up_since = metrics["since"]
+                assert 0 < up_since <= metrics["last"], metrics
+            else:
+                # The fresh row can commit just after the poll above. Read the API
+                # again so a pending startup snapshot cannot satisfy this check.
+                live = request("/api/state")["stats"][str(device)]
+                assert live["last"] >= fresh[1] > up_since, live
+                assert live["since"] == up_since, live
+                print("PASS: device uptime retained across packaged service restart")
             now = state["serverTime"]
             if missing_graphics:
                 directory = data / "Exports"

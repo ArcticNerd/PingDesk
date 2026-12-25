@@ -80,7 +80,9 @@ static class AccuracyChecks {
   }
   Check(1,"critical",900);Check(2,"on",53);Check(3,"on",53);Check(4,"on",53);
   Check(5,"error",null);Check(6,"stale",900);Check(7,"critical",900);
-  Check(8,"off",null);Check(9,"on",2);Check(10,"on",null);Check(11,"critical",900);Check(12,"hold",null);
+  // Device 10 has no reply. The check error interrupted its loss alert, but cannot prove it is up.
+  Check(8,"off",null);Check(9,"on",2);Check(10,"hold",null);Check(11,"critical",900);Check(12,"hold",null);
+  if(view.GetProperty("10").GetProperty("since").GetInt64()!=0)failures.Add("Invented uptime without a reply");
   if(view.GetProperty("1").GetProperty("last").GetInt64()!=t+120)failures.Add("Wrong last timestamp");
   if(view.GetProperty("12").GetProperty("skip").GetInt64()!=2||view.GetProperty("12").GetProperty("lost").GetInt32()!=0)
    failures.Add("Skipped slots counted as network losses");
