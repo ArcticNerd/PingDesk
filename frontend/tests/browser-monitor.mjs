@@ -44,6 +44,44 @@ test('The device table distinguishes local errors, stale coverage, skipped check
   assert.ok(requests.every(r => r.method === 'GET'))
 })
 
+test('Unavailable live state masks both good and bad readings until refresh succeeds', async t => {
+  const state = snapshot(['on', 'off', 'hold', 'upstream'])
+  let unavailable = false
+  const { page } = await fixture(t, { state, respond({path}) {
+    if (unavailable && path === '/api/state') return {status:503, json:{error:'Server busy'}}
+  }})
+  const tiles = page.getByRole('article')
+  const counts = page.getByRole('group', { name:'Filter by status' })
+  const offline = sidebar(page).getByText('1 offline').first()
+  await tiles.first().getByText('Online', {exact:true}).waitFor()
+  await offline.waitFor()
+  unavailable = true
+  await button(page,'Refresh status').click()
+  await page.getByRole('alert').filter({hasText:'Server busy'}).waitFor()
+  assert.equal(await tiles.getByText('Stale', {exact:true}).count(), 3)
+  assert.equal(await tiles.getByText('Paused', {exact:true}).count(), 1)
+  assert.doesNotMatch((await tiles.allInnerTexts()).join(' '), /12\.25 ms|Via Device|TimedOut|Online|Offline|Up 5m|Down 5m/)
+  assert.equal(await offline.count(), 0)
+  await counts.getByRole('button', {name:/Stale.*3/}).waitFor()
+  await button(page,'Table view').click()
+  const cells = deviceRows(page).first().locator('td')
+  await cells.nth(1).getByText('Stale', {exact:true}).waitFor()
+  assert.equal(await cells.nth(2).textContent(), '—')
+  assert.equal(await cells.nth(3).textContent(), '0%')
+  assert.equal(await cells.nth(4).textContent(), 'Unknown')
+  unavailable = false
+  state.error = 'Storage error'
+  await button(page,'Retry').click()
+  await page.getByRole('alert').filter({hasText:'Storage error'}).waitFor()
+  assert.match(await cells.nth(1).innerText(), /Stale/)
+  state.error = ''
+  await button(page,'Retry').click()
+  await cells.nth(1).getByText('Online', {exact:true}).waitFor()
+  assert.equal(await cells.nth(2).textContent(), '12.25 ms')
+  assert.equal(await cells.nth(4).textContent(), '100%')
+  await offline.waitFor()
+})
+
 test('Tiles, table and detail use the server anchors for live uptime and downtime', async t => {
   const state = snapshot(['on', 'warn', 'critical', 'off', 'upstream', 'error', 'stale', 'hold', 'hold', 'on', 'on'])
   const { serverTime: now, stats } = state
@@ -299,7 +337,8 @@ test('Live status and failures update without replacing fixed historical measure
   unavailable = true
   await button(page, 'Refresh status').click()
   await page.getByRole('alert').filter({hasText:'Server busy'}).waitFor()
-  await page.getByText(/^Stale/).waitFor()
+  await page.getByText('Stale', {exact:true}).waitFor()
+  assert.equal(await page.getByText(/TimedOut/).count(), 0)
   assert.equal(await metric.textContent(), '12.25 ms')
   const series = requests.filter(r => r.path === '/api/series')
   assert.equal(series.length, 1)

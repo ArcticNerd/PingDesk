@@ -34,7 +34,6 @@ const ms = (v?: number | null) => v == null ? '—' : +v.toFixed(6) + ' ms'
 const percent = (v?: number | null) => v == null ? '—' : v > 0 && v < .01 ? '<0.01%' :
   v > 99.99 && v < 100 ? '>99.99%' : +v.toFixed(2) + '%'
 const coverage = (m: Metric) => m.unknown || m.kind === 'stale' ? 'Unknown' : percent(m.coverage)
-const statusOf = (d: Device,m: Metric):Status => d.paused ? 'paused' : m?.kind ?? 'hold'
 
 function Badge({status,summary=false}:{status:Status,summary?:boolean}) {
   const [label, Icon] = labels[status]
@@ -144,6 +143,9 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
   const stats = snapshot.stats ?? {}
+  // A cached snapshot still describes the rolling window, but its last probe
+  // cannot establish current reachability while live updates are unavailable.
+  const statusOf = (d:Device,m:Metric):Status => d.paused ? 'paused' : error ? 'stale' : m?.kind ?? 'hold'
   const {devices,groups} = config
   const [query,search] = useState('')
   const [filter,filterBy] = useState<Status>()
@@ -161,6 +163,7 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
   const counts = new Map<Status,number>()
   const term = query.trim().toLowerCase()
   const visible = devices.filter(d => {
+    const status = statusOf(d,stats[d.id])
     const ids = new Set([0, ...d.groups])
     if (favs.has(d.id)) ids.add(-1)
     if (!d.groups.length) ids.add(-2)
@@ -169,10 +172,9 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
       const parent = groupIndex.get(id)?.parent
       if (parent) ids.add(parent)
       totals.set(id,(totals.get(id) ?? 0)+1)
-      if (stats[d.id]?.kind === 'off') failed.set(id,(failed.get(id) ?? 0)+1)
+      if (status === 'off') failed.set(id,(failed.get(id) ?? 0)+1)
     }
     if (!ids.has(group)) return false
-    const status = statusOf(d,stats[d.id])
     counts.set(status,(counts.get(status) ?? 0)+1)
     return (!filter || status === filter) && (!term ||
       [d.ip,d.name,...Object.values(d.info ?? {}),...d.groups.map(title)].join(' ').toLowerCase().includes(term))
@@ -419,8 +421,8 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
     return m.why
   }
   function currentDetails(d:Device,m:Metric) {
-    const timing=error||d.paused ? '' : liveTiming(m,snapshot.serverTime)
-    return [reason(m),timing].filter(Boolean).join(' · ')
+    if (error || d.paused) return ''
+    return [reason(m),liveTiming(m,snapshot.serverTime)].filter(Boolean).join(' · ')
   }
 
   function tile(d:Device) {
@@ -433,7 +435,7 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
     </article>
     const policy=effective(config,d)
     const info=[currentDetails(d,m),m.skip && m.skip+' skipped', m.checkErrors && m.checkErrors+' check errors',
-      coverage(m)==='Unknown' && 'Coverage unknown'].filter(Boolean).join(' · ')
+      (status==='stale'||coverage(m)==='Unknown') && 'Coverage unknown'].filter(Boolean).join(' · ')
     return <article key={d.id} className="inv-tile" {...events(d)}>
       <Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>
         {name(d)}
@@ -470,12 +472,12 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
           {['Coverage','Skipped','Check errors','Min','Average','Max','Jitter','Interval','Groups'].map(l=><th key={l} scope="col">{l}</th>)}
         </tr></thead>
         <tbody>{rows.map(d=>{
-          const m=stats[d.id]
+          const m=stats[d.id], status=statusOf(d,m)
           const details=m && currentDetails(d,m)
           return <tr key={d.id} {...events(d)}>
             <th scope="row"><div>{options(d)}<Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>{name(d)}</Link></div></th>
-            <td>{d.ip}</td><td><Badge status={statusOf(d,m)}/>{details && <small>{details}</small>}</td>
-            <td>{ms(m?.value)}</td><td>{percent(m?.loss)}</td><td>{m ? coverage(m) : '—'}</td>
+            <td>{d.ip}</td><td><Badge status={status}/>{details && <small>{details}</small>}</td>
+            <td>{status==='stale'?'—':ms(m?.value)}</td><td>{percent(m?.loss)}</td><td>{status==='stale'?'Unknown':m ? coverage(m) : '—'}</td>
             <td>{m?.skip ?? '—'}</td><td>{m?.checkErrors ?? '—'}</td>
             <td>{ms(m?.min)}</td><td>{ms(m?.avg)}</td><td>{ms(m?.max)}</td><td>{ms(m?.jitter)}</td>
             <td>{effective(config,d).interval} s</td><td>{d.groups.map(title).join(', ') || 'Ungrouped'}</td>

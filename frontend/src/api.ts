@@ -165,7 +165,10 @@ export function useMonitor(enabled = true) {
   }, [enabled, monitor.refetch])
 
   const save = useCallback(async (next: Config) => {
-    const old = client.getQueryData<Snapshot>(stateKey)
+    const cached = client.getQueryState<Snapshot>(stateKey)
+    // A configuration acknowledgement updates the cache and clears its query
+    // error. Only a successful state read can restore current readings.
+    const old = cached?.data && cached.error ? { ...cached.data, error: cached.error.message } : cached?.data
     if (!enabled || !old || blocked.current) throw new Error('Editing unavailable.')
     blocked.current = true
     setSaving(true)
