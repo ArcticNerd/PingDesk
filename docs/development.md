@@ -20,15 +20,15 @@ The build uses locked restore and creates self-contained archives and SHA-256 fi
 
 Test the archive matching your current OS. The test starts a temporary loopback server, checks HTTP and HTTPS, creates a test account, pings loopback, checks role permissions, device metadata, activity notes and PDF, PNG and CSV exports, restarts the server and checks a database backup. It leaves services and firewall rules alone.
 
-    python qa/smoke.py dist/PingDesk-v1.4.1-Windows-x64.zip
-    python3 qa/smoke.py dist/PingDesk-v1.4.1-Linux-x64.tar.gz
+    python qa/smoke.py dist/PingDesk-v1.4.2-Windows-x64.zip
+    python3 qa/smoke.py dist/PingDesk-v1.4.2-Linux-x64.tar.gz
 
 Run `python qa/export_timezones.py <published-executable>` for the dedicated
 export checks. Supply the extracted `App/PingDesk.exe` or `App/PingDesk` path.
 The test uses Python 3.12+, Pillow, pypdfium2 and IANA time zone data
 (`tzdata` on Windows). These are test dependencies only.
 
-The **Verify changes** workflow runs locked .NET restore/build, storage regressions and the React type-check/build, embedded-bundle comparison and API/browser checks on Windows and Ubuntu. Run **Build and test PingDesk** in GitHub Actions for packaged build artifacts. A pushed version tag matching the project version (for example `v1.4.1`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
+The **Verify changes** workflow runs locked .NET restore/build, storage regressions and the React type-check/build, embedded-bundle comparison and API/browser checks on Windows and Ubuntu. Run **Build and test PingDesk** in GitHub Actions for packaged build artifacts. A pushed version tag matching the project version (for example `v1.4.2`) creates a draft release after both platform jobs pass. The workflow checks fresh service installation and startup on disposable Windows and Ubuntu runners. Upgrade, interrupted recovery and sustained load checks are tracked in the [reliability roadmap](roadmap.md). Review the draft and use the versioned release notes as its body before publishing.
 
 ## Code guide
 
@@ -43,4 +43,4 @@ The **Verify changes** workflow runs locked .NET restore/build, storage regressi
   Run `pnpm embed` in frontend to regenerate the embedded src/index.html.
 - packaging contains the setup scripts, user guide and third-party notices.
 
-See the [architecture](architecture.md), [monitoring decisions](decisions.md) and [v1.4.1 release notes](releases/v1.4.1.md).
+See the [architecture](architecture.md), [monitoring decisions](decisions.md) and [v1.4.2 release notes](releases/v1.4.2.md).

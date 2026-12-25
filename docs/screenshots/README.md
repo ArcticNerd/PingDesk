@@ -2,7 +2,7 @@
 
 [Home](../../README.md) · [User guide](../user-guide.md)
 
-## Current v1.4.1
+## React dashboard (v1.4.1)
 
 ![Dark-theme React dashboard with eight fictional devices](v1.4.1-dashboard.png)
 

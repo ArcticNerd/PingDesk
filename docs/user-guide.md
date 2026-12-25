@@ -2,11 +2,11 @@
 
 [Home](../README.md) · [Installation](installation.md) · [Operations and recovery](operations.md)
 
-This guide describes the React interface in v1.4.1, including live monitoring, configuration, exports and the meaning of recorded history. Use the in-app information buttons for calculation and threshold details.
+This guide describes the React interface in v1.4.2, including live monitoring, configuration, exports and the meaning of recorded history. Use the in-app information buttons for calculation and threshold details.
 
 ## Use the React dashboard
 
-Open **Dashboard** or **Devices** to see live checks in tiles or a table. Select a device to open **Graph**, **Ping history**, **Outages** or **Statistics**. In **Ping history**, select **View graph** on a reading to inspect its surrounding period.
+Open **Dashboard** or **Devices** to see live checks in tiles or a table. Select a device to open **Graph**, **Ping history**, **Outages** or **Statistics**. In **Ping history**, select **View graph** on a reading to inspect its surrounding period. To use the optional bottom panel instead of the default full-page device view, enable **Open device details in a bottom panel** in **Settings → Dashboard** and save. Drag the top edge to resize the panel; its height is saved for your account in that browser.
 
 In **Graph**, select **Compare**, search by name or address and select up to seven additional devices. Drag across a time interval to zoom and choose **Go live** to resume the moving range. **Stop comparing** returns to the primary device. The summary below the graph describes the primary device. Use **Custom** to choose a time period, the previous/next period arrows to navigate, or **Go live** to return to recent readings. The device back arrow returns to its originating Dashboard or Devices view.
 
