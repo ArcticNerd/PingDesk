@@ -370,6 +370,18 @@ new cycle with no extra reads. Synthetic Edge checks covered 1, 5 and
 3600 seconds, ring progress and automated accessibility at phone and
 desktop widths.
 
+## Static interval and graph updates
+
+On Windows, `pnpm build` and all 108 checks in `pnpm test` passed.
+Independent WebKit and Firefox runs each passed nine checks with
+`node --test --test-name-pattern="One-second device polls|bottom bar|Phone footer|Tile trends|Dashboard tiles" tests/browser-header.mjs tests/browser-tiles.mjs`.
+Both lists displayed the default interval without a timer. Synthetic
+one-second reads changed the tile latency and graph from 12.25 to 25 to
+8 ms. Each step used one state request. Edge also drew a new peak after
+a stable period on both builds. The original graph issue could not be
+reproduced with these fixtures. Automated accessibility checks passed
+at 320 and 1440 px.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

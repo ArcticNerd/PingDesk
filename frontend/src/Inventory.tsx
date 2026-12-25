@@ -42,33 +42,6 @@ function Badge({status,summary=false}:{status:Status,summary?:boolean}) {
 
 const statuses = Object.keys(labels) as Status[]
 
-function DefaultIntervalCountdown({interval}:{interval:number}) {
-  const [seconds,setSeconds]=useState(interval)
-
-  // Preserve the cycle across status reads and catch up after a background tab resumes.
-  useEffect(()=>{
-    const start=performance.now()
-    let timeout:number
-    function tick() {
-      const elapsed=Math.floor(performance.now()-start)
-      setSeconds(interval-Math.floor(elapsed/1000)%interval)
-      timeout=window.setTimeout(tick,1000-elapsed%1000)
-    }
-    tick()
-    return ()=>window.clearTimeout(timeout)
-  },[interval])
-
-  const label=`Default ping interval · ${seconds} second${seconds===1?'':'s'} remaining`
-  return <span role="timer" className="inv-countdown" data-long={interval>=100} title={label} aria-label={label}>
-    <svg viewBox="0 0 26 26" aria-hidden="true">
-      <circle cx="13" cy="13" r="11" opacity=".2"/>
-      <circle cx="13" cy="13" r="11" transform="rotate(-90 13 13)" pathLength="100"
-        strokeDasharray="100" strokeDashoffset={100-100*seconds/interval}/>
-    </svg>
-    {seconds}
-  </span>
-}
-
 function StatusFilters({counts,filter,filterBy}:{
   counts:Map<Status,number>, filter?:Status, filterBy:(next?:Status)=>void
 }) {
@@ -227,7 +200,6 @@ export function Inventory({table,header,groupRail,views}:{
 }) {
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
-  const defaultInterval=effective(config).interval
   const stats = snapshot.stats ?? {}
   // A cached snapshot still describes the rolling window, but its last probe
   // cannot establish current reachability while live updates are unavailable.
@@ -712,10 +684,7 @@ export function Inventory({table,header,groupRail,views}:{
         updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})
       }}><RotateCcw/>Reset dashboard view</button>
       <StatusFilters counts={counts} filter={filter} filterBy={filterBy}/>
-      <small>
-        <span>{defaultInterval} s default interval</span>
-        <DefaultIntervalCountdown key={defaultInterval} interval={defaultInterval}/>
-      </small>
+      <small>{effective(config).interval} s default interval</small>
     </footer>
   </div>
 }

@@ -185,59 +185,46 @@ test('Dashboard, group and Devices headings align with Settings at each breakpoi
   assert.deepEqual(await positions(/All devices.*8 of 8/), expected)
 })
 
-test('Footer countdown uses the server default through faster device polls and manual refresh', async t => {
-  const state = snapshot()
+test('One-second device polls update the tile graph while the footer keeps the server default', async t => {
+  const state = snapshot(['on'])
   state.config.devices[0].interval = 1
-  const { page, requests } = await fixture(t, { state, clock: true, hash: '#/settings' })
-  const timer = footer(page).getByRole('timer')
-  const reads = () => requests.filter(r => r.path === '/api/state').length
-  async function oneRead(action) {
-    const count = reads()
-    await Promise.all([page.waitForEvent('requestfinished', r => r.url().endsWith('/api/state')), action()])
-    await page.clock.runFor(50)
-    assert.equal(reads(), count + 1)
-  }
-  async function remaining(seconds) {
-    await timer.waitFor()
-    assert.equal(await timer.innerText(), String(seconds))
-    assert.match(await timer.getAttribute('aria-label'), new RegExp(seconds + ' seconds? remaining'))
-  }
-
-  await heading(page, /^Settings$/).waitFor()
+  const { page, requests } = await fixture(t, { state, clock: true })
+  const tile = page.getByRole('article')
+  const trace = tile.locator('.inv-spark path[fill="none"]')
+  const metric = state.stats[1]
+  await tile.locator('.inv-spark').waitFor()
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 100))
-  await page.getByRole('navigation').getByRole('link', { name: 'Dashboard' }).click()
-  await remaining(5)
-  const manual = () => button(page, 'Refresh status').click()
-  for (const seconds of [4, 3, 2, 1, 5]) {
-    await oneRead(() => page.clock.runFor(1000))
-    await remaining(seconds)
-    if (seconds === 3) {
-      await oneRead(manual)
-      await remaining(3)
-    }
+  await checkBottomBar(page, 5)
+  for (const value of [25, 8]) {
+    const previous = await trace.getAttribute('d')
+    const count = requests.length
+    metric.last = ++state.serverTime
+    metric.value = value
+    metric.bins.shift()
+    metric.bins.push({ ...metric.bins[0], sum: value, low: value, peak: value })
+    metric.min = Math.min(metric.min, value)
+    metric.max = Math.max(metric.max, value)
+    await Promise.all([
+      page.waitForEvent('requestfinished', r => r.url().endsWith('/api/state')),
+      page.clock.runFor(1000),
+    ])
+    await page.clock.runFor(50)
+    await tile.locator('.inv-reading strong').filter({ hasText: value + ' ms' }).waitFor()
+    assert.notEqual(await trace.getAttribute('d'), previous)
+    assert.deepEqual(requests.slice(count).map(r => r.path), ['/api/state'])
+    await checkBottomBar(page, 5)
   }
-
-  state.config.devices[0].interval = 0
-  state.config.limits = { interval: 17 }
-  state.config.revision++
-  await oneRead(manual)
-  await footer(page).getByText('17 s default interval', { exact: true }).waitFor()
-  await remaining(17)
-  const count = reads()
-  await page.clock.runFor(3000)
-  await remaining(14)
-  assert.equal(reads(), count, 'Countdown ticks must not request data')
   assert.ok(requests.every(r => r.method === 'GET'))
 })
 
 async function checkBottomBar(page, interval) {
   const reset = button(page, 'Reset dashboard view')
   const policy = footer(page).getByText(interval + ' s default interval', { exact: true })
-  const timer = footer(page).getByRole('timer')
+  assert.equal(await footer(page).getByRole('timer').count(), 0)
   assert.doesNotMatch(await footer(page).innerText(), /retain|retention/i)
   await policy.waitFor()
   const height = page.viewportSize().height
-  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox(), timer.boundingBox(), trigger(page).boundingBox(), filters(page).boundingBox()])
+  const boxes = await Promise.all([reset.boundingBox(), policy.boundingBox(), trigger(page).boundingBox(), filters(page).boundingBox()])
   for (const box of boxes) {
     assert.ok(box && box.y >= height - 120 && box.y + box.height <= height + 1,
       'Bottom bar must stay inside the viewport at ' + height + 'px, got ' + JSON.stringify(box))

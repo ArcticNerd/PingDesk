@@ -539,3 +539,11 @@ the view opens or the default changes. Use a monotonic browser clock
 so delayed ticks catch up. Device overrides, manual refreshes and status
 polls leave the cycle alone. The ring illustrates the configured duration.
 The server schedules individual probes independently.
+
+## 043 · Keep the footer interval static
+
+This supersedes the countdown in decisions 041 and 042. Display the
+effective server default as text on Dashboard and Devices. Remove the
+ring and its timer. Keep device polling and graph rendering unchanged.
+Verify that a new reading updates the tile trend while the label stays
+steady.
