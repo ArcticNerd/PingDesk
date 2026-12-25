@@ -1,8 +1,8 @@
 # PingDesk web client
 
 See [migration and acceptance](docs/migration.md) and [local guidance](AGENTS.md).
-On `development-ui`, standard .NET builds and `Build.ps1` embed the checked-in
-React bundle at [src/index.html](../src/index.html). No Node or pnpm step is
+The React dashboard shipped in v1.4.0 and is now on main. Standard .NET builds
+and `Build.ps1` embed the checked-in React bundle at [src/index.html](../src/index.html). No Node or pnpm step is
 needed to build or run the application. Use the tools below when changing the UI.
 
 ## Build and test
@@ -34,14 +34,23 @@ MIT and ISC, including the Feather attribution inside Lucide's notice.
 Development packages also use BSD-3-Clause, Apache-2.0 and MPL-2.0.
 Recheck all notices, lockfile changes and audit results on updates.
 
-After verifying a frontend change, run `pnpm embed` from this directory.
-It refuses local edits to the embedded page. Run
+After verifying a frontend change in the dedicated `development-ui` checkout,
+run `pnpm embed` from this directory. The embed and candidate packaging scripts
+intentionally require that branch. Coordinate source changes with the lead;
+base new UI work on the latest reviewed stable source so backend and frontend
+changes are not lost. The embed script refuses local edits to the embedded page.
+Run
 `node scripts/baseline.mjs --candidate` and commit the generated
 `../src/index.html` with its sources. The server substitutes `__PINGDESK_VERSION__`
 at startup. No Node runtime, web server or asset directory is added to either
 package. The existing build manifest fingerprints the embedded HTML.
 
-Follow [Development](../README.md#development) from the repository root on
+The **Verify changes** workflow runs the locked frontend install,
+type-check/build, exact bundled HTML check and API/browser fixtures on Windows
+and Ubuntu. Run `node scripts/verify-embedded.mjs` after building a committed
+candidate to check the bundle locally.
+
+Follow the [development guide](../docs/development.md) from the repository root on
 each platform. Run the unchanged storage checks and verify the corresponding
 Windows x64 ZIP and Linux x64 tarball with the loopback smoke and export
 tests. Check sign-in, hash navigation after refresh and downloads against the

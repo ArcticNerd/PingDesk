@@ -33,3 +33,34 @@ jobs:
         run: dotnet build src/PingDesk.csproj -c Release --no-restore
       - name: Run offline regression fixtures
         run: dotnet run --project qa/Storage.csproj --no-restore
+
+  frontend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.x'
+      - name: Install pinned package manager
+        run: npm install --global pnpm@11.25.0
+      - name: Install locked frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium on Linux
+        if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Type-check and build the React bundle
+        run: pnpm build
+      - name: Verify the embedded HTML matches its source
+        run: node scripts/verify-embedded.mjs
+      - name: Run frontend API and browser fixtures
+        run: pnpm test

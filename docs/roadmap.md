@@ -1,6 +1,6 @@
 # PingDesk reliability roadmap
 
-[PingDesk v1.4.0](releases/v1.4.0.md) keeps database schema 122. Priorities
+[PingDesk v1.4.1](releases/v1.4.1.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
 
 ## Manual backups from Settings
@@ -11,9 +11,9 @@ gating, concurrent copies, lost acknowledgements, disk limits and verification
 failures. Include a packaged backup inspection before release. See
 [decision 047](decisions.md) and [manual backup tests](../qa/ManualBackupChecks.cs).
 
-## After v1.4.0 · Device navigation and chart inspection
+## v1.4.1 · Device navigation and chart inspection
 
-The local review candidate restores the originating Dashboard or Devices
+The release restores the originating Dashboard or Devices
 view from device details. Keep the browser and packaged navigation checks
 in the regression suite. See [decision 037](decisions.md).
 
