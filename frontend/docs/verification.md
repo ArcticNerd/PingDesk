@@ -422,6 +422,24 @@ panel below the header. Both cases have regression tests.
   were made. At 621 × 540 the graph needs scrolling inside the panel.
   No live server, package or native mobile checks for this frontend change.
 
+## Remembering device panel height
+
+Windows x64, candidate HTML SHA-256
+`70FA5F5B9B5619132FB503F6D20D9D7C3AA79309E5EE89097B52656E8D6A2D92`. On
+df1091a, resizing from 374 to 422 px and signing in again reverted to
+374 px. The revised Edge session fixture returned to 422 px on Devices
+after resizing on Dashboard. A separate fixture confirmed a single write
+to local storage on drag completion, no writes on an interrupted drag
+and fallback from an invalid preference.
+
+- `pnpm build` passed. `pnpm test` passed 138/138 using Edge and Node.
+- Independent Firefox and WebKit runs passed 6/6 each with
+  `node --test --test-concurrency=1 --test-timeout=26000 --test-name-pattern='Panel height|per-user Dashboard|Opening details' tests/browser-panel.mjs`.
+  Both verified keyboard and drag persistence, temporary height limits,
+  reopening, reload and account isolation with no server writes.
+- Synthetic browser tests exercised browser storage. They do not test
+  native mobile devices or synchronization across browser profiles.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

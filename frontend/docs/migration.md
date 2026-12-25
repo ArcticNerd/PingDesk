@@ -48,6 +48,11 @@ the separator and use Up, Down, Home or End. Maximize and restore without
 resetting the view. Close with × or Escape and check keyboard focus returns.
 Escape in a dialog dismisses that dialog first.
 
+Resize and reopen the panel on the other inventory page. Confirm that
+the height survives reload and sign-in for the same account. Check that
+a shorter window temporarily limits the panel, then restore the original
+window size. Other accounts should retain their own preferences.
+
 ## Dashboard header and status labels
 
 Dashboard and the Devices list show the active group, visible count and quick

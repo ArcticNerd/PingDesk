@@ -7,6 +7,7 @@ export interface Preferences {
   compactStatus:boolean
   typeIcons:boolean
   devicePanel:boolean
+  devicePanelHeight?:number
   layout:string
   sort:string
   cols:number
