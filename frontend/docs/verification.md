@@ -400,6 +400,22 @@ synthetic data covered hover, keyboard and automated accessibility at
 dismissal, long threshold lists and keyboard scrolling. Native mobile
 devices and manual screen-reader behaviour remain unverified.
 
+## v1.4.1 release preparation
+
+A new isolated Windows checkout from the complete reviewed frontend candidate
+23e00da passed TypeScript type checking and all 121 frontend checks
+(121 passed, zero failed, skipped or cancelled) using Node 24.24.0 and Edge.
+The prepared embedded page and the previously reviewed generated React bundle
+were byte-identical (SHA-256
+F92219852776F105F6538F4AB3DF6320A209C5002A8AD3AA6720067EA7691DB7).
+The v1.4.0-to-candidate protected-input diff contained only the embedded HTML;
+the version and packaging guide updates for v1.4.1 do not change executable
+backend source, dependency locks, database schema or workflow logic.
+The baseline check now points at the release metadata commit, and preserves
+the original recovery page. The earlier WebKit/Firefox and accessibility
+verification applies to the identical reviewed frontend source and bundle.
+No running demo, monitoring service or WSL endurance process was accessed.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

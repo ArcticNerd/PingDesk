@@ -102,7 +102,7 @@ sudo journalctl -u pingdesk -n 50
 sudo -u pingdesk /opt/pingdesk/current/PingDesk --data /var/lib/pingdesk --backup-now
 ```
 
-Keep the unencrypted database and backups private. Manual copies go into `/var/lib/pingdesk/Backups`. Save one off the server before updating. Extract the next archive in a new folder and rerun `sudo ./install.sh`. The installer retains data, accounts, prior program directories and protocol preferences. A successful installation or upgrade enables and starts the service, even if it was previously disabled or stopped. Plan for monitoring to resume. Refresh open dashboards to load the React interface. Check the reported build under **System → Storage and service → Build identity** and confirm a new reading has been saved.
+Keep the unencrypted database and backups private. Manual copies go into `/var/lib/pingdesk/Backups`. Save one off the server before updating. Extract the next archive in a new folder and rerun `sudo ./install.sh`. The installer retains data, accounts, prior program directories and protocol preferences. A successful installation or upgrade enables and starts the service, even if it was previously disabled or stopped. Plan for monitoring to resume. Refresh open dashboards to load the updated React interface. Check the reported build under **System → Storage and service → Build identity** and confirm a new reading has been saved.
 
 ### Automatic backups
 
@@ -122,7 +122,7 @@ If setup was interrupted, rerun the same `sudo ./install.sh` to finish recovery.
 
 ### Schema 122 and recovery
 
-Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.3.8 keep schema 122. Saved devices, accounts and retained history carry forward. Upgrades from v1.3.8 also preserve the device reachability timer. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
+Before updating, keep a verified pre-upgrade backup and its matching application package together. Upgrades from v1.3.0 through v1.4.0 keep schema 122. Saved devices, accounts and retained history carry forward. Upgrades from v1.3.8 and v1.4.0 also preserve the device reachability timer. Earlier supported databases migrate to schema 122. Never start v1.2.0 on schema 122. It can modify some tables even though it cannot save new readings. Use `--version` for the application build and `--backup-info FILE` to check a database copy. Backup metadata distinguishes the source build from the build that created the copy. Older backups may have unknown source builds. Never restore `.partial` files.
 
 To roll back, stop the service and preserve the entire upgraded data directory separately, including SQLite WAL and SHM files. Restore a copy of the verified pre-upgrade database as `PingDesk.db` in a clean data directory with the original permissions. Restore the matching application and service settings before restarting. Keep certificates and keys private. Verify sign-in, history and a newly saved ping. Readings collected after the backup remain only in the preserved data.
 
