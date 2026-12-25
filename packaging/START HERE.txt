@@ -1,10 +1,11 @@
-PingDesk 1.3.7  |  Windows x64
+PingDesk 1.4.0  |  Windows x64
 =============================
 
 Install on one Windows server. Other users only need a browser.
 Use an x64 Windows Server 2022 or 2025 machine with a local disk, an available
 TCP port 8843 and permission to send ICMP to the devices you monitor.
-The ZIP includes the Microsoft .NET runtime and SQLite.
+The ZIP includes the Microsoft .NET runtime and SQLite. Third-party notices are in App,
+with React dependency notices in the embedded dashboard HTML source.
 Keep BuildManifest.json from the extracted folder with the package.
 Compare its identity with App\PingDesk.exe --version.
 
@@ -13,12 +14,12 @@ UPDATING FROM AN EARLIER RELEASE
 Run Backup.cmd as administrator. Extract this ZIP to a new folder and run
 Install.cmd as administrator. Confirm the update and choose your protocol
 and network access settings again.
-Upgrades from v1.3.0 through v1.3.6 keep schema 122.
-Earlier supported databases migrate to schema 122 with accounts and history.
-Keep the previous package and verified database backup together for rollback.
-Refresh any open dashboards.
-Check the build revision in Settings > Server health. If the service is
-Disabled, set its startup type to Manual before upgrading. Setup preserves
+Upgrades from v1.3.0 through v1.3.8 keep schema 122. Accounts, saved devices
+and retained readings carry forward, as does the reachability timer from
+v1.3.8. Earlier supported databases migrate to schema 122. Keep the previous
+package and verified database backup together for rollback. Refresh open
+dashboards to load React. Check the revision under System > Storage and
+service > Build identity. If the service is Disabled, set its startup type to Manual before upgrading. Setup preserves
 Manual or Automatic startup. A stopped service starts briefly for readiness
 checks with monitoring and edits blocked, then stays stopped. Start it in
 Services when ready. A previously running service resumes after acceptance.
@@ -70,26 +71,25 @@ To use a trusted certificate, stop the service, retain the original server.pfx
 in a secure location, and put the replacement certificate and private key in
 %ProgramData%\PingDesk\server.pfx as a PFX with an empty password. Keep the
 folder restricted. Restart the service. Use a matching DNS name in browsers.
-Settings > Server health shows the certificate expiry. The automatically
+System > Storage and service shows the certificate expiry. The automatically
 created certificate is valid for two years. Replace before expiration.
 The public server.cer created on first run is a copy of the original
 certificate only. Never distribute server.pfx to users.
 
 ADDING DEVICES
 --------------
-Select Add, enter an IP address or hostname and choose Start monitoring.
-A name and group are optional. No group puts the device under Ungrouped.
-If you are viewing a group, it will be preselected and can be cleared.
-Clear Friendly name and save to show the IP address or hostname again.
-Click PingDesk at the top left to close details, clear filters and return
-to All devices in Standard tiles with automatic columns and custom order.
-This resets the browser's display preferences and keeps your favourites.
+On Dashboard, enter an IP address or hostname, select Add devices and
+choose Start monitoring. A name and group are optional. Choose No group
+to put a device under Ungrouped. To show the address instead of a saved
+name, clear Friendly name in Device settings and select Save changes.
 For a quick check add 127.0.0.1, the monitoring server itself.
 
-Use + next to Groups to create a group. Use the three dots on a device to
-rename, favourite, pause or assign it to more than one group. You can paste
-addresses on separate lines or paste tab-separated address, name and group
-columns from a spreadsheet. Create named groups before importing.
+Choose Reset dashboard view below the device list to clear filters and
+restore the default layout, columns and sort order for this browser.
+Use New group beside Groups to create a group. Open Device settings
+to rename, pause or assign a device to groups. Use the star to mark a
+favourite. Choose Paste a list in Add device for several targets.
+Create named groups before importing address, name and group columns.
 The server checks devices from its own network location. ICMP may be filtered
 by a device or firewall even when its other services work.
 
@@ -121,13 +121,16 @@ PNG and PDF comparison panels show up to eight devices together.
 Ping history shows individual results. Choose Network failures or
 Above threshold to narrow the list. Outages shows
 missed replies and recovery. Statistics recalculates for the chosen time range.
-The dashboard generally summarizes five minutes. By default, three consecutive missed
-checks trigger Offline. In Advanced settings, Consecutive pings before
+The dashboard generally summarizes five minutes. By default, three consecutive network
+failures trigger Offline. In Advanced settings, Consecutive pings before
 warning or critical accepts 1 to 100 and defaults to three, including on
 upgrade. Configure it on the server, group or device. A latency alert needs
 that many consecutive replies above its threshold. A loss alert needs that
 many consecutive network failures plus the corresponding rolling loss.
-Offline uses its own consecutive-miss setting and takes precedence.
+Misses before offline is separate and Offline takes precedence. The Up
+timer carries across isolated losses, pauses and restarts. Confirmed offline
+resets it, then a new reply starts it. Pauses and downtime can leave periods
+of unknown reachability inside the elapsed time.
 Pausing a device or stopping the server ends any open incident without
 claiming a recovery. No samples are recorded during a pause or shutdown.
 
@@ -136,14 +139,18 @@ new incidents or after the view expires at 15 minutes. Lists and timelines
 show up to 10,000 recent incidents and give the total count. Use a shorter
 period or fewer devices for an outage report with more than 10,000 matches.
 
-Export opens a device selector and range picker. When you export from a
-graph, its displayed dates stay fixed in the dialog. Choose PDF, CSV, both
-or PNG. Use Preview PDF to review and print. Export time zone defaults to
+Open Reports or select Export report from a graph. Choose Period shown
+in dashboard to keep the graph dates. Formats include PDF report, CSV data,
+PDF + CSV (ZIP) and PNG graph. Use Preview PDF to review and print.
+Export time zone defaults to
 your browser's local time zone. Choose UTC or Custom to change the output.
 Date inputs stay in local time. Numeric offsets distinguish repeated hours
-during daylight-saving changes. Graphs break at empty buckets and mark network
+during daylight-saving changes. Editing a bound inside a repeated local
+hour can select the earlier occurrence. Graphs break at empty buckets and
+mark network
 failures, pauses, skips, check errors and unknown coverage. A mixed bucket
-can still show a measured point. Use Outages > Export for group incidents. A report
+can still show a measured point. Use the Outage history CSV layout for group
+incidents. A report
 can include readings saved within the selected period before generation
 begins. Ping filters apply to combined CSV, individual CSV and individual
 ping tables in PDFs. Clear the filter for summary, comparison, outage or PNG
@@ -158,7 +165,7 @@ to test rendering without opening the database. If it fails, check that
 the entire ZIP was extracted and Segoe UI is installed for the server.
 After repair, repeat the test and rerun setup if it stopped. For a running
 installation, restart PingDesk to refresh the rendering result.
-As an administrator, open Settings > Server health > Export readiness.
+As an administrator, open System > Export readiness.
 CSV reports work without graphics. All report jobs need write access to
 %ProgramData%\PingDesk\Exports and at least 256 MiB free on that volume.
 
@@ -223,11 +230,11 @@ server time it writes Daily.db once a day and Weekly.db once a week in
 Backups. The week starts Monday. A missed run catches up at the next
 eligible check. Each verified copy replaces its own previous file. Allow
 space for both copies and a temporary full copy. Older dated backups
-remain on disk. Check Settings > Server health for both files and errors.
+remain on disk. Check System > Storage and service for both files and errors.
 
 Automatic backups default to on, including upgrades with no saved choice.
-To stop both schedules as an administrator, open Settings > Advanced
-settings, clear Automatic database backups and save. Existing files remain.
+To stop both schedules as an administrator, open Settings > Server defaults,
+clear Automatic database backups and choose Save changes. Existing files remain.
 Manual and upgrade backups still work.
 
 Right-click Backup.cmd and run as administrator for a separate manual copy.
@@ -299,6 +306,6 @@ Viewer > Windows Logs > Application if setup or startup fails. Confirm the
 port is free, the full archive is extracted and your organization's application
 policies permit this package. The PingDesk application is unsigned.
 
-If Server health shows retention lag, verify the server clock and review
+If System > History cleanup shows retention clock lag, verify the server clock and review
 the retention procedure in the release README before advancing cleanup.
 An incorrect clock can cause permanent deletion of retained measurements.

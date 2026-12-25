@@ -1,20 +1,42 @@
 # PingDesk reliability roadmap
 
-## React development branch · Device uptime
-
-- Use the v1.3.8 live ordering, pause coverage and durable timer changes on
-  the React branch. The version field remains 1.3.7 on this branch. Identify
-  a build by its revision. See [monitoring decisions 033–035](decisions.md).
-- Preserve the server timer through transient losses, pauses and restarts.
-  Verify the embedded dashboard against the same state snapshots used by
-  the server checks. Keep packet counts and historical incidents independent.
-- Review v1.3.8 note authorization and backup policy checks separately
-  before a React release. The React save path already has a deadline and
-  reconciles uncertain outcomes. The legacy dashboard patch targets a
-  different implementation.
-
-[PingDesk v1.3.7](releases/v1.3.7.md) keeps database schema 122. Priorities
+[PingDesk v1.3.8](releases/v1.3.8.md) keeps database schema 122. Priorities
 reflect impact on an unattended monitor.
+
+## v1.4.0 · React dashboard and monitoring parity
+
+[PingDesk v1.4.0](releases/v1.4.0.md) carries forward the v1.3.8 monitoring,
+uptime, backup and authorization behavior on schema 122. The client displays
+the server's reachability timer separately from packet loss and retains
+its own bounded configuration save and reconciliation path.
+
+Release checks cover the embedded dashboard, the packaged API and browser
+workflows, backup and restore, and existing v1.3.8 data. The earlier Phase 5
+runs apply to their recorded source build. Track native upgrade and interrupted
+recovery, independent ICMP outcome and timing comparisons, and sustained load
+against the v1.4.0 source separately.
+
+## v1.3.8 · Observed reachability and December 23 core repairs
+
+The **Up** timer starts with a new successful reply, carries across
+restarts and pauses, and resets at the offline miss threshold. Validate the
+timer independently of live alerts, loss, raw incidents and historical
+coverage. See [decision 035](decisions.md).
+
+These identifiers refer to the December 23 core audit. The original phased
+audit below uses a separate numbering scheme. See the
+[repair evidence and release checks](accuracy-repairs.md).
+
+| Priority | Core audit | Work |
+| --- | --- | --- |
+| P1 | T01 / H01 | Keep current latency, errors and streaks in acquisition order across clock changes. |
+| P1 | T02 / M01 | Preserve paused intervals across restarts and read older overlaps safely. |
+| P1 | T03 / M03 | Reject malformed historical policies in backup copies and identify limited legacy inspection. |
+| P1 | T05 / M09 | Revalidate activity-note authorization when the write acquires the database gate. |
+| P1 | T06 / M10 | Bound a stalled settings save and reconcile its outcome without replaying it. |
+| P1 deferred | T04 / H02 | Measure startup and upgrade time with large databases on isolated hardware after endurance qualification. |
+| P2 open | T07 / M02 | Reconcile sub-period jitter with independent evidence of scheduled slots. |
+| P2 open | T12 / M13 | Disambiguate an edited local time during a repeated daylight-saving hour. |
 
 ## v1.3.7 · Export time zones
 
