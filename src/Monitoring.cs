@@ -676,27 +676,33 @@ static class Readings {
    Summary? active=!d.Paused&&cutoff>0?new(start,t,1):null;
    var m=Read(c,s,d,start,t,60,false,ct,current:true,live:true,active:active,resumedAfter:cutoff);
    var current=active??m;
-   (m.Last,m.Value,m.Why,m.Miss,m.Since)=(0,null,"",0,t);
+   using var q=c.Cmd(@"select u.up_since,u.down_since,s.good,s.prev,s.rtt,
+     (select lost from incidents where id=$i and z is null and ended is null)
+     from (select $i as id) as device left join device_uptime u on u.id=device.id
+     left join status s on s.id=device.id",("$i",d.Id));
+   using var r=q.ExecuteReader();
+   r.Read();
+   long upSince=r.IsDBNull(0)?0:r.GetInt64(0);
+   long? downSince=r.IsDBNull(1)?null:r.GetInt64(1);
+   (m.Last,m.Value,m.Why,m.Miss,m.Since)=(0,null,"",0,upSince);
    if(!d.Paused&&tracking.TryGetValue(d.Id,out var progress)){
     m.Tracking=new{due=progress.Due,started=progress.Started,completed=progress.Completed,saved=progress.Saved,delayMs=progress.DelayMs,skipped=progress.Skipped};
     if(progress.Recent.Count>0){
      var last=progress.Recent[^1];
      (m.Last,m.Value,m.Why)=(last.At,last.Rtt,last.Why);
-     using var q=c.Cmd("select since,good,prev,rtt,(select lost from incidents where id=$i and z is null and ended is null) from status where id=$i",("$i",d.Id));
-     using var r=q.ExecuteReader();
-     bool known=r.Read();
+     bool known=!r.IsDBNull(2);
      if(known){
-      m.Since=r.GetInt64(0);
-      if(!r.IsDBNull(2)&&current.Success==0){m.Previous=r.GetInt64(2);m.PreviousValue=r.GetDouble(3);}
-      if(r.GetInt32(1)==0&&!r.IsDBNull(4))m.Miss=r.GetInt32(4);
+      if(!r.IsDBNull(3)&&current.Success==0){m.Previous=r.GetInt64(3);m.PreviousValue=r.GetDouble(4);}
+      if(r.GetInt32(2)==0&&!r.IsDBNull(5))m.Miss=r.GetInt32(5);
      }
-     r.Close();
      m.Kind=Sample.IsCheckError(m.Why)?"error":!known?"hold":
-      m.Miss>=policy.Misses?"off":last.Rtt<=policy.Warn?"on":
+      last.Rtt==null&&downSince.HasValue?"off":last.Rtt<=policy.Warn?"on":
       LiveAlert(progress,policy,current.Loss,start,t);
+     if(m.Kind=="on"&&upSince==0)m.Kind="hold";
     }
     if(progress.Stale(step,policy.Timeout))m.Kind="stale";
    }
+   if(m.Kind=="off"&&downSince is long down)m.Since=down;
    stats.Add(d.Id,m);
   }
   foreach(var d in s.Devices.Where(d=>stats[d.Id].Kind=="off")){

@@ -345,6 +345,7 @@ class Db {
   CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL);
   CREATE TABLE IF NOT EXISTS status(id INTEGER PRIMARY KEY, since INTEGER,last INTEGER, good INTEGER, prev INTEGER, rtt REAL);
+  CREATE TABLE IF NOT EXISTS device_uptime(id INTEGER PRIMARY KEY,up_since INTEGER,down_since INTEGER);
   CREATE TABLE IF NOT EXISTS device_activity(seq INTEGER PRIMARY KEY AUTOINCREMENT,id INTEGER,t INTEGER,actor TEXT,note TEXT,manual INTEGER);
   CREATE INDEX IF NOT EXISTS activity_by_device ON device_activity(id,seq);
   CREATE TABLE IF NOT EXISTS monitoring_gaps(id INTEGER,a INTEGER,z INTEGER,step INTEGER,reason TEXT);
@@ -430,6 +431,15 @@ class Db {
      throw Incompatible("invalid resume sequence");
    }
    OptionalTable("status","id,since,last,good,prev,rtt","id");
+   if(HasTable("device_uptime")){
+    Columns("device_uptime","id,up_since,down_since");
+    Key("device_uptime","id");
+    if(Read(@"select 1 from device_uptime where (up_since is null)=(down_since is null) or
+       (up_since is not null and (typeof(up_since)<>'integer' or up_since not between $min and $max)) or
+       (down_since is not null and (typeof(down_since)<>'integer' or down_since not between $min and $max)) limit 1",
+       ("$min",DateTimeOffset.MinValue.ToUnixTimeSeconds()),("$max",DateTimeOffset.MaxValue.ToUnixTimeSeconds()))!=null)
+     throw Incompatible("invalid device uptime timestamp");
+   }
    OptionalTable("coverage_start","id,t","id");
    OptionalTable("pending_removals","id","id");
    if(HasTable("device_activity")){
@@ -478,7 +488,7 @@ class Db {
 
    // These tables retain device IDs after a device leaves the configuration.
    // Their ID-leading keys and indexes allow endpoint lookups without scanning readings.
-   string[] deviceTables=["samples","incidents","policies","status","device_activity","monitoring_gaps","pending_removals","resume_boundaries"];
+   string[] deviceTables=["samples","incidents","policies","status","device_activity","monitoring_gaps","pending_removals","resume_boundaries","device_uptime"];
    foreach(var table in deviceTables.Where(HasTable)){
     var min=Read($"select id from {table} order by id limit 1");
     var max=Read($"select id from {table} order by id desc limit 1");
@@ -925,7 +935,8 @@ class Db {
    if(changes.Count>0)Log(db,tx,d.Id,actor,"Updated · "+string.Join(", ",changes));
   }
   foreach(var id in prior.Keys){
-   using var q=db.Cmd("insert into pending_removals(id) values($id);delete from device_activity where id=$id; delete from monitoring_gaps where id=$id",("$id",id));q.Transaction=tx;q.ExecuteNonQuery();
+   using var q=db.Cmd(@"insert into pending_removals(id) values($id); delete from device_activity where id=$id;
+    delete from monitoring_gaps where id=$id; delete from device_uptime where id=$id",("$id",id));q.Transaction=tx;q.ExecuteNonQuery();
   }
  }
  public Config Save(Config next,Session actor){
@@ -1016,7 +1027,7 @@ class Db {
    using var db=Open();using var tx=db.BeginTransaction();
    List<Sample> saved=[];
    List<Sample> live=[];
-   Dictionary<int,long> newest=[];
+   Dictionary<int,SchedulerHealth.Progress> staged=[];
    int discarded=0;
    foreach(var p in samples){
     if(p.Committed)continue;
@@ -1037,10 +1048,12 @@ class Db {
     live.Add(p);
     // Late completions belong in history and can interrupt a streak, but
     // must never rewind the current status, incident or freshness clock.
-    if(!newest.TryGetValue(p.Id,out long prior)&&Health.Devices.TryGetValue(p.Id,out var progress)
-       &&progress.Recent.Count>0)prior=progress.Recent[^1].Sequence;
+    if(!staged.TryGetValue(p.Id,out var pending))
+     staged[p.Id]=pending=Health.Devices.TryGetValue(p.Id,out var progress)?progress.Copy():new();
+    var recent=pending.Recent;
+    long prior=recent.Count==0?0:recent[^1].Sequence;
+    pending.Record(p);
     if(p.Sequence<=prior)continue;
-    newest[p.Id]=p.Sequence;
     // Keep check errors in history without changing the last known status or any open incident.
     if(p.Rtt==null&&Sample.IsCheckError(p.Why))continue;
     q.CommandText=@"insert into status values($i,$t,$t,$r is not null,case when $r is not null then $t end,$r)
@@ -1048,9 +1061,23 @@ class Db {
     q.ExecuteNonQuery();
     if(p.Rtt!=null){
      q.CommandText="update incidents set z=$t,end_ms=$ms,elapsed=max(0,$tick-tick) where id=$i and z is null and ended is null";q.ExecuteNonQuery();
+     q.CommandText=@"insert into device_uptime(id,up_since) values($i,$t)
+      on conflict(id) do update set up_since=excluded.up_since,down_since=null
+      where device_uptime.down_since is not null";
+     q.ExecuteNonQuery();
     }else{
      q.CommandText="update incidents set last=$t,lost=lost+1,elapsed=max(0,$tick-tick) where id=$i and z is null and ended is null";
      if(q.ExecuteNonQuery()==0){q.CommandText="insert into incidents(id,a,last,reason,lost,start_ms,tick,elapsed) values($i,$t,$t,$w,1,$ms,$tick,0)";q.ExecuteNonQuery();}
+     // Raw incidents include every network miss until a reply. Confirmed
+     // offline needs uninterrupted evidence in this monitoring activation.
+     int first=recent.Count-1;
+     while(first>0&&recent[first-1].Rtt==null&&!Sample.IsCheckError(recent[first-1].Why))first--;
+     if(recent.Count-first>=State.Policy(device).Misses){
+      q.Parameters.AddWithValue("$down",recent[first].At);
+      q.CommandText=@"insert into device_uptime(id,down_since) values($i,$down)
+       on conflict(id) do update set up_since=null,down_since=excluded.down_since where device_uptime.down_since is null";
+      q.ExecuteNonQuery();
+     }
     }
    }
    using(var mark=db.Cmd("update ledger set high=$h,safe=$s",("$h",Interlocked.Read(ref high)),("$s",SafeTime))){
