@@ -114,19 +114,19 @@ export async function submitConfig(old: Snapshot, next: Config, publish: (s: Sna
     const before = previous.get(device.id)
     const metric = old.stats[device.id]
     stats[device.id] = before && metric && !!before.paused === !!device.paused
-      ? metric : pending(old.serverTime, metric)
+      ? metric : pending(metric)
   }
   publish({ ...old, config: saved, stats })
   return saved
 }
 
-function pending(since: number, rolling?: Metric): Metric {
+function pending(rolling?: Metric): Metric {
   return {
     sent: 0, lost: 0, success: 0, checkErrors: 0, bins: [], adjustments: [], thresholds: [],
     min: null, minAt: 0, max: null, maxAt: 0, avg: null, jitter: null, loss: null,
     median: null, p95: null, skip: 0, collisions: 0, scheduled: 0, coverage: null,
     unknown: false, unverified: 0, high: 0, criticalCount: 0, downSecs: 0, ...rolling,
-    kind: 'hold', since, miss: 0, value: null, last: 0, why: '', upstream: null,
+    kind: 'hold', since: 0, miss: 0, value: null, last: 0, why: '', upstream: null,
     previous: null, previousValue: null, tracking: null,
   }
 }

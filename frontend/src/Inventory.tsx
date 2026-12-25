@@ -9,6 +9,7 @@ import {
   Unplug, Wifi, Wrench, X, type LucideIcon
 } from 'lucide-react'
 import { effective, type Device, type Kind, type Metric } from './model'
+import { liveTiming } from './live'
 import { useReport } from './reports'
 import { HistoryPicker } from './HistoryPicker'
 import { useActions } from './actions'
@@ -417,6 +418,11 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
     if (m.kind === 'hold') return ''
     return m.why
   }
+  function currentDetails(d:Device,m:Metric) {
+    const timing=error||d.paused ? '' : liveTiming(m,snapshot.serverTime)
+    return [reason(m),timing].filter(Boolean).join(' · ')
+  }
+
   function tile(d:Device) {
     const m=stats[d.id], status=statusOf(d,m)
     if (!m) return <article key={d.id} className="inv-tile" {...events(d)}>
@@ -426,9 +432,7 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
       <div className="inv-options">{options(d)}</div>
     </article>
     const policy=effective(config,d)
-    const elapsed = Math.max(0,snapshot.serverTime - m.since)
-    const duration = elapsed >= 3600 ? Math.floor(elapsed/3600)+'h '+Math.floor(elapsed/60)%60+'m' : elapsed >= 60 ? Math.floor(elapsed/60)+'m' : elapsed+'s'
-    const info=[reason(m),status==='on' && Number.isFinite(elapsed) && 'Up '+duration, status==='off' && Number.isFinite(elapsed) && 'Down '+duration, m.skip && m.skip+' skipped', m.checkErrors && m.checkErrors+' check errors',
+    const info=[currentDetails(d,m),m.skip && m.skip+' skipped', m.checkErrors && m.checkErrors+' check errors',
       coverage(m)==='Unknown' && 'Coverage unknown'].filter(Boolean).join(' · ')
     return <article key={d.id} className="inv-tile" {...events(d)}>
       <Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>
@@ -467,9 +471,10 @@ export function Inventory({table,header,groupRail}:{table:boolean,header:HTMLDiv
         </tr></thead>
         <tbody>{rows.map(d=>{
           const m=stats[d.id]
+          const details=m && currentDetails(d,m)
           return <tr key={d.id} {...events(d)}>
             <th scope="row"><div>{options(d)}<Link draggable={false} tabIndex={selecting?-1:undefined} to={'/devices/'+d.id}>{name(d)}</Link></div></th>
-            <td>{d.ip}</td><td><Badge status={statusOf(d,m)}/>{m && reason(m) && <small>{reason(m)}</small>}</td>
+            <td>{d.ip}</td><td><Badge status={statusOf(d,m)}/>{details && <small>{details}</small>}</td>
             <td>{ms(m?.value)}</td><td>{percent(m?.loss)}</td><td>{m ? coverage(m) : '—'}</td>
             <td>{m?.skip ?? '—'}</td><td>{m?.checkErrors ?? '—'}</td>
             <td>{ms(m?.min)}</td><td>{ms(m?.avg)}</td><td>{ms(m?.max)}</td><td>{ms(m?.jitter)}</td>

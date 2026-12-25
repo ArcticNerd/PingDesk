@@ -8,6 +8,7 @@ import {Outages} from './outages'
 import {useReport} from './reports'
 import {useActions} from './actions'
 import {type Device,type Metric,type Series,effective} from './model'
+import {liveTiming} from './live'
 import {useDesk} from './desk'
 import {Dialog,Feedback} from './ui'
 import {Chart,local,ms} from './Chart'
@@ -56,6 +57,7 @@ function Viewer({device}:{device:Device}){
   const lo=now-config.keep*day
   const to=end||now, from=Math.max(lo,to-duration+1)
   const active=snapshot.stats[device.id], status=error?'Stale':device.paused?'Paused':active?statuses[active.kind]:'Pending'
+  const timing=error||device.paused?'':liveTiming(active,now)
   // One query owns all tracks. Never mix an old comparison or period with a new selection.
   const hasRead=useRef(new Set<string>())
   const series=useQuery({
@@ -152,6 +154,7 @@ function Viewer({device}:{device:Device}){
       <div className="stack detail-name">Status now
         <strong className={'now-'+(error?'stale':active?.kind)}>{status}
           {active?.upstream?' · '+active.upstream:active?.why?' · '+active.why:''}</strong>
+        {timing&&<small>{timing}</small>}
       </div>
       {active?.previous&&<div>Last reply · {ms(active.previousValue)}<br/><small>{local(active.previous)}</small></div>}
       <div className="row">

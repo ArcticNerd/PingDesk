@@ -15,7 +15,7 @@ function fixture() {
       ],
       devices: [{ id: 1, ip: 'test.invalid', name: 'TEST', groups: [2, 3], paused: false }],
     },
-    stats: { 1: { kind: 'on', last: 998, value: 9, tracking: { due: 1000 }, sent: 3 } },
+    stats: { 1: { kind: 'on', since: 600, last: 998, value: 9, tracking: { due: 1000 }, sent: 3, coverage: 75 } },
   }
 }
 
@@ -124,10 +124,30 @@ test('acknowledged pause clears current readings and keeps rolling statistics', 
   assert.equal(requests.length, 1)
   assert.deepEqual(JSON.parse(requests[0].body), next)
   assert.equal(published.stats[1].kind, 'hold')
+  assert.equal(published.stats[1].since, 0)
   assert.equal(published.stats[1].value, null)
   assert.equal(published.stats[1].tracking, null)
   assert.equal(published.stats[1].sent, 3)
+  assert.equal(published.stats[1].coverage, 75)
   assert.equal(old.stats[1].kind, 'on')
+})
+
+test('resumed and new devices wait for a server uptime anchor', async t => {
+  const old = fixture()
+  old.config.devices[0].paused = true
+  const next = structuredClone(old.config)
+  next.devices[0].paused = false
+  next.devices.push({ id: 2, ip: 'new.invalid', name: 'New', groups: [] })
+  mockFetch(t, { ...next, revision: 5, nextId: 3 })
+  let published
+  await submitConfig(old, next, current => { published = current })
+  for (const id of [1, 2]) {
+    assert.equal(published.stats[id].kind, 'hold')
+    assert.equal(published.stats[id].since, 0)
+    assert.equal(published.stats[id].last, 0)
+  }
+  assert.equal(published.stats[1].coverage, 75)
+  assert.equal(published.stats[2].coverage, null)
 })
 
 test('validation errors preserve the server message without resubmission', async t => {

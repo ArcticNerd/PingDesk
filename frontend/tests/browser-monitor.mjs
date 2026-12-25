@@ -44,6 +44,46 @@ test('The device table distinguishes local errors, stale coverage, skipped check
   assert.ok(requests.every(r => r.method === 'GET'))
 })
 
+test('Tiles, table and detail use the server anchors for live uptime and downtime', async t => {
+  const state = snapshot(['on', 'warn', 'critical', 'off', 'upstream', 'error', 'stale', 'hold', 'hold', 'on', 'on'])
+  const { serverTime: now, stats } = state
+  Object.assign(stats[1], { since: now - 600, last: now, value: null, why: 'TimedOut', miss: 1, lost: 1, loss: 100 / 60 })
+  Object.assign(stats[4], { since: now - 120 })
+  Object.assign(stats[5], { since: now - 60, upstream: 'Device 4' })
+  Object.assign(stats[8], { coverage: 100 })
+  state.config.devices[8].paused = false
+  Object.assign(stats[10], { since: now + 60 })
+  Object.assign(stats[11], { since: 0 })
+  const { page } = await fixture(t, { state })
+  const tile = id => page.getByRole('article').filter({ has: page.getByText('Device ' + id, { exact: true }) })
+  for (const [id, timing] of [
+    [1, /Last ping lost · Up 10m/], [2, /Up 5m/], [3, /Up 5m/],
+    [4, /Down 2m/], [5, /Via Device 4 · Down 1m/], [10, /^Up$/],
+  ]) {
+    await tile(id).getByText(timing).waitFor()
+  }
+  for (const id of [6, 7, 8, 9, 11]) {
+    assert.doesNotMatch(await tile(id).innerText(), /\b(?:Up|Down)\s+\d|Last ping lost/)
+  }
+  await button(page, 'Table view').click()
+  const row = id => deviceRows(page).filter({ has: page.getByRole('link', { name: 'Device ' + id, exact: true }) })
+  const cells = id => row(id).locator('td')
+  await cells(1).nth(1).getByText(/Last ping lost · Up 10m/).waitFor()
+  assert.equal(await cells(1).nth(3).textContent(), '1.67%')
+  assert.equal(await cells(8).nth(4).textContent(), '100%')
+  await cells(9).nth(1).getByText('Pending', { exact: true }).waitFor()
+  await row(1).getByRole('link').click()
+  await page.getByText('Last ping lost · Up 10m', { exact: true }).waitFor()
+  Object.assign(stats[1], { kind: 'off', since: now, last: now + 60, miss: 3 })
+  state.serverTime = now + 60
+  await button(page, 'Refresh status').click()
+  await page.getByText('Down 1m', { exact: true }).waitFor()
+  Object.assign(stats[1], { kind: 'on', since: now + 61, last: now + 61, value: 2, miss: 0, why: '' })
+  state.serverTime = now + 61
+  await button(page, 'Refresh status').click()
+  await page.getByText('Up 0s', { exact: true }).waitFor()
+})
+
 test('Subgroup membership, local favourites and dashboard filters remain usable', async t => {
   const state = snapshot()
   state.config.groups.push({id: 101, parent: 100, name: 'Studio', limits: null})

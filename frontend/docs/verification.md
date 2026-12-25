@@ -236,6 +236,31 @@ Additional Edge checks covered drag and drop, a persistent revision conflict,
 the 200 ms fade, keyboard dismissal and automated accessibility at 320 and
 1260 px. No native mobile device or installer was tested for this change.
 
+## React uptime and packet loss
+
+Independent Windows QA reproduced an isolated loss resetting the displayed
+timer at `bde0cae`. The next reply showed 5 seconds instead of 15. On server
+revision `2816554`, the focused storage checks passed with
+`dotnet qa/bin/Debug/net10.0/Storage.dll --uptime` and
+the corresponding `--accuracy` fixtures. A disposable v1.3.7 schema 122
+fixture retained four readings, two incidents and 50% loss, passed SQLite
+integrity checks and established a timer on the first new reply.
+
+Independent Edge tests intercepted the dashboard root and API routes with
+the server content security policy and version substitution. They compared
+33 serialized server snapshots with badges, loss, latency and elapsed time,
+including the default and inherited thresholds, errors, pauses, restarts
+while online and offline, high latency on recovery and UTC changes. The
+browser clock was deliberately set to 2010. The same review covered the
+table and device details, failed refresh, phone width, both themes and the
+floating save confirmations. This exercised the generated page without
+contacting a live monitor. Use `pnpm build`, `pnpm test` and
+`node scripts/baseline.mjs --candidate` in the frontend directory to
+repeat the repository checks after embedding. All 86 frontend checks passed
+with Node 24 and Edge on Windows. The embedded HTML matched the independently
+tested bundle byte for byte. The baseline check matched 52 protected inputs
+and the original recovery page.
+
 ## Open acceptance checks
 
 Native Linux execution, terminal setup, service installation, upgrades,

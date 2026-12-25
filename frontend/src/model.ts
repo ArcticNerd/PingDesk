@@ -84,7 +84,7 @@ export interface PolicyPoint {
 
 export interface Metric {
   kind: Kind
-  since: number
+  since: number // Server live uptime or downtime anchor in UTC seconds. Zero means unknown.
   checkErrors: number
   sent: number
   lost: number
