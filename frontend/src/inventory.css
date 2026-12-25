@@ -3,6 +3,7 @@ html:has(.inventory){
   scroll-padding-top:var(--inv-pinned-height,0px);
   scroll-padding-bottom:calc(var(--inv-bar-height,64px) + 8px)
 }
+.inv-body :is(a,button,input,[tabindex]){scroll-margin-bottom:var(--inv-panel-height,0px)}
 .body:has(.inventory){display:flex;flex-direction:column;min-height:100dvh;--gutter:8px;--inventory-edge:var(--gutter)}
 @media(width > 940px){
   .body:has(.inventory){--inventory-edge:2px}

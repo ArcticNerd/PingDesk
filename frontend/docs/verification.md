@@ -416,6 +416,28 @@ the original recovery page. The earlier WebKit/Firefox and accessibility
 verification applies to the identical reviewed frontend source and bundle.
 No running demo, monitoring service or WSL endurance process was accessed.
 
+## Device panel trial on development-ui
+
+Windows x64, synthetic fixtures, candidate HTML SHA-256
+`706C9B5C6916DCDD1CC9F9E97835A612F1A88A64210616CB8C29E2BD31402392`.
+Before the change, even the opt-in fixture navigated to a device page.
+Early builds could obscure the selected tile or leave the maximized
+panel below the header. Both cases have regression tests.
+
+- `pnpm build` passed. `pnpm test` passed 138/138 with Edge and Node.
+  Settings tests covered Admin, Operator and Viewer, preference isolation
+  and zero writes to the server.
+- Independent runs of `node --test --test-concurrency=1 --test-timeout=26000 tests/browser-panel.mjs`
+  passed 14/14 each with BROWSER_ENGINE set to firefox and webkit.
+- Additional Edge fixtures checked 621, 768, 1024, 1366 and 1440 px widths,
+  scroll position, cancellation on switch and close, comparison, export
+  dialog and bulk selection. Automated accessibility checks reported no
+  violations for the docked and maximized graph at 1440 px.
+- An isolated offline Viewer preview opened the panel and history and
+  switched to the full page after saving and reloading. No network requests
+  were made. At 621 × 540 the graph needs scrolling inside the panel.
+  No live server, package or native mobile checks for this frontend change.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

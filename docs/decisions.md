@@ -560,3 +560,16 @@ on hover, keyboard focus or tap. Escape dismisses the help first.
 Keep the card link around the graph and its original metric titles. Put
 coverage help outside that link alongside the card actions. Shorten the
 drag hint to “Drag to move.” and retain Ctrl-drag for adding a group.
+
+## 045 · Offer device details below the inventory
+
+Keep full-page navigation as the default. Store the optional bottom panel
+preference per account and browser alongside other dashboard preferences.
+Dashboard and Devices can open one resizable viewer without a route change,
+leaving filters, groups and the underlying inventory in place. Share the
+device page's viewer, permissions, queries, cancellation and export controls.
+A switch replaces the previous viewer. Maximizing preserves its state.
+
+Direct links and new tabs still open the device page. Use the page for new
+selections below 621 px wide or 540 px high. If the window shrinks while
+the panel is open, expand the existing view until space returns.

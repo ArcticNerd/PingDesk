@@ -37,6 +37,20 @@ embed the tracked `src/index.html`. See [delivery and recovery](../README.md#del
 - Each numbered gate requires independent QA evidence before promotion. A passing
   build alone does not certify parity. Test on synthetic targets and disposable data.
 
+## Optional device panel
+
+In Settings → Dashboard, enable **Open device details in a bottom panel**
+and save. Check the preference survives a reload for the same account and
+browser without a server write. Verify the default full page, direct links
+and windows narrower than 621 px or shorter than 540 px.
+
+On Dashboard cards, Dashboard table and Devices, choose a device and switch
+to another while keeping the list filtered. Check Graph, Ping history,
+Outages, Statistics, Compare and report actions. Drag the top edge or focus
+the separator and use Up, Down, Home or End. Maximize and restore without
+resetting the view. Close with × or Escape and check keyboard focus returns.
+Escape in a dialog dismisses that dialog first.
+
 ## Dashboard header and status labels
 
 Dashboard and the Devices list show the active group, visible count and quick

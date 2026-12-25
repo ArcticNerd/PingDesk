@@ -48,7 +48,7 @@ export function Settings(){
           automaticBackups:data.has('automaticBackups'),limits:readRules(data,draft.limits)})
         reset(result)
       }
-      updatePrefs({layout:String(data.get('layout')),typeIcons:data.has('typeIcons')})
+      updatePrefs({layout:String(data.get('layout')),typeIcons:data.has('typeIcons'),devicePanel:data.has('devicePanel')})
       notify('Settings saved.')
     }catch(e){fail((e as Error).message)}
   }
@@ -63,6 +63,13 @@ export function Settings(){
             </select>
           </label>
           <label className="row"><input type="checkbox" name="typeIcons" defaultChecked={prefs.typeIcons}/>Show device type icons</label>
+        </div>
+        <div>
+          <label className="row">
+            <input type="checkbox" name="devicePanel" defaultChecked={prefs.devicePanel} aria-describedby="device-panel-help"/>
+            <span className="grow">Open device details in a bottom panel</span>
+          </label>
+          <small id="device-panel-help">Applies to Dashboard and Devices. Small screens always open the full page.</small>
         </div>
         <small>These preferences apply to {snapshot.user} in this browser.</small>
       </section>

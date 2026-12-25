@@ -71,6 +71,37 @@ test('Viewer changes only local display preferences', async t => {
   assert.equal(writes(requests).length, 0)
 })
 
+for (const role of ['Admin', 'Operator', 'Viewer']) {
+  test(role + ' opts into the bottom panel per user without a server write', async t => {
+    const state = {...snapshot(), role}
+    const { page, requests } = await fixture(t, { state, hash:'#/settings', width:role==='Viewer' ? 320 : 1366 })
+    const panel = page.getByRole('checkbox', { name:'Open device details in a bottom panel', exact:true })
+    assert.equal(await panel.isChecked(), false)
+    await checkLayout(page, 'panel-preference-' + role)
+    await panel.check()
+    await page.reload()
+    assert.equal(await panel.isChecked(), false, 'Requires Save changes')
+    await panel.check()
+    await button(page, 'Save changes').click()
+    await page.getByText('Settings saved.').waitFor()
+    await page.reload()
+    assert.equal(await panel.isChecked(), true)
+    const original = state.user
+    state.user = 'another-user'
+    await page.reload()
+    assert.equal(await panel.isChecked(), false)
+    state.user = original
+    await page.reload()
+    assert.equal(await panel.isChecked(), true)
+    await panel.uncheck()
+    await button(page, 'Save changes').click()
+    await page.getByText('Settings saved.').waitFor()
+    await page.reload()
+    assert.equal(await panel.isChecked(), false)
+    assert.equal(writes(requests).length, 0)
+  })
+}
+
 test('Admin account operations send explicit actions, preserving passwords on role-only edits', async t => {
   const users = [{name:'tester',role:'Admin'}]
   const { page, requests } = await fixture(t, { hash:'#/settings', respond({path,method,req}) {
