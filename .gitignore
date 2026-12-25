@@ -28,3 +28,6 @@ Conversation.md
 HANDOFF.md
 /START HERE.txt
 investigation-roadmap.md
+# Keep candidate packages in ignored workspaces or GitHub release/CI assets.
+/builds/
+*.tar.gz
