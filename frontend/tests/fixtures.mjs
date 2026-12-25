@@ -6,6 +6,9 @@ import { after, before } from 'node:test'
 import { chromium, firefox, webkit } from 'playwright'
 import { AxeBuilder } from '@axe-core/playwright'
 
+const project = await readFile(new URL('../../src/PingDesk.csproj', import.meta.url), 'utf8')
+const version = project.match(/<Version>([^<]+)<\/Version>/)?.[1]
+assert.ok(version, 'Missing server version')
 let browser
 const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
@@ -92,7 +95,7 @@ export async function fixture(t, {
     })
   }
   const body = (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8'))
-    .replaceAll('__PINGDESK_VERSION__', '1.3.7')
+    .replaceAll('__PINGDESK_VERSION__', version)
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme: scheme, timezoneId, serviceWorkers: 'block',
   })
@@ -146,7 +149,7 @@ export async function fixture(t, {
       case '/api/health':
         if (state.role !== 'Admin') break
         return route.fulfill({ json: {
-          version: '1.3.7', build: 'Synthetic build', schema: 122, size: 1048576, scheme: 'http',
+          version, build: 'Synthetic build', schema: 122, size: 1048576, scheme: 'http',
           scheduler: { attempts: 10, completed: 9, persisted: 8, skipped: 0, cancelled: 0,
             discarded: 0, backlog: 1, stale: 0, collisionTracking: false },
           exports: { storageReady: true, graphicsReady: true }, automaticBackups: true,

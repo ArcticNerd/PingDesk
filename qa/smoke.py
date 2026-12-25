@@ -300,7 +300,20 @@ def exercise(binary, folder, data, scheme, missing_graphics=False, build=None):
             else:
                 raise RuntimeError("Startup timeout")
             assert who["local"] and who["setup"] == first
-            assert b"PingDesk" in request("/")
+            page = request("/")
+            assert b"PingDesk" in page
+            if build is not None:
+                # Reverse only the host's version substitution to compare the
+                # actual HTTP response with the packaged source fingerprint.
+                version = build[0].split("+", 1)[0].encode("ascii")
+                marker = b'name="application-name" content="PingDesk v' + version + b'"'
+                assert marker in page and b"__PINGDESK_VERSION__" not in page
+                assert b'<div id="root"></div>' in page and b'id="third-party-notices"' in page
+                original = page.replace(marker, marker.replace(version, b"__PINGDESK_VERSION__"), 1)
+                manifest = json.loads((folder / "BuildManifest.json").read_bytes())
+                inputs = {item["path"]: item["sha256"] for item in manifest["provenance"]["inputs"]}
+                assert hashlib.sha256(original).hexdigest() == inputs["src/index.html"]
+                print("PASS: served React dashboard matches the packaged build manifest")
             request("/api/setup" if first else "/api/login", user)
             health = request("/api/health")
             if build is not None:

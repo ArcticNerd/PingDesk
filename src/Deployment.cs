@@ -79,8 +79,11 @@ sealed class Deployment(string data){
     if(File.ReadAllText(restored)!=id)throw new Invalid("Recovery marker mismatch.");
     if(fresh){
      if(parts.Any(p=>File.Exists(FileAt(p))))throw new Invalid("Unexpected data after first-install recovery.");
-    }else if(!File.Exists(database)||Db.InspectBackup(database)!=Db.InspectBackup(Backup(id)))
-     throw new Invalid("Restored database missing or incompatible. Check recovery before starting the previous service.");
+    }else{
+     var restoredInfo=File.Exists(database)?Db.InspectBackup(database):null;
+     if(restoredInfo==null||restoredInfo.StructuralOnly||restoredInfo!=Db.InspectBackup(Backup(id)))
+      throw new Invalid("Restored database missing or incompatible. Check recovery before starting the previous service.");
+    }
    }
    return; // No pending or restored marker also occurs before preparation.
   }
@@ -95,7 +98,7 @@ sealed class Deployment(string data){
    File.Delete(replacement);
    File.Copy(Backup(id),replacement);
    var info=Db.InspectBackup(replacement);
-   if(info.Kind!="upgrade")throw new Invalid("Invalid recovery snapshot.");
+   if(info.Kind!="upgrade"||info.StructuralOnly)throw new Invalid("Invalid or incomplete recovery snapshot.");
   }
   // Preserve even a partially migrated database. Moving sidecars before
   // the main file keeps rollback resumable without combining generations.

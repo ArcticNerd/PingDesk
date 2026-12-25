@@ -1,4 +1,5 @@
 if(args is ["--uptime"]){UptimeChecks.Run();return;}
+if(args is ["--backup-policy"]){BackupChecks.CheckPolicyCopies();return;}
 if(args is ["--accuracy"]){
  var root=Directory.CreateTempSubdirectory("PingDesk-accuracy-");
  try{
@@ -7,6 +8,12 @@ if(args is ["--accuracy"]){
   LiveChecks.Run(Path.Combine(root.FullName,"live"),actor);
   await ProbeTests.Run(new Db(Path.Combine(root.FullName,"probe")),actor);
  }finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();root.Delete(recursive:true);}
+ return;
+}
+if(args is ["--note-authorization"]){
+ var root=Directory.CreateTempSubdirectory("PingDesk-notes-");
+ try{AccountChecks.NoteAuthorization(root.FullName);}
+ finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();root.Delete(recursive:true);}
  return;
 }
 if(args is ["--backup-fault"]){await BackupFaultChecks.Run();return;}

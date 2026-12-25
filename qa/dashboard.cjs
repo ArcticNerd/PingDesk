@@ -1,3 +1,4 @@
+// Legacy recovery page only. Run pnpm test in frontend for the shipped React dashboard.
 // Run with Node, Playwright and its Chromium. Set BROWSER_CHANNEL=msedge for installed Edge.
 const {test, before, after} = require('node:test');
 const assert = require('node:assert/strict');
@@ -24,7 +25,7 @@ async function fixture(t, setup=()=>{}, options={}) {
   setup(config, model);
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/') return route.fulfill({path: path.join(__dirname, '../src/index.html'), contentType: 'text/html'});
+    if (url.pathname === '/') return route.fulfill({path: path.join(__dirname, '../frontend/recovery/index.html'), contentType: 'text/html'});
     if (url.pathname === '/api/who') return route.fulfill({json: {logged: true}});
     if (url.pathname === '/api/state') {
       return route.fulfill({json: {user: model.user, role: model.role, config,

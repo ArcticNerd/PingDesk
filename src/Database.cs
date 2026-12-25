@@ -72,8 +72,7 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
   void Check(Target d){
    var p=Policy(d);
    if(p.Consecutive is <1 or >100)throw new Invalid("Consecutive checks for "+d.Name+" must be from 1 to 100.");
-   if(p.Warn<=0||p.Critical<=p.Warn||p.Critical>20000||p.Loss<=0||p.LossCritical<=p.Loss||p.LossCritical>100||
-      p.Misses is <1 or >100||p.Timeout is <100 or >30000||p.Interval is <1 or >3600)
+   if(!p.ValidThresholds())
     throw new Invalid("Check thresholds for "+d.Name+". Critical must exceed warning.");
   }
   Check(new(0,"","server",[]));
@@ -89,6 +88,10 @@ record Config(int Revision,int NextId,int Interval,int Keep,int Limit,Target[] D
  }
 }
 record Limits(double Warn=0,double Critical=0,double Loss=0,double LossCritical=0,int Misses=0,int Timeout=0,int Interval=0,int Consecutive=0){
+ // Effective settings and recorded policies share these bounds. A historical
+ // policy can predate the separate consecutive-alert setting.
+ internal bool ValidThresholds()=>Warn>0&&Critical>Warn&&Critical<=20000&&Loss>0&&LossCritical>Loss&&LossCritical<=100&&
+  Misses is >=1 and <=100&&Timeout is >=100 and <=30000&&Interval is >=1 and <=3600;
  public Limits Over(Limits? b)=>b==null?this:new(Warn==0?b.Warn:Warn,Critical==0?b.Critical:Critical,
   Loss==0?b.Loss:Loss,LossCritical==0?b.LossCritical:LossCritical,Misses==0?b.Misses:Misses,Timeout==0?b.Timeout:Timeout,Interval==0?b.Interval:Interval,
   Consecutive==0?b.Consecutive:Consecutive);
@@ -349,7 +352,7 @@ class Db {
   CREATE INDEX IF NOT EXISTS gaps_device ON monitoring_gaps(id,a);
   CREATE TABLE IF NOT EXISTS coverage_start(id INTEGER PRIMARY KEY,t INTEGER);
   CREATE TABLE IF NOT EXISTS audit(t INTEGER, actor TEXT, note TEXT);";
- internal sealed record Store(long Version,bool Fresh,Config? Settings,long High,long Safe);
+ internal sealed record Store(long Version,bool Fresh,Config? Settings,long High,long Safe,bool StructuralOnly=false);
  internal static Store ValidateStore(SqliteConnection c,bool allowEmpty=false,bool allowMinimalLegacy=false){
   using var tx=c.BeginTransaction(deferred:true);
   object? Read(string sql,params (string,object?)[] args){
@@ -500,7 +503,7 @@ class Db {
    // prove that no retained reading lies outside the ledger without adding an index.
    if(version>=121&&Read("select 1 from samples where typeof(seq)<>'integer' or seq not between 1 and $high limit 1",("$high",high))!=null)
     throw Incompatible("reading sequence conflicts with the ledger");
-   return new(version,false,settings,high,safe);
+   return new(version,false,settings,high,safe,StructuralOnly:!hasConfig||!hasUsers);
   }catch(Exception e)when(e is JsonException or ArgumentException or InvalidOperationException or SqliteException{SqliteErrorCode:1}){
    throw Incompatible("unreadable settings or incompatible tables");
   }
@@ -596,7 +599,10 @@ class Db {
    insert or replace into pingdesk_build values(1,$s,$b)",("$s",SchemaVersion),("$b",Build)))stamp.ExecuteNonQuery();
  }
  public SqliteConnection Open(){var c=new SqliteConnection(connection);c.Open();using var q=c.Cmd("PRAGMA busy_timeout=20000;PRAGMA synchronous=NORMAL;PRAGMA temp_store=FILE;");q.ExecuteNonQuery();return c;}
- public sealed record BackupInfo(long Schema,string SourceBuild,string CreatedBy,string Kind,long CreatedUtc);
+ public sealed record BackupInfo(long Schema,string SourceBuild,string CreatedBy,string Kind,long CreatedUtc){
+  internal bool StructuralOnly{get;init;}
+  public string Verification=>StructuralOnly?"structural-only":Schema==SchemaVersion?"compatible-policy-checked":"compatible-for-upgrade";
+ }
  static SqliteConnection OpenBackup(string path,SqliteOpenMode mode,int timeout=30){
   var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false,DefaultTimeout=timeout}.ToString());
   try{c.Open();return c;}catch{c.Dispose();throw;}
@@ -607,14 +613,38 @@ class Db {
   using var c=OpenBackup(Path.GetFullPath(path),SqliteOpenMode.ReadOnly,stop.CanBeCanceled?1:30);
   // This dedicated, unpooled connection owns the handler until it is closed.
   if(stop.CanBeCanceled)SQLitePCL.raw.sqlite3_progress_handler(c.Handle!,4096,_=>stop.IsCancellationRequested?1:0,null);
-  try{return VerifyContents(c);}
+  try{return VerifyContents(c,stop);}
   catch(Exception)when(stop.IsCancellationRequested){throw new OperationCanceledException(stop);}
  }
- static BackupInfo VerifyContents(SqliteConnection c){
+ static BackupInfo VerifyContents(SqliteConnection c,CancellationToken stop){
   using var test=c.Cmd("pragma quick_check");
   if((string?)test.ExecuteScalar()!="ok")throw new Invalid("Backup failed SQLite quick_check.");
-  long schema=ValidateStore(c,allowMinimalLegacy:true).Version;
-  return BackupMetadata(c,schema);
+  var store=ValidateStore(c,allowMinimalLegacy:true);
+  if(store.Version==SchemaVersion)VerifyPolicyHistory(c,stop);
+  return BackupMetadata(c,store.Version) with{StructuralOnly=store.StructuralOnly};
+ }
+ sealed class InvalidBackupPolicy():Invalid("Backup contains an unreadable or invalid historical threshold policy.");
+ // Only inspect the isolated copy. Startup and cached slot metadata checks
+ // must not deserialize every historical policy.
+ static void VerifyPolicyHistory(SqliteConnection c,CancellationToken stop){
+  using var q=c.Cmd("select at,revision,limits_json,source from policies");
+  using var rows=q.ExecuteReader();
+  while(rows.Read()){
+   stop.ThrowIfCancellationRequested();
+   if(rows.GetValue(0) is not long||rows.GetValue(1) is not long revision||revision is <1 or >int.MaxValue||
+      rows.GetValue(2) is not string json||rows.GetValue(3) is not string)throw new InvalidBackupPolicy();
+   try{
+    var p=JsonSerializer.Deserialize<Limits>(json,Json);
+    if(p==null||!p.ValidThresholds())throw new InvalidBackupPolicy();
+    if(p.Consecutive is >=1 and <=100)continue;
+    // v1.3.0–1.3.3 also used schema 122. Their effective policies omitted
+    // consecutive entirely. Explicit zero was never a valid resolved value.
+    if(p.Consecutive!=0)throw new InvalidBackupPolicy();
+    using var doc=JsonDocument.Parse(json);
+    if(doc.RootElement.EnumerateObject().Any(k=>k.Name.Equals("consecutive",StringComparison.OrdinalIgnoreCase)))
+     throw new InvalidBackupPolicy();
+   }catch(JsonException){throw new InvalidBackupPolicy();}
+  }
  }
  static BackupInfo BackupMetadata(SqliteConnection c,long schema){
   using var exists=c.Cmd("select count(*) from sqlite_schema where type='table' and name='pingdesk_backup'");
@@ -748,7 +778,7 @@ class Db {
   BackupInfo stamp;
   try{
    stamp=verify?InspectBackup(path,stop):ReadBackupStamp(path);
-   if(stamp.Kind!=slot.Kind||stamp.CreatedUtc<=0||file!=IdentifySlot(path))throw new BackupCollision(path);
+   if(stamp.StructuralOnly||stamp.Kind!=slot.Kind||stamp.CreatedUtc<=0||file!=IdentifySlot(path))throw new BackupCollision(path);
    _=DateTimeOffset.FromUnixTimeSeconds(stamp.CreatedUtc);
   }catch(Exception e)when(e is Invalid or SqliteException or InvalidCastException or InvalidOperationException
    or ArgumentOutOfRangeException or FormatException or OverflowException){
@@ -778,6 +808,7 @@ class Db {
     catch(Exception e)when(e is not OperationCanceledException){
      failures.Add(new IOException($"{slot.Name} backup failed.",e));
      errors.Add(e switch{
+      InvalidBackupPolicy=>$"{slot.Name} backup failed historical threshold policy verification. Check the service log.",
       BackupCollision=>$"{slot.Name} backup destination is occupied. Check Backups.",
       FutureBackup=>$"{slot.Name} backup is dated in the future. Check the server clock and Backups.",
       _=>$"{slot.Name} backup failed. Check disk space and the service log."
