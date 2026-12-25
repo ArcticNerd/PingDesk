@@ -1,5 +1,6 @@
 using SkiaSharp;
 using Microsoft.Data.Sqlite;
+using System.Globalization;
 
 sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceReport> data,CancellationToken token){
  public const int PanelSize=8;
@@ -22,15 +23,40 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   using var p=new SKPaint{Color=Color(color)};
   canvas.DrawRect(x,y,w,h,p);
  }
- void Text(string text,float x,float y,float size=10,string color=Ink,float width=750,bool bold=false){
+ // A suffix often distinguishes two long names or addresses. Never split a
+ // surrogate pair or combining sequence when shortening a display label.
+ static string FitLabel(SKFont font,string text,float width){
+  var starts=StringInfo.ParseCombiningCharacters(text);
+  string Shorten(int count){
+   int tail=(count+2)/3;
+   return text[..starts[count-tail]]+"…"+(tail==0?"":text[starts[^tail]..]);
+  }
+  int lo=0,hi=starts.Length;
+  while(lo+1<hi){
+   int mid=(lo+hi)/2;
+   if(font.MeasureText(Shorten(mid))<=width)lo=mid;
+   else hi=mid;
+  }
+  return Shorten(lo);
+ }
+ float Text(string text,float x,float y,float size=10,string color=Ink,float width=750,bool bold=false,bool centered=false,bool exact=false){
   using var face=SKTypeface.FromFamilyName(ExportGraphics.Family,bold?SKFontStyle.Bold:SKFontStyle.Normal);
   using var font=new SKFont(face,size);
   using var paint=new SKPaint{Color=Color(color),IsAntialias=true};
-  if(font.MeasureText(text)>width){
-   while(text.Length>0&&font.MeasureText(text+"…")>width)text=text[..^1];
-   text+="…";
+  float measured=font.MeasureText(text);
+  if(measured>width){
+   font.Size=Math.Max(size*.85f,Math.Min(size,8));
+   measured=font.MeasureText(text);
+   if(measured>width){
+    // Report values and timestamps must never turn into partial numbers.
+    if(exact)font.ScaleX=width/measured;
+    else text=FitLabel(font,text,width);
+   }
+   measured=font.MeasureText(text);
   }
+  if(centered)x=Math.Clamp(x-measured/2,32,W-32-measured);
   canvas.DrawText(text,x,y,SKTextAlign.Left,font,paint);
+  return measured;
  }
  void Page(string title){
   token.ThrowIfCancellationRequested();
@@ -51,23 +77,28 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   Text("Includes readings committed by export start"+(req.HasFilter?" · Ping filter applies to individual readings":""),258,578,9,Muted,480);
   if(document!=null)Text("Page "+page,752,578,9,Muted);
  }
- void Row(float y,int[] widths,string[] values,bool head=false){
+ void Row(float y,int[] widths,string[] values,bool head=false,Range? exactColumns=null){
   if(head)Rect(32,y-15,778,23,"E6F3F1");
   else Rect(32,y+7,778,1,"E3EAF0");
   int x=37;
-  for(int i=0;i<values.Length;i++){Text(values[i],x,y,9,head?colors[0]:Ink,widths[i]-9,head);x+=widths[i];}
+  var (start,count)=exactColumns?.GetOffsetAndLength(values.Length)??(0,0);
+  for(int i=0;i<values.Length;i++){
+   Text(values[i],x,y,9,head?colors[0]:Ink,widths[i]-9,head,exact:i>=start&&i<start+count);
+   x+=widths[i];
+  }
  }
  void Graph(IReadOnlyList<DeviceReport> items,float top,float h,bool loss=false,bool comparison=false){
   Bin[] Bins(DeviceReport item)=>comparison&&item.ComparisonBins!=null?item.ComparisonBins:item.Stats.Bins;
   const float x0=82,w=711;
   float bottom=top+h;
   double peak=loss?100:Math.Max(.001,items.Max(d=>Math.Max(d.Stats.Max??0,d.Stats.Thresholds.Select(p=>p.Limits!.Critical).DefaultIfEmpty().Max()))*1.06);
-  Text(loss?"Packet loss (%)":"Peak latency (ms)",32,top-17,11,Ink,210,true);
-  int markerX=383;
+  // Header and key get separate lines above the grid, independent of font metrics.
+  Text(loss?"Packet loss (%)":"Peak latency (ms)",32,top-23,11,Ink,160,true);
+  float markerX=x0;
   foreach(var (present,label,color) in gapMarkers){
    if(!items.Any(d=>Bins(d).Any(present)))continue;
-   Rect(markerX,top-10,7,2,color);Text(label,markerX+10,top-6,8,Muted);
-   markerX+=label.Length*4+21;
+   Rect(markerX,top-11,8,2,color);
+   markerX+=12+Text(label,markerX+12,top-7,9,Muted,124)+16;
   }
   for(int j=0;j<=4;j++){
    float y=bottom-j*h/4;
@@ -78,10 +109,10 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    // The same local hour can occur twice. Label each tick with its own offset.
    var label=req.Zone.Format(t,req.To-req.From>=86400?"MM-dd HH:mm":"HH:mm:ss");
    if(!req.Zone.IsUtc)label+=" "+req.Zone.Offset(t);
-   Text(label,x0+w*j/5-(req.Zone.IsUtc?24:43),bottom+15,8,Muted,90);
+   Text(label,x0+w*j/5,bottom+15,8,Muted,120,centered:true);
   }
   if(!loss){
-   Text("Dashed warning / dotted critical",213,top-17,8,Muted,142);
+   Text("Dashed warning / dotted critical",210,top-23,9,Muted,184);
    for(int i=0;i<items.Count;i++){
     var rules=items[i].Stats.Thresholds;
     for(int level=0;level<2;level++){
@@ -101,13 +132,16 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
   }
   var changes=items[0].Stats.Adjustments;
   if(changes.Count>0){
-   Text("Amber lines mark clock adjustments",362,top-17,9,"A65D00");
+   Text("Amber lines mark clock adjustments",420,top-23,9,"A65D00",320);
    foreach(var change in changes){
     float x=x0+w*(float)((change[0]/1000d-req.From)/(req.To-req.From+1));
     Rect(x,top,1,h,"D78A26");
    }
   }
-  if(items.All(d=>d.Stats.Sent==0))Text(items.Any(d=>d.Stats.CheckErrors>0)?"Check errors without usable ping results":"No readings in this period",300,top+h/2,13,Muted);
+  if(items.All(d=>d.Stats.Sent==0)){
+   string message=items.Any(d=>d.Stats.CheckErrors>0)?"Check errors without usable ping results":"No readings in this period";
+   Text(message,markerX,top-7,9,Muted,W-32-markerX,true);
+  }
   for(int i=0;i<items.Count;i++){
    var item=items[i];var bins=Bins(item);var col=colors[i%colors.Length];
    using var stroke=new SKPaint{Color=Color(col),StrokeWidth=1.45f,IsAntialias=true};
@@ -134,8 +168,10 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
  void Comparison(IReadOnlyList<DeviceReport> items){
   Page(items.Count==1?items[0].Device.Name:"Latency comparison");
   for(int i=0;i<items.Count;i++){
-   var d=items[i].Device;int x=32+i%4*195,y=99+i/4*22;
-   Rect(x,y-8,10,9,colors[i]);Text(d.Name+" · "+d.Ip,x+15,y,9,Ink,175);
+   var d=items[i].Device;int x=32+i%4*195,y=87+i/4*28;
+   Rect(x,y-8,10,9,colors[i]);
+   Text(d.Name,x+15,y,9,Ink,173,true);
+   Text(d.Ip,x+15,y+11,9,Muted,173);
   }
   Graph(items,166,355,comparison:true);
  }
@@ -157,7 +193,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
     int y=146;
     foreach(var item in chunk){
      var m=item.Stats;
-     Row(y,widths,[item.Device.Name,item.Device.Ip,m.Sent.ToString(),m.Lost.ToString(),F(100-m.Loss),F(m.Avg),F(m.P95),F(m.Max),F(m.Jitter),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)]);y+=24;
+     Row(y,widths,[item.Device.Name,item.Device.Ip,m.Sent.ToString(),m.Lost.ToString(),F(100-m.Loss),F(m.Avg),F(m.P95),F(m.Max),F(m.Jitter),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)],exactColumns:2..);y+=24;
     }
    }
   }
@@ -170,13 +206,17 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
    Text($"Latency warnings: {m.High-m.CriticalCount}    ·    Critical: {m.CriticalCount}    ·    Unverified: {m.Unverified}    ·    Thresholds: "+(m.Thresholds.Count==1?$"{m.Thresholds[0].Limits!.Warn} / {m.Thresholds[0].Limits!.Critical} ms":m.Thresholds.Count+" revisions"),32,108,9,Muted);
    int[] widths=[60,60,60,60,60,60,60,60,60,64,54,54,66];
    Row(136,widths,["Sent","Loss","Min ms","Mean","Median","P95","Max","Jitter","Lost","Est. (s)","Errors","Skips","Cov. %"],true);
-   Row(160,widths,[m.Sent.ToString(),Loss(m),F(m.Min),F(m.Avg),F(m.Median),F(m.P95),F(m.Max),F(m.Jitter),m.Lost.ToString(),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)]);
+   Row(160,widths,[m.Sent.ToString(),Loss(m),F(m.Min),F(m.Avg),F(m.Median),F(m.P95),F(m.Max),F(m.Jitter),m.Lost.ToString(),m.DownSecs.ToString(),m.CheckErrors.ToString(),m.Skip.ToString(),Coverage(m)],exactColumns:0..);
    Text("Lost = network failures  ·  Est. (s) = sum of configured intervals for network failures",32,184,9,Muted);
-   if(Has("graphs"))Graph([item],205,Has("loss")?142:315);
-   if(Has("loss"))Graph([item],Has("graphs")?410:205,Has("graphs")?110:315,true);
+   // The last table note is at 184. Leave room for both chart header
+   // lines and for the first chart's time labels before the next heading.
+   const int firstTop=228,secondTop=420,firstBottom=356,lastBottom=520;
+   bool latency=Has("graphs"),loss=Has("loss");
+   if(latency)Graph([item],firstTop,(loss?firstBottom:lastBottom)-firstTop);
+   if(loss)Graph([item],latency?secondTop:firstTop,lastBottom-(latency?secondTop:firstTop),true);
   }
   if(Has("outages")){
-   int[] widths=req.Zone.IsUtc?[102,57,136,136,61,48,110,128]:[86,53,170,170,62,43,91,103];
+   int[] widths=req.Zone.IsUtc?[102,57,136,136,61,55,110,121]:[86,53,170,170,62,52,91,94];
    for(int i=0;i<Math.Max(1,events.Count);i+=17){
     Page("Outage history");
     Text("Full durations in seconds. ~ marks estimated durations. * marks legacy failed-check counts. Other counts are network failures.",32,91,9,Muted);
@@ -184,7 +224,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
     if(events.Count==0)Text("No outages recorded.",38,150);
     int y=144;
     foreach(var e in events.Skip(i).Take(17)){
-     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),req.Zone.Stamp(e.A,e.StartMs),e.Z.HasValue?req.Zone.Stamp(e.Z.Value,e.EndMs):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString()+(e.LegacyCount?"*":""),e.Why,e.Upstream??"—"]);y+=24;
+     Row(y,widths,[cfg.Devices.First(d=>d.Id==e.Id).Name,e.Key.ToString(),req.Zone.Stamp(e.A,e.StartMs),e.Z.HasValue?req.Zone.Stamp(e.Z.Value,e.EndMs):e.Ended.HasValue?"Stopped":"Ongoing",(e.Uncertain?"~":"")+(e.DurationMs/1000d).ToString("0.###"),e.Lost.ToString()+(e.LegacyCount?"*":""),e.Why,e.Upstream??"—"],exactColumns:1..6);y+=24;
     }
    }
   }
@@ -199,7 +239,7 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
      Text(req.FilterLabel+" · Latest 100 matching readings per device. Use raw CSV for all matching readings.",32,93,10,Muted);
      Row(120,widths,["Timestamp ("+req.Zone.Id+")","Reading ID","Latency (ms)","Result"],true);
     }
-    Row(144+i%17*24,widths,[req.Zone.Stamp(r.GetInt64(0),r.IsDBNull(5)?null:r.GetInt32(5)),r.GetInt64(4).ToString(),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),history.At(r.GetInt64(4)).Result(r)]);i++;
+    Row(144+i%17*24,widths,[req.Zone.Stamp(r.GetInt64(0),r.IsDBNull(5)?null:r.GetInt32(5)),r.GetInt64(4).ToString(),r.IsDBNull(1)?"—":r.GetDouble(1).ToString("R"),history.At(r.GetInt64(4)).Result(r)],exactColumns:0..3);i++;
    }
    if(i==0){Page("Ping history · "+item.Device.Name);Text(req.FilterLabel+" · No matching readings.",32,93,10,Muted);}
   }
@@ -228,11 +268,19 @@ sealed class ReportGraphics(Config cfg,ReportOptions req,IReadOnlyList<DeviceRep
       if(y>540){Heading();first=true;}
       if(first)Text(label,39,y,10,Muted,112,true);
       first=false;
-      int n=Math.Min(240,s.Length);
-      while(n>1&&font.MeasureText(s[..n])>640)n--;
+      int n=s.Length;
+      if(font.MeasureText(s)>640){
+       var starts=StringInfo.ParseCombiningCharacters(s);
+       int lo=0,hi=starts.Length;
+       while(lo+1<hi){
+        int mid=(lo+hi)/2;
+        if(font.MeasureText(s[..starts[mid]])<=640)lo=mid;
+        else hi=mid;
+       }
+       n=lo==0?(starts.Length>1?starts[1]:s.Length):starts[lo];
+      }
       if(n<s.Length){
-       if(char.IsLowSurrogate(s[n]))n--;
-       int space=s.LastIndexOf(' ',n);
+       int space=s.LastIndexOf(' ',n-1);
        if(space>n/2)n=space+1;
       }
       Text(s[..n],157,y,10,Ink,650);
