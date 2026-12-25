@@ -530,3 +530,12 @@ Use the existing polling delay and the last completed query, including a
 failed read. A pending request shows an ellipsis. Pause the indicator
 during configuration saves and when edits are locked. The timer makes no
 requests and leaves retention and monitoring settings unchanged.
+
+## 042 · Count the server default interval independently of reads
+
+This supersedes the timing rule in decision 041. The footer label and
+ring both use the effective global ping interval. Start a cycle when
+the view opens or the default changes. Use a monotonic browser clock
+so delayed ticks catch up. Device overrides, manual refreshes and status
+polls leave the cycle alone. The ring illustrates the configured duration.
+The server schedules individual probes independently.

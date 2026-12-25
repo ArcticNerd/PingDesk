@@ -40,9 +40,10 @@ Dashboard and the Devices list show the active group, visible count and quick
 actions in the application header. On narrow screens actions wrap below the
 heading. The title aligns with Settings even after selecting a group.
 Device detail retains its own title. The bottom bar keeps Reset dashboard
-view and the default probe interval visible on both lists. Its ring counts
-down the seconds to the next dashboard refresh, which can be shorter than
-the probe interval. The ring resets after automatic and manual reads.
+view and the default probe interval visible on both lists. Its ring repeats
+the server default interval from when the view opens or the default changes.
+Faster device intervals and manual refreshes leave this countdown alone.
+Individual devices can send probes at different times.
 Retention stays in Settings. The last device scrolls clear of the bar.
 
 The header, toolbar and any selection actions stay together at the top during

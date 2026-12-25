@@ -185,42 +185,48 @@ test('Dashboard, group and Devices headings align with Settings at each breakpoi
   assert.deepEqual(await positions(/All devices.*8 of 8/), expected)
 })
 
-test('Footer countdown tracks automatic and manual status refreshes', async t => {
-  const { page, requests, state } = await fixture(t, { clock: true })
+test('Footer countdown uses the server default through faster device polls and manual refresh', async t => {
+  const state = snapshot()
+  state.config.devices[0].interval = 1
+  const { page, requests } = await fixture(t, { state, clock: true, hash: '#/settings' })
   const timer = footer(page).getByRole('timer')
   const reads = () => requests.filter(r => r.path === '/api/state').length
-  await timer.waitFor()
-  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1200))
-  async function refresh(action) {
+  async function oneRead(action) {
     const count = reads()
     await Promise.all([page.waitForEvent('requestfinished', r => r.url().endsWith('/api/state')), action()])
-    await page.clock.runFor(100)
+    await page.clock.runFor(50)
     assert.equal(reads(), count + 1)
   }
   async function remaining(seconds) {
-    await timer.filter({ hasText: new RegExp('^' + seconds + '$') }).waitFor()
-    assert.match(await timer.getAttribute('aria-label'), new RegExp(seconds + ' second'))
+    await timer.waitFor()
+    assert.equal(await timer.innerText(), String(seconds))
+    assert.match(await timer.getAttribute('aria-label'), new RegExp(seconds + ' seconds? remaining'))
   }
-  const manual = () => button(page, 'Refresh status').click()
-  await refresh(manual)
-  const start = reads()
-  for (const seconds of [5, 4, 3, 2, 1]) {
-    if (seconds < 5) await page.clock.runFor(1000)
-    await remaining(seconds)
-    assert.equal(reads(), start)
-  }
-  await refresh(() => page.clock.runFor(1000))
+
+  await heading(page, /^Settings$/).waitFor()
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 100))
+  await page.getByRole('navigation').getByRole('link', { name: 'Dashboard' }).click()
   await remaining(5)
-  await page.clock.runFor(2000)
-  await remaining(3)
-  state.config.devices[0].interval = 2
+  const manual = () => button(page, 'Refresh status').click()
+  for (const seconds of [4, 3, 2, 1, 5]) {
+    await oneRead(() => page.clock.runFor(1000))
+    await remaining(seconds)
+    if (seconds === 3) {
+      await oneRead(manual)
+      await remaining(3)
+    }
+  }
+
+  state.config.devices[0].interval = 0
+  state.config.limits = { interval: 17 }
   state.config.revision++
-  await refresh(manual)
-  await remaining(2)
-  await page.clock.runFor(1000)
-  await remaining(1)
-  await refresh(() => page.clock.runFor(1000))
-  await remaining(2)
+  await oneRead(manual)
+  await footer(page).getByText('17 s default interval', { exact: true }).waitFor()
+  await remaining(17)
+  const count = reads()
+  await page.clock.runFor(3000)
+  await remaining(14)
+  assert.equal(reads(), count, 'Countdown ticks must not request data')
   assert.ok(requests.every(r => r.method === 'GET'))
 })
 

@@ -21,8 +21,8 @@ statistics under the trend. Retain the gap, status, alignment and narrow
 layout checks described in [decision 040](decisions.md).
 
 Keep Dashboard and Devices headings aligned with Settings at each
-breakpoint. Test the footer countdown against manual and scheduled reads
-and faster device overrides. See [decision 041](decisions.md).
+breakpoint. Verify the footer keeps counting the server default during
+manual refreshes and faster device polls. See [decision 042](decisions.md).
 
 ## v1.4.0 · React dashboard and monitoring parity
 

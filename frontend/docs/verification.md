@@ -358,6 +358,18 @@ a delayed HTTP 503 and recovery, plus automated accessibility checks
 at 320, 1280 and 1440 px across light and dark themes. No running demo,
 physical device or service installation was used.
 
+## Server default countdown
+
+WebKit reproduced a one-second ring beside the five-second default on
+`176f560`. After decision 042, `pnpm build` and all 108 checks in
+`pnpm test` passed on Windows. Independent WebKit and Firefox runs of
+`node --test --test-name-pattern="Footer countdown|bottom bar" tests/browser-header.mjs`
+passed five cases each. One-second polls and a manual refresh left the
+five-second cycle intact. Changing the default to 17 seconds started a
+new cycle with no extra reads. Synthetic Edge checks covered 1, 5 and
+3600 seconds, ring progress and automated accessibility at phone and
+desktop widths.
+
 ## Open acceptance checks
 
 Native installer upgrade and rollback, off-host ICMP comparisons, manual

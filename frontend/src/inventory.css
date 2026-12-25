@@ -19,7 +19,7 @@ main:has(>.inventory){display:flex;flex-direction:column;flex:1;padding:var(--gu
 .inv-footer small{display:flex;align-items:center;justify-content:flex-end;gap:7px;text-align:right;flex:none;padding-inline-end:4px}
 .inv-countdown{position:relative;display:grid;place-items:center;flex:none;width:26px;height:26px;font-size:12px;font-weight:700;color:var(--accent)}
 .inv-countdown svg{position:absolute;inset:0;fill:none;stroke:currentColor;stroke-width:2.5}
-.inv-countdown[data-paused=true]{color:var(--muted)}
+.inv-countdown[data-long=true]{width:38px;height:38px;font-size:11px}
 .inv-notice{
   position:absolute;bottom:calc(100% + 12px);inset-inline:0;margin-inline:auto;width:max-content;max-width:calc(100% - 16px);
   display:flex;align-items:center;gap:10px;padding:5px 6px 5px 14px;font-weight:600;

@@ -141,7 +141,7 @@ export function pollDelay(config?: Config) {
   return Math.max(1, seconds) * 1000
 }
 
-export const stateKey = ['pingdesk', 'state'] as const
+const stateKey = ['pingdesk', 'state'] as const
 
 export function useMonitor(enabled = true) {
   const client = useQueryClient()
@@ -189,7 +189,6 @@ export function useMonitor(enabled = true) {
 
   return {
     snapshot: enabled ? monitor.data : undefined,
-    lastRefresh: Math.max(monitor.dataUpdatedAt, monitor.errorUpdatedAt),
     error: locked ? new SaveUnknown().message : monitor.error?.message || monitor.data?.error || '',
     refresh, saving, locked, save,
   }

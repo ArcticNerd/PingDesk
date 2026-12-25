@@ -1,7 +1,5 @@
-import { useState, useMemo, useRef, useEffect, useLayoutEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, type CSSProperties, type KeyboardEvent, type MouseEvent, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { useIsFetching } from '@tanstack/react-query'
-import { pollDelay, stateKey } from './api'
 import { Link, useLocation } from 'react-router'
 import {
   CheckSquare, RotateCcw, Pause, Play, Plus, Pencil, Info, EllipsisVertical, Undo2, AlertOctagon, ArrowDown, ArrowUp, ArrowUpDown, BatteryCharging, Box, BrickWall,
@@ -44,36 +42,30 @@ function Badge({status,summary=false}:{status:Status,summary?:boolean}) {
 
 const statuses = Object.keys(labels) as Status[]
 
-function RefreshCountdown() {
-  const {snapshot:{config},lastRefresh,saving,locked}=useDesk()
-  const fetching=useIsFetching({queryKey:stateKey,exact:true})>0
-  const delay=useMemo(()=>pollDelay(config),[config])
-  const paused=saving || locked
-  const [seconds,setSeconds]=useState(0)
+function DefaultIntervalCountdown({interval}:{interval:number}) {
+  const [seconds,setSeconds]=useState(interval)
 
-  // Follow the existing state query. Only this component renders on each tick.
+  // Preserve the cycle across status reads and catch up after a background tab resumes.
   useEffect(()=>{
-    if (paused || fetching) return
+    const start=performance.now()
     let timeout:number
     function tick() {
-      const left=Math.max(0,Math.min(delay,lastRefresh+delay-Date.now()))
-      setSeconds(Math.ceil(left/1000))
-      if (left>0) timeout=window.setTimeout(tick,left%1000 || 1000)
+      const elapsed=Math.floor(performance.now()-start)
+      setSeconds(interval-Math.floor(elapsed/1000)%interval)
+      timeout=window.setTimeout(tick,1000-elapsed%1000)
     }
     tick()
     return ()=>window.clearTimeout(timeout)
-  },[lastRefresh,delay,paused,fetching])
+  },[interval])
 
-  const remaining=paused || fetching ? 0 : seconds
-  const label=paused ? 'Dashboard refresh paused' : !remaining ? 'Refreshing dashboard' :
-    `Next dashboard refresh in ${remaining} second${remaining===1?'':'s'}`
-  return <span role="timer" className="inv-countdown" data-paused={paused} title={label} aria-label={label}>
+  const label=`Default ping interval · ${seconds} second${seconds===1?'':'s'} remaining`
+  return <span role="timer" className="inv-countdown" data-long={interval>=100} title={label} aria-label={label}>
     <svg viewBox="0 0 26 26" aria-hidden="true">
       <circle cx="13" cy="13" r="11" opacity=".2"/>
       <circle cx="13" cy="13" r="11" transform="rotate(-90 13 13)" pathLength="100"
-        strokeDasharray="100" strokeDashoffset={100-100*remaining*1000/delay}/>
+        strokeDasharray="100" strokeDashoffset={100-100*seconds/interval}/>
     </svg>
-    {paused ? '–' : remaining || '…'}
+    {seconds}
   </span>
 }
 
@@ -235,6 +227,7 @@ export function Inventory({table,header,groupRail,views}:{
 }) {
   const {snapshot,prefs,updatePrefs,error,save,saving,locked} = useDesk()
   const {config} = snapshot
+  const defaultInterval=effective(config).interval
   const stats = snapshot.stats ?? {}
   // A cached snapshot still describes the rolling window, but its last probe
   // cannot establish current reachability while live updates are unavailable.
@@ -719,7 +712,10 @@ export function Inventory({table,header,groupRail,views}:{
         updatePrefs({sort:defaults.sort,layout:defaults.layout,grouped:false,cols:0,closed:[]})
       }}><RotateCcw/>Reset dashboard view</button>
       <StatusFilters counts={counts} filter={filter} filterBy={filterBy}/>
-      <small><span>{effective(config).interval} s default interval</span><RefreshCountdown/></small>
+      <small>
+        <span>{defaultInterval} s default interval</span>
+        <DefaultIntervalCountdown key={defaultInterval} interval={defaultInterval}/>
+      </small>
     </footer>
   </div>
 }
